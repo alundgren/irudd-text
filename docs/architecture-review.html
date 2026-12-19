@@ -458,16 +458,16 @@
         <text x="388" y="246" class="mono" font-size="13" fill="var(--ink)">site: model | view | app</text>
 
         <rect x="732" y="198" width="328" height="60" rx="3" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5" />
-        <text x="748" y="224" font-size="16" font-weight="700" fill="var(--ink)">Search, SQLite &amp; TS 7.1 Nav</text>
-        <text x="748" y="246" class="mono" font-size="13" fill="var(--ink)">git + rg &middot; WAL &middot; async/worker TS</text>
+        <text x="748" y="224" font-size="16" font-weight="700" fill="var(--ink)">Folder Search &amp; SQLite</text>
+        <text x="748" y="246" class="mono" font-size="13" fill="var(--ink)">git + rg on PATH &middot; SQLite WAL</text>
 
         <!-- Tier 3 -->
         <rect x="4" y="312" width="1072" height="110" rx="4" fill="var(--surface-2)" stroke="var(--border-strong)" stroke-width="1.5" />
         <text x="20" y="338" class="mono" font-size="14" font-weight="700" fill="var(--amber)">AGENTS &mdash; Authenticated Loopback MCP (127.0.0.1 + Bearer + Origin Check)</text>
 
         <rect x="20" y="352" width="510" height="56" rx="3" fill="var(--amber-bg)" stroke="var(--amber)" stroke-width="2" />
-        <text x="36" y="377" font-size="16" font-weight="700" fill="var(--ink)">5 Coarse Tools via effect/ai/McpServer</text>
-        <text x="36" y="397" class="mono" font-size="13" fill="var(--ink)">read &middot; edit (conflict-checked) &middot; run_command &middot; view_state &middot; screenshot</text>
+        <text x="36" y="377" font-size="16" font-weight="700" fill="var(--ink)">Coarse MCP Surface via effect/ai/McpServer</text>
+        <text x="36" y="397" class="mono" font-size="13" fill="var(--ink)">buffer read/edit (conflict-checked) &middot; commands &middot; view state</text>
 
         <rect x="550" y="352" width="510" height="56" rx="3" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5" />
         <text x="566" y="377" font-size="16" font-weight="700" fill="var(--ink)">Same Eyes as the Human</text>
@@ -485,7 +485,7 @@
     <div class="grid-3 mt-20">
       <div class="panel">
         <div class="metric-val">Out of Electron main</div>
-        <p>Synchronous <code>node:sqlite</code> and TS work never stall windows; runs headless under plain Node.</p>
+        <p>Synchronous <code>node:sqlite</code> never stalls windows; runs headless under plain Node.</p>
       </div>
       <div class="panel">
         <div class="metric-val">Disk + MCP Safe</div>
@@ -544,7 +544,7 @@
 
         <div class="panel">
           <h2>Immutable Chunked Rope When Needed</h2>
-          <p>When large files warrant swapping the backing structure, an immutable chunked rope gives O(1) structural snapshots for TS 7.1, search, and MCP reads, verified by fuzzing 100k ops against <code>StringText</code>.</p>
+          <p>When large files warrant swapping the backing structure, an immutable chunked rope gives O(1) structural snapshots for search and MCP reads, verified by fuzzing 100k ops against <code>StringText</code>.</p>
         </div>
 
         <div class="panel">
@@ -671,7 +671,7 @@
         <tbody>
           <tr class="chosen">
             <td><strong>Node 26 + Effect 4 + Custom Core + ui-sdk + Electron 46</strong></td>
-            <td>100% owned serializable state; same core in Node &amp; UI; TS 7.1 native snapshots for code navigation.</td>
+            <td>100% owned serializable state; same core in Node &amp; UI; syntax highlighting is the extent of per-language editor support.</td>
             <td>~100 MB PrivWS; Chromium 160 on Win &amp; Mac; full shortcuts; <code>capturePage</code>; matches <code>irudd-scope</code>.</td>
             <td><span class="tag tag-ok">CHOSEN</span></td>
           </tr>
@@ -809,7 +809,7 @@
 
           <circle cx="196" cy="274" r="20" fill="var(--teal)" />
           <text x="196" y="280" text-anchor="middle" class="mono" font-size="15" font-weight="700" fill="#FFFFFF">R5</text>
-          <text x="196" y="314" text-anchor="middle" font-size="14" font-weight="700" fill="var(--ink)">TS 7.1 Unsaved</text>
+          <text x="196" y="314" text-anchor="middle" font-size="14" font-weight="700" fill="var(--ink)">Embedded Lexers</text>
 
           <circle cx="122" cy="130" r="19" fill="var(--ink)" />
           <text x="122" y="136" text-anchor="middle" class="mono" font-size="15" font-weight="700" fill="var(--bg)">R6</text>
@@ -836,7 +836,7 @@
         </div>
         <div class="risk-item">
           <span class="risk-code tag-ok">R5</span>
-          <div><strong>TS 7.1 Snapshots on Unsaved Buffers</strong> &mdash; Half-day spike proving <code>typescript/sync</code> / async snapshots over in-memory buffers before Slice 4.</div>
+          <div><strong>Embedded Highlighting (TSX, MD, HTML)</strong> &mdash; Pick between standalone Lezer grammars vs lightweight hand-written lexers once Slice 1 editing lands.</div>
         </div>
         <div class="risk-item">
           <span class="risk-code" style="background:var(--surface-2);border:1.5px solid var(--border-strong)">R6</span>
@@ -876,7 +876,7 @@
         <text x="1060" y="180" text-anchor="end" class="mono" font-size="14" font-weight="700" fill="var(--teal)">LAYER 1 &mdash; packages/authority (Plain Node / Electron utilityProcess)</text>
 
         <rect x="20" y="196" width="1040" height="54" rx="3" fill="var(--teal-bg)" stroke="var(--teal)" stroke-width="2" />
-        <text x="540" y="229" text-anchor="middle" class="mono" font-size="15.5" font-weight="700" fill="var(--ink)">packages/authority  &rarr;  buffers/ &middot; watcher/ &middot; workspace/ &middot; search/ &middot; storage/ &middot; nav/ &middot; mcp/</text>
+        <text x="540" y="229" text-anchor="middle" class="mono" font-size="15.5" font-weight="700" fill="var(--ink)">packages/authority  &rarr;  buffers/ &middot; watcher/ &middot; folders/ &middot; search/ &middot; storage/ &middot; mcp/</text>
 
         <!-- Layer 2 -->
         <rect x="4" y="304" width="1072" height="114" rx="4" fill="var(--surface-2)" stroke="var(--border)" stroke-width="1.5" />
@@ -917,19 +917,19 @@
   <!-- SLIDE 8: EXECUTION PLAN -->
   <section class="slide" data-index="7">
     <div class="slide-header">
-      <h1><span class="slide-num">08</span>Sequenced Spikes &amp; 5 Vertical Slices</h1>
+      <h1><span class="slide-num">08</span>Sequenced Spikes &amp; 4 Vertical Slices</h1>
       <span class="stack-tag">alundgren/irudd-text &middot; MIT</span>
     </div>
 
     <div class="stack-16">
       <div class="slice" data-c="1">
         <div>
-          <span class="tag tag-bad">De-risks R1, R4, R5</span>
+          <span class="tag tag-bad">De-risks R1 &amp; R4</span>
           <h2 style="margin-top:8px">Slice 0 &mdash; Scaffold &amp; Spikes</h2>
         </div>
         <ul>
           <li>Minimal repo + evergreen docs + <code>docs/design/journeys.md</code> + draft <code>StringText</code> stub.</li>
-          <li><code>spikes/</code>: <code>EditContext</code> vs <code>&lt;textarea&gt;</code> (Win + Mac Nordic/AltGr matrix), Electron 46 Playwright + <code>node:sqlite</code> in <code>utilityProcess</code>, Effect MCP, TS 7.1 unsaved snapshots.</li>
+          <li><code>spikes/</code>: <code>EditContext</code> vs <code>&lt;textarea&gt;</code> (Win + Mac Nordic/AltGr matrix), Electron 46 Playwright + <code>node:sqlite</code> in <code>utilityProcess</code>, Effect MCP roundtrip.</li>
         </ul>
         <div class="gate-box">GATE: Native Win+Mac typing &amp; all probes green</div>
       </div>
@@ -941,7 +941,7 @@
         </div>
         <ul>
           <li>Open, edit, and save real files through Authority + Replica on <code>StringText</code>.</li>
-          <li>Disk watcher minimal-diff sync, authenticated localhost MCP (5 tools, range conflicts), per-actor sessions.</li>
+          <li>Disk watcher minimal-diff sync, authenticated localhost MCP (range conflicts), per-actor sessions.</li>
         </ul>
         <div class="gate-box">GATE: Daily-drivable single-file editing + 0 convergence drift</div>
       </div>
@@ -953,33 +953,21 @@
         </div>
         <ul>
           <li>Land <code>docs/design/system.md</code> + <code>ui-inspect</code> alongside <code>@ui-sdk/react</code> tree, tabs, splits, palette.</li>
-          <li><code>git</code>/<code>rg</code> workspace search, syntax highlighting, soft wrap, and swap in immutable chunked rope (100k-op fuzzed).</li>
+          <li><code>git</code>/<code>rg</code> folder search, syntax highlighting, soft wrap, and swap in immutable chunked rope (100k-op fuzzed).</li>
         </ul>
         <div class="gate-box">GATE: Self-host editing irudd-text itself</div>
       </div>
 
       <div class="slice" data-c="4">
         <div>
-          <span class="tag tag-info">Isolated origin</span>
-          <h2 style="margin-top:8px">Slice 3 &mdash; MD + HTML &amp; Vision</h2>
+          <span class="tag tag-ok">Isolated origin</span>
+          <h2 style="margin-top:8px">Slice 3 &mdash; MD + HTML Parity &amp; Vision</h2>
         </div>
         <ul>
-          <li>Split live Markdown preview scroll-synced via AST positions.</li>
+          <li>Edit, split-preview, and nearly full-screen viewing parity for both Markdown and HTML.</li>
           <li>Generic sandboxed HTML preview pane (separate origin/session) + MCP viewport text &amp; <code>capturePage</code>.</li>
         </ul>
-        <div class="gate-box">GATE: Replaces VS Code for docs &amp; local HTML</div>
-      </div>
-
-      <div class="slice" data-c="5">
-        <div>
-          <span class="tag tag-ok">TS 7.1 Payoff</span>
-          <h2 style="margin-top:8px">Slice 4 &mdash; Code Navigation</h2>
-        </div>
-        <ul>
-          <li>Wire TS 7.1 async/worker snapshots directly to live authority buffers.</li>
-          <li>Expose go-to-definition, references, symbols, and diagnostics identically to UI and MCP.</li>
-        </ul>
-        <div class="gate-box">GATE: Live TypeScript nav with zero tsserver</div>
+        <div class="gate-box">GATE: Daily driver for code, Markdown, and local HTML</div>
       </div>
     </div>
   </section>

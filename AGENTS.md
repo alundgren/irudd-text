@@ -13,32 +13,28 @@ same state, revision stream, and command model as the human.
 
 ## Workspace areas
 
-| Area                                        | Responsibility                                                                                                          | Status  |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------- |
-| [`packages/core/`](packages/core/AGENTS.md) | Zero-dependency pure TypeScript text, changeset, state, and sync primitives shared by authority and renderer            | Active  |
-| `spikes/`                                   | Short-lived experiments for open technical questions                                                                    | Active  |
-| `packages/authority/`                       | Headless Node + Effect authority (buffers, disk watcher, workspace search, SQLite persistence, language snapshots, MCP) | Planned |
-| `packages/editor-view/`                     | Browser editor surface (input handling, pooled line rendering, overlays, measured viewport state)                       | Planned |
-| `packages/ui/`                              | Workspace chrome and preview panes built on `@ui-sdk/react` and shadcn                                                  | Planned |
-| `apps/desktop/`                             | Thin Electron host (window lifecycle, native menus, `utilityProcess` authority host, screenshots)                       | Planned |
+| Area                                        | Responsibility                                                                                    | Status  |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------- |
+| [`packages/core/`](packages/core/AGENTS.md) | Pure TypeScript text, changeset, state, and sync primitives                                       | Active  |
+| `spikes/`                                   | Short-lived experiments for open technical questions                                              | Active  |
+| `packages/authority/`                       | Headless Node + Effect authority (buffers, disk watcher, folder search, SQLite persistence, MCP)  | Planned |
+| `packages/editor-view/`                     | Browser editor surface (input handling, pooled line rendering, overlays, measured viewport state) | Planned |
+| `packages/ui/`                              | Application chrome and preview panes built on `@ui-sdk/react` and shadcn                          | Planned |
+| `apps/desktop/`                             | Thin Electron host (window lifecycle, native menus, `utilityProcess` authority host, screenshots) | Planned |
 
 Add a local `AGENTS.md` inside an area when it has distinct ownership or rules,
 and record only what differs from this file.
 
 ## Working principles
 
-These are working defaults grounded in why they matter. Where a real case calls
-for a departure, explain the tradeoff and confirm before changing a documented
-boundary or persisted contract.
+When a real case calls for departing from a principle below, explain the
+tradeoff and confirm first.
 
-- **Keep ownership clear and dependencies directed downward.** `packages/core`
-  stays free of Node, Effect, Electron, and DOM APIs so the same code runs in
-  both the authority and the renderer. Higher layers depend on lower layers, not
-  the reverse.
-- **Write self-explanatory code with zero comments.** Comments are disallowed by
-  lint. Use clear, descriptive names and named constants instead of shorthand
-  identifiers or magic numbers, and keep complexity low so the code reads
-  plainly to both humans and agents.
+- **Keep ownership clear and dependencies directed downward.** Higher layers
+  depend on lower layers, not the reverse.
+- **Write self-explanatory code.** Prefer clear, descriptive names and named
+  constants over shorthand identifiers or magic numbers, and keep complexity
+  low.
 - **Keep boundaries honest and safe.** Validate external input at IPC, file,
   and MCP boundaries. Keep localhost MCP bound to loopback with authentication
   and origin checks, and isolate previewed HTML on a separate origin and session

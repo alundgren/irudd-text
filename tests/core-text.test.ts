@@ -70,6 +70,27 @@ describe("StringText", () => {
     expect(document.line(1)).toEqual({ number: 1, from: 0, to: 0, text: "" });
     expect(document.lineAt(0).number).toBe(1);
   });
+
+  it("preserves LF, CRLF, mixed line endings, and leading BOM across edits", () => {
+    const samples = [
+      { content: "one\ntwo\n", expectedEnding: "lf" },
+      { content: "one\r\ntwo\r\n", expectedEnding: "crlf" },
+      { content: "\uFEFFone\r\ntwo\nthree", expectedEnding: "mixed" },
+    ] as const;
+
+    for (const sample of samples) {
+      const document = StringText.of(sample.content);
+      expect(detectLineEnding(document.toString())).toBe(sample.expectedEnding);
+      expect(document.toString()).toBe(sample.content);
+
+      const changeSet = createChangeSet(document.length, [
+        { from: document.length, to: document.length, insert: "!" },
+      ]);
+      const edited = document.apply(changeSet);
+      expect(edited.toString()).toBe(`${sample.content}!`);
+      expect(edited.apply(changeSet.invert(document)).toString()).toBe(sample.content);
+    }
+  });
 });
 
 describe("ChangeSet algebra", () => {

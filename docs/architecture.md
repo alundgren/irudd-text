@@ -11,16 +11,15 @@ revision stream, and command model.
 | Renderer (Electron BrowserWindow, React, @ui-sdk/react)           |
 |  - Editor surface (input, pooled lines, measured wrap/viewport)   |
 |  - Optimistic core replica (imports packages/core)                |
-|  - Workspace shell (typed panes, data-source views, previews)     |
+|  - Application shell (typed panes, data-source views, previews)   |
 +---------------------------------+---------------------------------+
                                   | IPC (deltas, commands, view state)
 +---------------------------------v---------------------------------+
 | Headless Authority (plain Node / Electron utilityProcess, Effect) |
 |  - Buffer authority & revision log (imports packages/core)        |
 |  - Disk watcher -> minimal diff -> ChangeSet                      |
-|  - Workspace discovery & search (git + rg on PATH)                |
-|  - SQLite recovery & workspace state (node:sqlite)                |
-|  - Language snapshots (TypeScript programmatic API)               |
+|  - Folder discovery & search (git + rg on PATH)                   |
+|  - SQLite recovery & app state (node:sqlite)                      |
 |  - Unified command dispatch & effect/ai/McpServer                 |
 +---------------------------------+---------------------------------+
                                   | Streamable HTTP (127.0.0.1 + auth)
@@ -29,34 +28,31 @@ revision stream, and command model.
 +-------------------------------------------------------------------+
 ```
 
-SQLite (`node:sqlite`) and synchronous language-service calls block the thread
-they run on. Keeping the authority out of Electron's `main` process—running it
-as plain Node in dev and tests, and in an Electron `utilityProcess` when
-packaged—keeps window input responsive and lets headless MCP and tests run
-without Electron. Long-running language-service work runs asynchronously or on a
-dedicated worker.
+SQLite (`node:sqlite`) calls are synchronous and block the thread they run on.
+Keeping the authority out of Electron's `main` process—running it as plain Node
+in dev and tests, and in an Electron `utilityProcess` when packaged—keeps
+window input responsive and lets headless MCP and tests run without Electron.
 
 Dependencies point strictly downward toward `packages/core`. Package-specific
-responsibilities and local invariants live in each package's own `AGENTS.md`.
+responsibilities live in each package's own `AGENTS.md`.
 
 ## Cross-layer invariants
 
-### 1. Identity: URIs and workspaces
+### 1. Identity: URIs and open folders
 
 - Documents are identified by scheme URIs (`file:`, `untitled:`, and later
-  read-only schemes such as `git:<rev>`) and carry an explicit `readOnly` flag.
-- A workspace is `{ id, rootUri, repo?: { worktreeRoot, gitDir, commonDir } }`.
-  Git detection handles `.git` as either a directory or a file so git worktrees
-  work as first-class workspaces.
-- Persisted recovery snapshots, layouts, and caches key off `workspaceId`, not
-  raw filesystem path strings.
+  read-only schemes such as `git:<rev>`) with an explicit `readOnly` flag.
+- An open folder carries a stable identifier, its root URI, and optional git
+  repository/worktree metadata detected whether `.git` is a directory or a
+  file. Persisted recovery snapshots, layouts, and caches key off that stable
+  identifier rather than raw filesystem path strings.
 
 ### 2. Canonical offsets
 
-All cross-layer text offsets (core, renderer, authority, language snapshots, and
-MCP) are **UTF-16 code units**, matching JavaScript strings, DOM APIs, Chromium
-`EditContext`, and TypeScript positions. Convert explicitly at boundaries that
-require UTF-8 byte offsets.
+All cross-layer text offsets (core, renderer, authority, and MCP) are **UTF-16
+code units**, matching JavaScript strings, DOM APIs, and Chromium
+`EditContext`. Convert explicitly at boundaries that require UTF-8 byte
+offsets.
 
 ### 3. Concurrency and per-actor sessions
 
@@ -89,24 +85,22 @@ Commands declare an explicit execution site:
 
 ### 5. MCP surface and security boundary
 
-- Expose a small, coarse MCP tool surface (`read`, `edit`, `run_command`,
-  `view_state`, `screenshot`) over the same command and query layer as the UI,
-  with structured viewport text as the primary vision channel and `capturePage`
-  secondary.
+- Expose a small, coarse MCP tool surface over the same command and query layer
+  as the UI, with structured viewport text as the primary vision channel and
+  screenshots secondary.
 - Localhost MCP binds to `127.0.0.1`, requires a per-session bearer token, and
   checks `Origin`.
-- HTML previews run on a dedicated origin and isolated Electron session so
-  previewed pages cannot call MCP or access authority privileges.
+- Rendered HTML previews run on a dedicated origin and isolated Electron
+  session so previewed pages cannot call MCP or access authority privileges.
 
-### 6. Typed panes and data sources
+### 6. Extensible panes and data sources
 
-Layout panes are `{ kind, state }` records resolved through a single renderer
-registry, and tree/list views render a generic data source (`rows`, `children`,
-`decorations`) with the filesystem as the first source. HTML preview uses a
-generic sandboxed view slot with a `postMessage` bridge. This leaves room for
-git-filtered trees, custom views, or sandboxed generative HTML views later
-without building an extension host; code requiring trusted access or hot-path
-hooks belongs in this repository.
+Panes are resolved by kind through a single renderer registry, list and tree
+views read from a data-source abstraction rather than directly from the
+filesystem, and rendered previews run inside a generic isolated sandboxed slot.
+This leaves room for git-filtered views, custom repo-exploration views, or
+sandboxed generative HTML views later without building an extension host; code
+requiring trusted access or hot-path hooks belongs in this repository.
 
 ## Provisional choices (pending spikes)
 
