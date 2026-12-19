@@ -1,71 +1,72 @@
-# User journeys
+# Personas and journeys
 
-> - **Job:** Who `irudd-text` serves, the situations they work in, the core journeys that must feel effortless, and what the product deliberately leaves out.
-> - **Read when:** Scoping a feature, cutting chrome, or checking whether a spike or slice meets real usage.
-> - **Does not hold:** Visual identity, tokens, or component rules (those will live in `docs/design/system.md` once real UI tokens and components exist after the input spikes).
+> - **Job:** Decide who `irudd-text` serves, what they need first, and what is deliberately left out, before anyone builds.
+> - **Read when:** Scoping a feature, deciding what goes on a screen, or cutting scope.
+> - **Does not hold:** Architecture, implementation details, or component and visual token rules.
 
-## Primary user and situations
+## Personas
 
-`irudd-text` is a single-user personal editor used across Windows 11 and macOS
-Apple Silicon. The same person operates in three recurring situations:
+`irudd-text` has one user working across Windows 11 x64 and macOS Apple
+Silicon. The personas are that person in different situations.
 
-1. **Focused editing and reading** — Opening a source file, Markdown document,
-   or local HTML file and editing or previewing it immediately with zero
-   prompts, banners, or assistant chrome competing for attention.
-2. **Inspecting a git repo or worktree** — Opening a repository root or git
-   worktree to search, browse changed or matching files, jump to symbols, and
-   understand code quickly without spinning up a full IDE.
-3. **Co-editing alongside coding agents** — Working in a repo while external
-   agents edit files on disk or interact with the open editor over MCP to read
-   the active view, navigate, or apply targeted edits.
+| Persona                    | Knows                                          | Doesn't know                                     | Wants                                                                  |
+| -------------------------- | ---------------------------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------- |
+| **Editing**                | Which file or note they want to change         | Anything about workspace machinery               | To open it, type naturally, and save without friction                  |
+| **Reading & Previewing**   | The Markdown or HTML file they are working on  | How it renders as they edit                      | To edit and view either format side by side or nearly full screen      |
+| **Inspecting a repo**      | The repo or git worktree they want to explore  | Where a symbol, file, or change lives            | To find files, search text, and follow code references quickly         |
+| **Co-editing with agents** | That coding agents are active in the same repo | Exactly when or where an agent will touch a file | To keep reading and typing without losing their place, cursor, or undo |
+
+Everyone includes keyboard users and non-US keyboard layouts (such as Nordic
+AltGr and dead-key characters).
+
+## Standing viewing principle
+
+Anything that can be viewed (code, Markdown preview, HTML preview, or future
+custom views) can be viewed nearly full screen, leaving at most a narrow
+sidebar, and both Markdown and HTML support the same editing and viewing modes.
 
 ## Anchor journeys
 
-### 1. Open and type immediately
+### 1. Editing: open a file and type immediately
 
-Open a file or folder, place the cursor, and type—including Nordic/AltGr
-characters (`{ [ ] } \ @ ~`), dead keys, clipboard operations, undo/redo, and
-search—with immediate visual response and no workspace-trust dialog or indexing
-stall blocking input.
+Start: open a source or Markdown file from disk.
 
-_Where this fails if built poorly:_ IME/composition glitches, AltGr accidentally
-triggering `Ctrl+Alt` shortcuts, noticeable keystroke latency, or broken soft
-wrap on long Markdown paragraphs.
+| Step | What they do                                                               | Where they might get stuck                                                   |
+| ---- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| 1    | Open the file and place the cursor                                         | Startup or modal prompts delay typing                                        |
+| 2    | Type code and prose, including AltGr/dead-key characters (`{ [ ] } \ @ ~`) | Special characters fail, trigger shortcuts instead, or lag behind keystrokes |
+| 3    | Wrap, scroll, copy/paste, and undo                                         | Long prose lines overflow, clipboard fails, or undo jumps unpredictably      |
 
-### 2. Edit while an agent touches the same repo
+### 2. Reading & Previewing: edit and view Markdown or HTML
 
-Keep reading or typing while an agent modifies files on disk or calls MCP tools
-to inspect the current viewport and apply edits. Clean buffers update cleanly
-without losing scroll position or cursor; overlapping MCP edits conflict rather
-than corrupting in-progress typing; pressing `Ctrl+Z` / `Cmd+Z` undoes the
-human's edit, not the agent's.
+Start: open a Markdown or HTML file.
 
-_Where this fails if built poorly:_ File reloads jumping the viewport to line 1,
-agents hijacking cursor focus, silent overwrites on concurrent edits, or remote
-edits breaking an active IME composition.
+| Step | What they do                                                              | Where they might get stuck                                              |
+| ---- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| 1    | Switch between edit-only, split edit+preview, and nearly full-screen view | HTML lacks view/edit parity with Markdown, or chrome crowds the content |
+| 2    | Edit the document while watching the preview                              | Preview falls out of sync with the section being edited                 |
+| 3    | Expand the preview nearly full screen to read or inspect it               | Extra toolbars or panels cannot be cleared out of the way               |
 
-### 3. Read and edit Markdown and local HTML
+### 3. Co-editing: keep working while an agent touches the repo
 
-Edit a Markdown file beside a live preview that stays aligned with the current
-section, or inspect a local HTML file/report in a preview pane without risking
-that page reaching the editor's MCP server or filesystem privileges.
+Start: a file is open and scrolled partway down; an agent edits files on disk or
+through MCP.
 
-_Where this fails if built poorly:_ Preview scroll drifting out of sync, raw
-HTML inside Markdown getting stripped unexpectedly, or preview panes sharing
-credentials/origin with localhost MCP.
+| Step | What they do                                             | Where they might get stuck                                             |
+| ---- | -------------------------------------------------------- | ---------------------------------------------------------------------- |
+| 1    | Keep reading while an agent updates a clean open file    | The view jumps back to the top or drops the user's selection           |
+| 2    | Keep typing while an agent tries to edit the same region | The agent silently overwrites in-progress typing or breaks composition |
+| 3    | Press undo after an agent made an edit elsewhere         | Undo reverts the agent's edit instead of the user's own edit           |
 
-### 4. Navigate a codebase quickly
+### 4. Inspecting a repo: explore a git repo or worktree
 
-Open a git repo or worktree, jump to files, run fast `.gitignore`-respecting
-text search that includes unsaved buffer edits, and follow definitions,
-references, and diagnostics using the same navigation model exposed to agents.
+Start: open a repository root or a git worktree.
 
-_Where this fails if built poorly:_ Stale search results that ignore unsaved
-buffers, worktrees misidentified because `.git` is a file, or slow cold startup.
+| Step | What they do                            | Where they might get stuck                                                    |
+| ---- | --------------------------------------- | ----------------------------------------------------------------------------- |
+| 1    | Browse files and run a workspace search | Ignored build artifacts flood results, or unsaved edits are missing from hits |
+| 2    | Jump to a definition or find references | Worktree files fail to resolve or navigation feels sluggish                   |
 
 ## Deliberately left out
 
-- Extension marketplace, plugin lifecycle, or third-party extension host
-- Built-in chat/copilot sidebars or inline ghost-text completion chrome
-- Workspace trust prompts, telemetry banners, or onboarding tours
-- Mobile or narrow-screen layouts
+- Mobile and narrow-screen layouts

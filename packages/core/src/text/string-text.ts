@@ -1,10 +1,10 @@
 import { applyChangeSetToString } from "./change-set.ts";
 import type { ChangeSet, LineEnding, LineInfo, Text } from "./types.ts";
 
-/**
- * Simple string-backed Text implementation, also kept permanently as the
- * differential fuzz oracle for future rope or piece-tree implementations.
- */
+const LINE_FEED_CHAR_CODE = 10;
+const CARRIAGE_RETURN_CHAR_CODE = 13;
+const FIRST_LINE_NUMBER = 1;
+
 export class StringText implements Text {
   private readonly content: string;
   private readonly lineStarts: readonly number[];
@@ -15,19 +15,17 @@ export class StringText implements Text {
     const starts: number[] = [0];
     const ends: number[] = [];
 
-    for (let i = 0; i < content.length; i++) {
-      const code = content.charCodeAt(i);
-      if (code === 10) {
-        // \n
-        ends.push(i);
-        starts.push(i + 1);
-      } else if (code === 13) {
-        // \r or \r\n
-        ends.push(i);
-        if (content.charCodeAt(i + 1) === 10) {
-          i++;
+    for (let index = 0; index < content.length; index++) {
+      const charCode = content.charCodeAt(index);
+      if (charCode === LINE_FEED_CHAR_CODE) {
+        ends.push(index);
+        starts.push(index + 1);
+      } else if (charCode === CARRIAGE_RETURN_CHAR_CODE) {
+        ends.push(index);
+        if (content.charCodeAt(index + 1) === LINE_FEED_CHAR_CODE) {
+          index++;
         }
-        starts.push(i + 1);
+        starts.push(index + 1);
       }
     }
     ends.push(content.length);
@@ -59,51 +57,60 @@ export class StringText implements Text {
     return this.content.slice(from, to);
   }
 
-  line(number: number): LineInfo {
-    if (!Number.isInteger(number) || number < 1 || number > this.lineStarts.length) {
-      throw new RangeError(`Line ${number} out of range 1..${this.lineStarts.length}.`);
+  line(lineNumber: number): LineInfo {
+    if (
+      !Number.isInteger(lineNumber) ||
+      lineNumber < FIRST_LINE_NUMBER ||
+      lineNumber > this.lineStarts.length
+    ) {
+      throw new RangeError(
+        `Line ${lineNumber} out of range ${FIRST_LINE_NUMBER}..${this.lineStarts.length}.`,
+      );
     }
-    const index = number - 1;
-    const from = this.lineStarts[index]!;
-    const to = this.lineEnds[index]!;
-    return { number, from, to, text: this.content.slice(from, to) };
+    const lineIndex = lineNumber - FIRST_LINE_NUMBER;
+    const from = this.lineStarts[lineIndex]!;
+    const to = this.lineEnds[lineIndex]!;
+    return { number: lineNumber, from, to, text: this.content.slice(from, to) };
   }
 
-  lineAt(pos: number): LineInfo {
-    if (pos < 0 || pos > this.content.length) {
-      throw new RangeError(`Position ${pos} out of range 0..${this.content.length}.`);
+  lineAt(offset: number): LineInfo {
+    if (offset < 0 || offset > this.content.length) {
+      throw new RangeError(`Offset ${offset} out of range 0..${this.content.length}.`);
     }
     let low = 0;
     let high = this.lineStarts.length - 1;
     while (low < high) {
       const mid = (low + high + 1) >>> 1;
-      if (this.lineStarts[mid]! <= pos) {
+      if (this.lineStarts[mid]! <= offset) {
         low = mid;
       } else {
         high = mid - 1;
       }
     }
-    return this.line(low + 1);
+    return this.line(low + FIRST_LINE_NUMBER);
   }
 
-  apply(changes: ChangeSet): Text {
-    return new StringText(applyChangeSetToString(this.content, changes));
+  apply(changeSet: ChangeSet): Text {
+    return new StringText(applyChangeSetToString(this.content, changeSet));
   }
 }
 
 export function detectLineEnding(content: string): LineEnding {
-  let lf = 0;
-  let crlf = 0;
-  for (let i = 0; i < content.length; i++) {
-    const code = content.charCodeAt(i);
-    if (code === 13 && content.charCodeAt(i + 1) === 10) {
-      crlf++;
-      i++;
-    } else if (code === 10) {
-      lf++;
+  let lineFeedCount = 0;
+  let carriageReturnLineFeedCount = 0;
+  for (let index = 0; index < content.length; index++) {
+    const charCode = content.charCodeAt(index);
+    if (
+      charCode === CARRIAGE_RETURN_CHAR_CODE &&
+      content.charCodeAt(index + 1) === LINE_FEED_CHAR_CODE
+    ) {
+      carriageReturnLineFeedCount++;
+      index++;
+    } else if (charCode === LINE_FEED_CHAR_CODE) {
+      lineFeedCount++;
     }
   }
-  if (crlf > 0 && lf > 0) return "mixed";
-  if (crlf > 0) return "crlf";
+  if (carriageReturnLineFeedCount > 0 && lineFeedCount > 0) return "mixed";
+  if (carriageReturnLineFeedCount > 0) return "crlf";
   return "lf";
 }

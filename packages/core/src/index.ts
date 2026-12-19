@@ -4,6 +4,8 @@ export type {
   DocumentUri,
   LineEnding,
   LineInfo,
+  MapBias,
+  PositionAssociation,
   Text,
   TextChange,
 } from "./text/types.ts";

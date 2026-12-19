@@ -11,5 +11,5 @@
     "jsx": "react-jsx",
     "lib": ["ES2026", "DOM", "DOM.Iterable"]
   },
-  "include": ["apps", "packages", "tests", "vite.config.ts"]
+  "include": ["apps", "packages", "tests", "tools", "vite.config.ts"]
 }

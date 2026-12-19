@@ -1,89 +1,91 @@
-import type { ChangeSet, Text, TextChange } from "./types.ts";
+import {
+  OperationBuilder,
+  composeOperationLists,
+  computeResultLength,
+  mapOperationLists,
+  type EditOperation,
+} from "./operations.ts";
+import type { ChangeSet, MapBias, PositionAssociation, Text, TextChange } from "./types.ts";
 
-type Op =
-  | { readonly kind: "retain"; readonly len: number }
-  | { readonly kind: "delete"; readonly len: number }
-  | { readonly kind: "insert"; readonly text: string };
-
-class OpBuilder {
-  private readonly ops: Op[] = [];
-
-  retain(len: number): void {
-    if (len <= 0) return;
-    const last = this.ops[this.ops.length - 1];
-    if (last?.kind === "retain") {
-      this.ops[this.ops.length - 1] = { kind: "retain", len: last.len + len };
-    } else {
-      this.ops.push({ kind: "retain", len });
-    }
+function rangeTouchedByDelete(
+  deleteStart: number,
+  deleteEnd: number,
+  rangeStart: number,
+  rangeEnd: number,
+): boolean {
+  if (deleteEnd > rangeStart && deleteStart < rangeEnd) {
+    return true;
   }
+  return rangeStart === rangeEnd && deleteStart <= rangeStart && deleteEnd >= rangeStart;
+}
 
-  delete(len: number): void {
-    if (len <= 0) return;
-    const last = this.ops[this.ops.length - 1];
-    if (last?.kind === "delete") {
-      this.ops[this.ops.length - 1] = { kind: "delete", len: last.len + len };
-    } else if (last?.kind === "insert") {
-      // Keep canonical order: delete before insert at the same boundary.
-      const prev = this.ops[this.ops.length - 2];
-      if (prev?.kind === "delete") {
-        this.ops[this.ops.length - 2] = { kind: "delete", len: prev.len + len };
-      } else {
-        this.ops.splice(this.ops.length - 1, 0, { kind: "delete", len });
+function mapPositionAcrossOperations(
+  operations: readonly EditOperation[],
+  offset: number,
+  association: PositionAssociation,
+): number {
+  let basePosition = 0;
+  let newPosition = 0;
+
+  for (const operation of operations) {
+    if (operation.kind === "retain") {
+      if (offset <= basePosition + operation.length) {
+        return newPosition + (offset - basePosition);
       }
-    } else {
-      this.ops.push({ kind: "delete", len });
+      basePosition += operation.length;
+      newPosition += operation.length;
+      continue;
     }
-  }
-
-  insert(text: string): void {
-    if (text.length === 0) return;
-    const last = this.ops[this.ops.length - 1];
-    if (last?.kind === "insert") {
-      this.ops[this.ops.length - 1] = { kind: "insert", text: last.text + text };
-    } else {
-      this.ops.push({ kind: "insert", text });
+    if (operation.kind === "delete") {
+      const deleteEnd = basePosition + operation.length;
+      if (offset < deleteEnd || (offset === deleteEnd && association < 0)) {
+        return newPosition;
+      }
+      basePosition = deleteEnd;
+      continue;
     }
+    if (offset === basePosition && association < 0) {
+      return newPosition;
+    }
+    newPosition += operation.text.length;
   }
-
-  build(): readonly Op[] {
-    return this.ops;
-  }
+  return newPosition;
 }
 
 class TextChangeSet implements ChangeSet {
   readonly baseLength: number;
   readonly newLength: number;
   readonly empty: boolean;
-  private readonly ops: readonly Op[];
+  private readonly operations: readonly EditOperation[];
 
-  constructor(ops: readonly Op[], baseLength: number, newLength: number) {
-    this.ops = ops;
+  constructor(operations: readonly EditOperation[], baseLength: number, newLength: number) {
+    this.operations = operations;
     this.baseLength = baseLength;
     this.newLength = newLength;
-    this.empty = ops.every((op) => op.kind === "retain");
+    this.empty = operations.every((operation) => operation.kind === "retain");
   }
 
-  applyToString(base: string): string {
-    if (base.length !== this.baseLength) {
+  applyToString(baseContent: string): string {
+    if (baseContent.length !== this.baseLength) {
       throw new RangeError(
-        `ChangeSet baseLength (${this.baseLength}) does not match document length (${base.length}).`,
+        `ChangeSet baseLength (${this.baseLength}) does not match document length (${baseContent.length}).`,
       );
     }
-    if (this.empty) return base;
-    let out = "";
-    let pos = 0;
-    for (const op of this.ops) {
-      if (op.kind === "retain") {
-        out += base.slice(pos, pos + op.len);
-        pos += op.len;
-      } else if (op.kind === "delete") {
-        pos += op.len;
+    if (this.empty) return baseContent;
+
+    let result = "";
+    let position = 0;
+    for (const operation of this.operations) {
+      if (operation.kind === "retain") {
+        result += baseContent.slice(position, position + operation.length);
+        position += operation.length;
+      } else if (operation.kind === "delete") {
+        position += operation.length;
       } else {
-        out += op.text;
+        result += operation.text;
       }
     }
-    return out;
+    return result;
   }
 
   compose(next: ChangeSet): ChangeSet {
@@ -96,83 +98,35 @@ class TextChangeSet implements ChangeSet {
       );
     }
 
-    const builder = new OpBuilder();
-    let i = 0;
-    let j = 0;
-    let aOff = 0;
-    let bOff = 0;
-
-    while (i < this.ops.length || j < next.ops.length) {
-      const a = this.ops[i];
-      const b = next.ops[j];
-
-      if (a?.kind === "delete") {
-        builder.delete(a.len);
-        i++;
-        continue;
-      }
-      if (b?.kind === "insert") {
-        builder.insert(b.text);
-        j++;
-        continue;
-      }
-      if (!a || !b) {
-        throw new RangeError("Mismatched ChangeSet lengths during compose.");
-      }
-
-      const aRem = (a.kind === "retain" ? a.len : a.text.length) - aOff;
-      const bRem = b.len - bOff;
-      const take = Math.min(aRem, bRem);
-
-      if (a.kind === "retain" && b.kind === "retain") {
-        builder.retain(take);
-      } else if (a.kind === "retain" && b.kind === "delete") {
-        builder.delete(take);
-      } else if (a.kind === "insert" && b.kind === "retain") {
-        builder.insert(a.text.slice(aOff, aOff + take));
-      }
-      // insert followed by delete cancels out
-
-      aOff += take;
-      bOff += take;
-      if (aOff === (a.kind === "retain" ? a.len : a.text.length)) {
-        i++;
-        aOff = 0;
-      }
-      if (bOff === b.len) {
-        j++;
-        bOff = 0;
-      }
-    }
-
-    return new TextChangeSet(builder.build(), this.baseLength, next.newLength);
+    const composed = composeOperationLists(this.operations, next.operations);
+    return new TextChangeSet(composed, this.baseLength, next.newLength);
   }
 
-  invert(doc: Text): ChangeSet {
-    if (doc.length !== this.baseLength) {
+  invert(baseDocument: Text): ChangeSet {
+    if (baseDocument.length !== this.baseLength) {
       throw new RangeError(
-        `Cannot invert ChangeSet: baseLength (${this.baseLength}) !== doc.length (${doc.length}).`,
+        `Cannot invert ChangeSet: baseLength (${this.baseLength}) !== baseDocument.length (${baseDocument.length}).`,
       );
     }
 
-    const builder = new OpBuilder();
-    let pos = 0;
-    for (const op of this.ops) {
-      if (op.kind === "retain") {
-        builder.retain(op.len);
-        pos += op.len;
-      } else if (op.kind === "delete") {
-        builder.insert(doc.slice(pos, pos + op.len));
-        pos += op.len;
+    const builder = new OperationBuilder();
+    let position = 0;
+    for (const operation of this.operations) {
+      if (operation.kind === "retain") {
+        builder.retain(operation.length);
+        position += operation.length;
+      } else if (operation.kind === "delete") {
+        builder.insert(baseDocument.slice(position, position + operation.length));
+        position += operation.length;
       } else {
-        builder.delete(op.text.length);
+        builder.delete(operation.text.length);
       }
     }
 
     return new TextChangeSet(builder.build(), this.newLength, this.baseLength);
   }
 
-  map(other: ChangeSet, bias: -1 | 1 = 1): ChangeSet {
+  map(other: ChangeSet, bias: MapBias = 1): ChangeSet {
     if (!(other instanceof TextChangeSet)) {
       throw new TypeError("ChangeSet.map requires a compatible ChangeSet instance.");
     }
@@ -182,100 +136,19 @@ class TextChangeSet implements ChangeSet {
       );
     }
 
-    const builder = new OpBuilder();
-    let i = 0;
-    let j = 0;
-    let aOff = 0;
-    let bOff = 0;
-
-    while (i < this.ops.length || j < other.ops.length) {
-      const a = this.ops[i];
-      const b = other.ops[j];
-
-      if (a?.kind === "insert" && b?.kind === "insert") {
-        if (bias < 0) {
-          builder.insert(a.text);
-          i++;
-        } else {
-          builder.retain(b.text.length);
-          j++;
-        }
-        continue;
-      }
-      if (a?.kind === "insert") {
-        builder.insert(a.text);
-        i++;
-        continue;
-      }
-      if (b?.kind === "insert") {
-        builder.retain(b.text.length);
-        j++;
-        continue;
-      }
-      if (!a || !b) {
-        throw new RangeError("Mismatched ChangeSet lengths during map.");
-      }
-
-      const aRem = a.len - aOff;
-      const bRem = b.len - bOff;
-      const take = Math.min(aRem, bRem);
-
-      if (a.kind === "retain" && b.kind === "retain") {
-        builder.retain(take);
-      } else if (a.kind === "delete" && b.kind === "retain") {
-        builder.delete(take);
-      }
-      // If `other` deleted this span, both retain and delete in `this` collapse to nothing.
-
-      aOff += take;
-      bOff += take;
-      if (aOff === a.len) {
-        i++;
-        aOff = 0;
-      }
-      if (bOff === b.len) {
-        j++;
-        bOff = 0;
-      }
-    }
-
-    const mappedOps = builder.build();
-    let newLen = 0;
-    for (const op of mappedOps) {
-      if (op.kind === "retain") newLen += op.len;
-      else if (op.kind === "insert") newLen += op.text.length;
-    }
-    return new TextChangeSet(mappedOps, other.newLength, newLen);
+    const mappedOperations = mapOperationLists(this.operations, other.operations, bias);
+    return new TextChangeSet(
+      mappedOperations,
+      other.newLength,
+      computeResultLength(mappedOperations),
+    );
   }
 
-  mapPos(pos: number, assoc: -1 | 1 = 1): number {
-    if (pos < 0 || pos > this.baseLength) {
-      throw new RangeError(`Position ${pos} is out of bounds for baseLength ${this.baseLength}.`);
+  mapPos(offset: number, association: PositionAssociation = 1): number {
+    if (offset < 0 || offset > this.baseLength) {
+      throw new RangeError(`Offset ${offset} is out of bounds for baseLength ${this.baseLength}.`);
     }
-
-    let basePos = 0;
-    let newPos = 0;
-    for (const op of this.ops) {
-      if (op.kind === "retain") {
-        if (pos <= basePos + op.len) {
-          return newPos + (pos - basePos);
-        }
-        basePos += op.len;
-        newPos += op.len;
-      } else if (op.kind === "delete") {
-        const end = basePos + op.len;
-        if (pos < end || (pos === end && assoc < 0)) {
-          return newPos;
-        }
-        basePos = end;
-      } else {
-        if (pos === basePos && assoc < 0) {
-          return newPos;
-        }
-        newPos += op.text.length;
-      }
-    }
-    return newPos;
+    return mapPositionAcrossOperations(this.operations, offset, association);
   }
 
   touchesRange(from: number, to: number): boolean {
@@ -283,24 +156,18 @@ class TextChangeSet implements ChangeSet {
       throw new RangeError(`Invalid range [${from}, ${to}] for baseLength ${this.baseLength}.`);
     }
 
-    let pos = 0;
-    for (const op of this.ops) {
-      if (op.kind === "retain") {
-        pos += op.len;
-      } else if (op.kind === "delete") {
-        const end = pos + op.len;
-        if (end > from && pos < to) {
+    let position = 0;
+    for (const operation of this.operations) {
+      if (operation.kind === "retain") {
+        position += operation.length;
+      } else if (operation.kind === "delete") {
+        const deleteEnd = position + operation.length;
+        if (rangeTouchedByDelete(position, deleteEnd, from, to)) {
           return true;
         }
-        // Zero-width target range touched if deletion crosses or removes it.
-        if (from === to && pos <= from && end >= from) {
-          return true;
-        }
-        pos = end;
-      } else {
-        if (pos >= from && pos <= to) {
-          return true;
-        }
+        position = deleteEnd;
+      } else if (position >= from && position <= to) {
+        return true;
       }
     }
     return false;
@@ -308,28 +175,29 @@ class TextChangeSet implements ChangeSet {
 
   toChanges(): readonly TextChange[] {
     const changes: TextChange[] = [];
-    let pos = 0;
-    let i = 0;
-    while (i < this.ops.length) {
-      const op = this.ops[i]!;
-      if (op.kind === "retain") {
-        pos += op.len;
-        i++;
-      } else if (op.kind === "delete") {
-        const from = pos;
-        const to = pos + op.len;
-        pos = to;
-        const next = this.ops[i + 1];
-        if (next?.kind === "insert") {
-          changes.push({ from, to, insert: next.text });
-          i += 2;
+    let position = 0;
+    let index = 0;
+
+    while (index < this.operations.length) {
+      const operation = this.operations[index]!;
+      if (operation.kind === "retain") {
+        position += operation.length;
+        index++;
+      } else if (operation.kind === "delete") {
+        const from = position;
+        const to = position + operation.length;
+        position = to;
+        const following = this.operations[index + 1];
+        if (following?.kind === "insert") {
+          changes.push({ from, to, insert: following.text });
+          index += 2;
         } else {
           changes.push({ from, to, insert: "" });
-          i++;
+          index++;
         }
       } else {
-        changes.push({ from: pos, to: pos, insert: op.text });
-        i++;
+        changes.push({ from: position, to: position, insert: operation.text });
+        index++;
       }
     }
     return changes;
@@ -341,39 +209,40 @@ export function createChangeSet(baseLength: number, changes: readonly TextChange
     throw new RangeError(`baseLength must be a non-negative integer, got ${baseLength}.`);
   }
 
-  const sorted = [...changes].sort((a, b) => a.from - b.from || a.to - b.to);
-  const builder = new OpBuilder();
+  const sortedChanges = [...changes].sort(
+    (left, right) => left.from - right.from || left.to - right.to,
+  );
+  const builder = new OperationBuilder();
   let cursor = 0;
   let newLength = 0;
 
-  for (const change of sorted) {
+  for (const change of sortedChanges) {
     if (change.from < cursor || change.to < change.from || change.to > baseLength) {
       throw new RangeError(
         `Invalid or overlapping change [${change.from}, ${change.to}] (cursor=${cursor}, baseLength=${baseLength}).`,
       );
     }
-    const retainLen = change.from - cursor;
-    builder.retain(retainLen);
-    newLength += retainLen;
+    const retainLength = change.from - cursor;
+    builder.retain(retainLength);
+    newLength += retainLength;
 
-    const delLen = change.to - change.from;
-    builder.delete(delLen);
+    builder.delete(change.to - change.from);
     builder.insert(change.insert);
     newLength += change.insert.length;
     cursor = change.to;
   }
 
-  const tail = baseLength - cursor;
-  builder.retain(tail);
-  newLength += tail;
+  const trailingRetainLength = baseLength - cursor;
+  builder.retain(trailingRetainLength);
+  newLength += trailingRetainLength;
 
   return new TextChangeSet(builder.build(), baseLength, newLength);
 }
 
-export function applyChangeSetToString(base: string, changes: ChangeSet): string {
-  if (changes instanceof TextChangeSet) {
-    return changes.applyToString(base);
+export function applyChangeSetToString(baseContent: string, changeSet: ChangeSet): string {
+  if (changeSet instanceof TextChangeSet) {
+    return changeSet.applyToString(baseContent);
   }
-  const normalized = createChangeSet(changes.baseLength, changes.toChanges());
-  return (normalized as TextChangeSet).applyToString(base);
+  const normalized = createChangeSet(changeSet.baseLength, changeSet.toChanges());
+  return (normalized as TextChangeSet).applyToString(baseContent);
 }

@@ -7,8 +7,16 @@ export default defineConfig({
   },
   lint: {
     ignorePatterns: ["docs/architecture-review.html", "spikes/**"],
+    jsPlugins: [{ name: "guardrails", specifier: "./tools/lint-guardrails.ts" }],
     rules: {
+      "guardrails/no-comments": "error",
       "typescript/no-explicit-any": "error",
+      "no-console": "error",
+      "no-unused-vars": "error",
+      eqeqeq: "error",
+      complexity: ["warn", { max: 10 }],
+      "max-lines-per-function": ["warn", { max: 100, skipBlankLines: true }],
+      "max-lines": ["warn", { max: 350, skipBlankLines: true }],
     },
     options: {
       typeAware: true,
@@ -47,7 +55,8 @@ export default defineConfig({
   test: {
     maxWorkers: Math.min(4, Math.max(2, availableParallelism())),
     testTimeout: 30_000,
-    reporters: ["minimal"],
+    reporters: ["dot"],
+    silent: "passed-only",
     include: ["tests/**/*.test.ts"],
   },
   run: { cache: false },

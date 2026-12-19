@@ -1,99 +1,120 @@
 import { describe, expect, it } from "vite-plus/test";
 import { StringText, createChangeSet, detectLineEnding, type TextChange } from "@irudd-text/core";
 
-function createPrng(seed: number): () => number {
+const LCG_MULTIPLIER = 1664525;
+const LCG_INCREMENT = 1013904223;
+const UINT32_MODULUS = 0x100000000;
+const LOWERCASE_A_CHAR_CODE = 97;
+const RANDOM_CONVERGENCE_TRIALS = 500;
+const INSERT_FRAGMENTS = ["a", "b", "\n", "\r\n", "å", "ö", "😀", "xyz"];
+
+function createSeededRandom(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
-    state = (state * 1664525 + 1013904223) >>> 0;
-    return state / 0x100000000;
+    state = (state * LCG_MULTIPLIER + LCG_INCREMENT) >>> 0;
+    return state / UINT32_MODULUS;
   };
 }
 
-function randomChanges(baseLength: number, rand: () => number): TextChange[] {
-  const count = Math.floor(rand() * 4);
-  const points: number[] = [];
-  for (let i = 0; i < count * 2; i++) {
-    points.push(Math.floor(rand() * (baseLength + 1)));
+function buildRandomText(maxLength: number, nextRandom: () => number): string {
+  const length = Math.floor(nextRandom() * maxLength);
+  let output = "";
+  for (let index = 0; index < length; index++) {
+    output += String.fromCharCode(LOWERCASE_A_CHAR_CODE + Math.floor(nextRandom() * 6));
   }
-  points.sort((a, b) => a - b);
+  return output;
+}
 
-  const alphabet = ["a", "b", "\n", "\r\n", "å", "ö", "😀", "xyz"];
-  const result: TextChange[] = [];
+function buildRandomChanges(baseLength: number, nextRandom: () => number): TextChange[] {
+  const spanCount = Math.floor(nextRandom() * 4);
+  const boundaries: number[] = [];
+  for (let index = 0; index < spanCount * 2; index++) {
+    boundaries.push(Math.floor(nextRandom() * (baseLength + 1)));
+  }
+  boundaries.sort((left, right) => left - right);
+
+  const changes: TextChange[] = [];
   let cursor = 0;
-  for (let i = 0; i + 1 < points.length; i += 2) {
-    const from = Math.max(cursor, points[i]!);
-    const to = Math.max(from, points[i + 1]!);
-    const insertLen = Math.floor(rand() * 3);
+  for (let index = 0; index + 1 < boundaries.length; index += 2) {
+    const from = Math.max(cursor, boundaries[index]!);
+    const to = Math.max(from, boundaries[index + 1]!);
+    const fragmentCount = Math.floor(nextRandom() * 3);
     let insert = "";
-    for (let k = 0; k < insertLen; k++) {
-      insert += alphabet[Math.floor(rand() * alphabet.length)]!;
+    for (let step = 0; step < fragmentCount; step++) {
+      insert += INSERT_FRAGMENTS[Math.floor(nextRandom() * INSERT_FRAGMENTS.length)]!;
     }
     if (from === to && insert.length === 0) continue;
-    result.push({ from, to, insert });
+    changes.push({ from, to, insert });
     cursor = to;
   }
-  return result;
+  return changes;
 }
 
 describe("StringText", () => {
   it("indexes LF, CRLF, and UTF-16 surrogate pairs accurately", () => {
-    const doc = StringText.of("alpha\r\nbeta 😀\ngamma");
-    expect(doc.lines).toBe(3);
-    expect(doc.line(1)).toEqual({ number: 1, from: 0, to: 5, text: "alpha" });
-    expect(doc.line(2)).toEqual({ number: 2, from: 7, to: 14, text: "beta 😀" });
-    expect(doc.line(3)).toEqual({ number: 3, from: 15, to: 20, text: "gamma" });
-    expect(doc.lineAt(6).number).toBe(1);
-    expect(doc.lineAt(7).number).toBe(2);
-    expect(doc.lineAt(20).number).toBe(3);
-    expect(detectLineEnding(doc.toString())).toBe("mixed");
+    const document = StringText.of("alpha\r\nbeta 😀\ngamma");
+    expect(document.lines).toBe(3);
+    expect(document.line(1)).toEqual({ number: 1, from: 0, to: 5, text: "alpha" });
+    expect(document.line(2)).toEqual({ number: 2, from: 7, to: 14, text: "beta 😀" });
+    expect(document.line(3)).toEqual({ number: 3, from: 15, to: 20, text: "gamma" });
+    expect(document.lineAt(6).number).toBe(1);
+    expect(document.lineAt(7).number).toBe(2);
+    expect(document.lineAt(20).number).toBe(3);
+    expect(detectLineEnding(document.toString())).toBe("mixed");
   });
 
   it("handles an empty document as a single empty line", () => {
-    const doc = StringText.of("");
-    expect(doc.length).toBe(0);
-    expect(doc.lines).toBe(1);
-    expect(doc.line(1)).toEqual({ number: 1, from: 0, to: 0, text: "" });
-    expect(doc.lineAt(0).number).toBe(1);
+    const document = StringText.of("");
+    expect(document.length).toBe(0);
+    expect(document.lines).toBe(1);
+    expect(document.line(1)).toEqual({ number: 1, from: 0, to: 0, text: "" });
+    expect(document.lineAt(0).number).toBe(1);
   });
 });
 
 describe("ChangeSet algebra", () => {
   it("detects overlapping ranges for MCP conflict checks", () => {
-    const cs = createChangeSet(10, [{ from: 3, to: 6, insert: "XX" }]);
-    expect(cs.touchesRange(0, 2)).toBe(false);
-    expect(cs.touchesRange(7, 10)).toBe(false);
-    expect(cs.touchesRange(2, 4)).toBe(true);
-    expect(cs.touchesRange(4, 5)).toBe(true);
-    expect(cs.touchesRange(5, 8)).toBe(true);
-    expect(cs.touchesRange(3, 3)).toBe(true);
+    const changeSet = createChangeSet(10, [{ from: 3, to: 6, insert: "XX" }]);
+    expect(changeSet.touchesRange(0, 2)).toBe(false);
+    expect(changeSet.touchesRange(7, 10)).toBe(false);
+    expect(changeSet.touchesRange(2, 4)).toBe(true);
+    expect(changeSet.touchesRange(4, 5)).toBe(true);
+    expect(changeSet.touchesRange(5, 8)).toBe(true);
+    expect(changeSet.touchesRange(3, 3)).toBe(true);
   });
 
-  it("satisfies invert, compose, and OT map convergence across 500 random trials", () => {
-    const rand = createPrng(20261219);
-    for (let trial = 0; trial < 500; trial++) {
-      let base = "";
-      const initLen = Math.floor(rand() * 24);
-      for (let k = 0; k < initLen; k++) {
-        base += String.fromCharCode(97 + Math.floor(rand() * 6));
-      }
-      const doc = StringText.of(base);
+  it("satisfies invert, compose, and OT map convergence across random trials", () => {
+    const nextRandom = createSeededRandom(20261219);
+    for (let trial = 0; trial < RANDOM_CONVERGENCE_TRIALS; trial++) {
+      const document = StringText.of(buildRandomText(24, nextRandom));
+      const firstChangeSet = createChangeSet(
+        document.length,
+        buildRandomChanges(document.length, nextRandom),
+      );
+      const secondChangeSet = createChangeSet(
+        document.length,
+        buildRandomChanges(document.length, nextRandom),
+      );
 
-      const a = createChangeSet(doc.length, randomChanges(doc.length, rand));
-      const b = createChangeSet(doc.length, randomChanges(doc.length, rand));
+      const afterFirst = document.apply(firstChangeSet);
+      const inverseOfFirst = firstChangeSet.invert(document);
+      expect(afterFirst.apply(inverseOfFirst).toString()).toBe(document.toString());
 
-      // Invert roundtrip
-      const afterA = doc.apply(a);
-      const invA = a.invert(doc);
-      expect(afterA.apply(invA).toString()).toBe(doc.toString());
+      const followUpChangeSet = createChangeSet(
+        afterFirst.length,
+        buildRandomChanges(afterFirst.length, nextRandom),
+      );
+      expect(document.apply(firstChangeSet.compose(followUpChangeSet)).toString()).toBe(
+        afterFirst.apply(followUpChangeSet).toString(),
+      );
 
-      // Compose equivalence
-      const c = createChangeSet(afterA.length, randomChanges(afterA.length, rand));
-      expect(doc.apply(a.compose(c)).toString()).toBe(afterA.apply(c).toString());
-
-      // OT convergence: A then B.map(A, +1) === B then A.map(B, -1)
-      const left = doc.apply(a).apply(b.map(a, 1));
-      const right = doc.apply(b).apply(a.map(b, -1));
-      expect(left.toString()).toBe(right.toString());
+      const leftBranch = document
+        .apply(firstChangeSet)
+        .apply(secondChangeSet.map(firstChangeSet, 1));
+      const rightBranch = document
+        .apply(secondChangeSet)
+        .apply(firstChangeSet.map(secondChangeSet, -1));
+      expect(leftBranch.toString()).toBe(rightBranch.toString());
     }
   });
 });
