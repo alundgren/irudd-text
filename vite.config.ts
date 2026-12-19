@@ -14,14 +14,14 @@ export default defineConfig({
       "no-console": "error",
       "no-unused-vars": "error",
       eqeqeq: "error",
-      complexity: ["warn", { max: 10 }],
-      "max-lines-per-function": ["warn", { max: 100, skipBlankLines: true }],
-      "max-lines": ["warn", { max: 350, skipBlankLines: true }],
+      complexity: ["error", { max: 15 }],
+      "max-lines-per-function": ["error", { max: 150, skipBlankLines: true }],
+      "max-lines": ["error", { max: 600, skipBlankLines: true }],
     },
     options: {
       typeAware: true,
       typeCheck: true,
-      denyWarnings: false,
+      denyWarnings: true,
     },
     overrides: [
       {
