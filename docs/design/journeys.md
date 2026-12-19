@@ -71,4 +71,3 @@ Start: open a folder (plain directory, git repository, or git worktree).
 ## Deliberately left out
 
 - Mobile and narrow-screen layouts
-- IDE-style language-specific code navigation (go-to-definition, find-references) inside the editor; syntax highlighting is the extent of per-language editor support
