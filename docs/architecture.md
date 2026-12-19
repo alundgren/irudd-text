@@ -33,9 +33,6 @@ Keeping the authority out of Electron's `main` process—running it as plain Nod
 in dev and tests, and in an Electron `utilityProcess` when packaged—keeps
 window input responsive and lets headless MCP and tests run without Electron.
 
-Dependencies point strictly downward toward `packages/core`. Package-specific
-responsibilities live in each package's own `AGENTS.md`.
-
 ## Cross-layer invariants
 
 ### 1. Identity: URIs and open folders
