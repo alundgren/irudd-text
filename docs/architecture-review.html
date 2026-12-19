@@ -1,0 +1,1036 @@
+<!doctype html>
+<html lang="en" data-theme="paper">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>irudd-text — Architecture Review</title>
+<style>
+  :root,
+  [data-theme="paper"] {
+    --bg: #F4F1EA;
+    --surface: #FFFFFF;
+    --surface-2: #EAE5DA;
+    --ink: #141517;
+    --border: #C4BEB0;
+    --border-strong: #141517;
+    --accent: #1B4FD8;
+    --accent-bg: #E8EEFC;
+    --teal: #0F6B5E;
+    --teal-bg: #E4F3F0;
+    --amber: #9A4A07;
+    --amber-bg: #FCEFE0;
+    --red: #B42318;
+    --red-bg: #FDECEB;
+    --code-bg: #181A1D;
+    --code-ink: #F2F0EA;
+    --code-kw: #7FB0FF;
+    --code-ty: #5EEAD4;
+    --code-fn: #FCD34D;
+    --code-cm: #D6B4FC;
+    --code-st: #FCA5A5;
+    --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+
+  [data-theme="iron"] {
+    --bg: #16181A;
+    --surface: #1F2226;
+    --surface-2: #282C32;
+    --ink: #F2F0EA;
+    --border: #3D434D;
+    --border-strong: #F2F0EA;
+    --accent: #7FB0FF;
+    --accent-bg: #1D2C45;
+    --teal: #5EEAD4;
+    --teal-bg: #15312D;
+    --amber: #FBBF24;
+    --amber-bg: #362811;
+    --red: #F87171;
+    --red-bg: #3B1B1B;
+    --code-bg: #111315;
+    --code-ink: #F2F0EA;
+    --code-kw: #7FB0FF;
+    --code-ty: #5EEAD4;
+    --code-fn: #FCD34D;
+    --code-cm: #D6B4FC;
+    --code-st: #FCA5A5;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--surface);
+    border-bottom: 2px solid var(--border-strong);
+    padding: 12px 32px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .brand {
+    font-family: var(--font-mono);
+    font-size: 15px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .slide-count {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 700;
+    padding: 3px 9px;
+    background: var(--ink);
+    color: var(--bg);
+    border-radius: 3px;
+  }
+
+  .nav-tabs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .nav-btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 3px;
+    cursor: pointer;
+  }
+  .nav-btn:hover { border-color: var(--border-strong); }
+  .nav-btn[aria-selected="true"] {
+    background: var(--ink);
+    color: var(--bg);
+    border-color: var(--ink);
+  }
+
+  .controls { display: flex; align-items: center; gap: 6px; }
+  .ctrl-btn {
+    appearance: none;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--ink);
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    font-weight: 700;
+    padding: 6px 12px;
+    border-radius: 3px;
+    cursor: pointer;
+  }
+  .ctrl-btn:disabled { opacity: 0.35; cursor: default; }
+  .ctrl-btn[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+
+  .stage {
+    max-width: 1220px;
+    margin: 0 auto;
+    padding: 40px 40px 64px;
+  }
+
+  .slide { display: none; }
+  .slide.active { display: block; }
+  body.all-mode .slide {
+    display: block;
+    margin-bottom: 72px;
+    padding-bottom: 56px;
+    border-bottom: 2px solid var(--border);
+  }
+  body.all-mode .slide:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
+
+  .slide-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 20px;
+    flex-wrap: wrap;
+    margin-bottom: 28px;
+  }
+  .slide-num {
+    font-family: var(--font-mono);
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--accent);
+    margin-right: 12px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 32px;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    line-height: 1.18;
+    color: var(--ink);
+  }
+  .stack-tag {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 600;
+    padding: 5px 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    color: var(--ink);
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1.5px solid var(--border);
+    border-radius: 4px;
+    padding: 24px;
+  }
+  .panel-strong {
+    background: var(--surface);
+    border: 2px solid var(--border-strong);
+    border-radius: 4px;
+    padding: 24px;
+  }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+  .risk-layout { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  @media (max-width: 960px) {
+    .grid-2, .grid-3, .risk-layout { grid-template-columns: 1fr; }
+    .stage { padding: 24px 20px 48px; }
+    h1 { font-size: 26px; }
+  }
+  .mt-20 { margin-top: 20px; }
+  .mt-24 { margin-top: 24px; }
+  .stack-16 { display: flex; flex-direction: column; gap: 16px; }
+  .stack-12 { display: flex; flex-direction: column; gap: 12px; }
+
+  h2 { margin: 0 0 10px 0; font-size: 18px; font-weight: 700; color: var(--ink); }
+  p { margin: 0; font-size: 15.5px; line-height: 1.55; color: var(--ink); }
+
+  .metric-val {
+    font-family: var(--font-mono);
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--accent);
+    margin-bottom: 6px;
+  }
+
+  .code-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 16px;
+    background: var(--surface-2);
+    border: 1.5px solid var(--border);
+    border-bottom: none;
+    border-radius: 4px 4px 0 0;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 700;
+  }
+  pre {
+    margin: 0;
+    padding: 20px 22px;
+    background: var(--code-bg);
+    color: var(--code-ink);
+    border: 1.5px solid var(--border);
+    border-radius: 0 0 4px 4px;
+    font-family: var(--font-mono);
+    font-size: 14.5px;
+    line-height: 1.65;
+    overflow-x: auto;
+    tab-size: 2;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.92em;
+    font-weight: 600;
+    padding: 1px 5px;
+    background: var(--surface-2);
+    border-radius: 3px;
+    color: var(--ink);
+  }
+  pre code { padding: 0; background: none; color: inherit; }
+  .kw { color: var(--code-kw); font-weight: 700; }
+  .ty { color: var(--code-ty); font-weight: 600; }
+  .fn { color: var(--code-fn); font-weight: 600; }
+  .cm { color: var(--code-cm); }
+  .st { color: var(--code-st); font-weight: 700; }
+
+  .table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    background: var(--surface);
+    border: 1.5px solid var(--border-strong);
+    border-radius: 4px;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td {
+    padding: 16px 18px;
+    text-align: left;
+    border-bottom: 1.5px solid var(--border);
+    vertical-align: top;
+    color: var(--ink);
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    font-weight: 700;
+    background: var(--surface-2);
+    border-bottom: 2px solid var(--border-strong);
+  }
+  tr:last-child td { border-bottom: none; }
+  tr.chosen td { background: var(--teal-bg); }
+
+  .tag {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 3px;
+    border: 1.5px solid transparent;
+    white-space: nowrap;
+  }
+  .tag-ok { background: var(--teal-bg); color: var(--teal); border-color: var(--teal); }
+  .tag-bad { background: var(--red-bg); color: var(--red); border-color: var(--red); }
+  .tag-warn { background: var(--amber-bg); color: var(--amber); border-color: var(--amber); }
+  .tag-info { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
+
+  svg.diag { width: 100%; height: auto; display: block; }
+  svg text { font-family: var(--font-sans); }
+  svg text.mono { font-family: var(--font-mono); }
+
+  .card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .delta-row {
+    display: grid;
+    grid-template-columns: 92px 1fr;
+    gap: 12px;
+    align-items: start;
+    margin-top: 10px;
+    font-size: 15px;
+  }
+
+  .risk-item {
+    display: grid;
+    grid-template-columns: 54px 1fr;
+    gap: 14px;
+    align-items: start;
+    padding: 15px 18px;
+    background: var(--surface);
+    border: 1.5px solid var(--border);
+    border-radius: 4px;
+    font-size: 15px;
+  }
+  .risk-code {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 700;
+    text-align: center;
+    padding: 4px 6px;
+    border-radius: 3px;
+  }
+
+  .slice {
+    background: var(--surface);
+    border: 1.5px solid var(--border);
+    border-left: 5px solid var(--accent);
+    border-radius: 4px;
+    padding: 20px 24px;
+    display: grid;
+    grid-template-columns: 260px 1fr 270px;
+    gap: 24px;
+    align-items: center;
+  }
+  .slice[data-c="2"] { border-left-color: var(--teal); }
+  .slice[data-c="3"] { border-left-color: var(--amber); }
+  .slice[data-c="4"] { border-left-color: var(--red); }
+  .slice[data-c="5"] { border-left-color: var(--ink); }
+  @media (max-width: 960px) { .slice { grid-template-columns: 1fr; gap: 12px; } }
+  .slice ul { margin: 0; padding-left: 20px; font-size: 15px; }
+  .slice li { margin-bottom: 4px; }
+  .gate-box {
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    font-weight: 700;
+    padding: 12px 14px;
+    background: var(--surface-2);
+    border: 1.5px solid var(--border-strong);
+    border-radius: 3px;
+    color: var(--ink);
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span>irudd-text</span>
+    <span class="slide-count" id="counter">01 / 08</span>
+  </div>
+  <nav class="nav-tabs" role="tablist" aria-label="Presentation slides">
+    <button class="nav-btn" role="tab" data-slide="0" aria-selected="true">1 Topology</button>
+    <button class="nav-btn" role="tab" data-slide="1" aria-selected="false">2 Core</button>
+    <button class="nav-btn" role="tab" data-slide="2" aria-selected="false">3 Sync</button>
+    <button class="nav-btn" role="tab" data-slide="3" aria-selected="false">4 Options</button>
+    <button class="nav-btn" role="tab" data-slide="4" aria-selected="false">5 Prior Art</button>
+    <button class="nav-btn" role="tab" data-slide="5" aria-selected="false">6 Risks</button>
+    <button class="nav-btn" role="tab" data-slide="6" aria-selected="false">7 Modules</button>
+    <button class="nav-btn" role="tab" data-slide="7" aria-selected="false">8 Plan</button>
+  </nav>
+  <div class="controls">
+    <button class="ctrl-btn" id="prevBtn" type="button" disabled>&larr;</button>
+    <button class="ctrl-btn" id="nextBtn" type="button">&rarr;</button>
+    <button class="ctrl-btn" id="allBtn" type="button" aria-pressed="false">Scroll All</button>
+    <button class="ctrl-btn" id="themeBtn" type="button">Iron</button>
+  </div>
+</header>
+
+<main class="stage">
+
+  <!-- SLIDE 1: SYSTEM TOPOLOGY -->
+  <section class="slide active" data-index="0">
+    <div class="slide-header">
+      <h1><span class="slide-num">01</span>Dual-Execution Core + Out-of-Main Headless Authority</h1>
+      <span class="stack-tag">Node 26 &middot; TS 7.1 &middot; Effect 4 &middot; ui-sdk &middot; Electron 46</span>
+    </div>
+
+    <div class="panel-strong">
+      <svg class="diag" viewBox="0 0 1080 426" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Three-tier system topology">
+        <defs>
+          <marker id="m-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--accent)" />
+          </marker>
+          <marker id="m-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--teal)" />
+          </marker>
+        </defs>
+
+        <!-- Tier 1 -->
+        <rect x="4" y="4" width="1072" height="114" rx="4" fill="var(--surface-2)" stroke="var(--border-strong)" stroke-width="1.5" />
+        <text x="20" y="30" class="mono" font-size="14" font-weight="700" fill="var(--accent)">RENDERER &mdash; Electron 46 + React + @ui-sdk/react (owns measured view state)</text>
+
+        <rect x="20" y="44" width="328" height="60" rx="3" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5" />
+        <text x="36" y="70" font-size="16" font-weight="700" fill="var(--ink)">Pooled DOM Editor View</text>
+        <text x="36" y="92" class="mono" font-size="13" fill="var(--ink)">EditContext / spans + ::highlight</text>
+
+        <rect x="372" y="44" width="336" height="60" rx="3" fill="var(--accent-bg)" stroke="var(--accent)" stroke-width="2" />
+        <text x="388" y="70" font-size="16" font-weight="700" fill="var(--ink)">Optimistic Core Replica</text>
+        <text x="388" y="92" class="mono" font-size="13" font-weight="700" fill="var(--accent)">packages/core &middot; 0 ms typing echo</text>
+
+        <rect x="732" y="44" width="328" height="60" rx="3" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5" />
+        <text x="748" y="70" font-size="16" font-weight="700" fill="var(--ink)">Typed Panes &amp; Previews</text>
+        <text x="748" y="92" class="mono" font-size="13" fill="var(--ink)">Tree/Lists &middot; MD &middot; Isolated HTML</text>
+
+        <!-- Tier 2 -->
+        <rect x="4" y="158" width="1072" height="114" rx="4" fill="var(--surface-2)" stroke="var(--border-strong)" stroke-width="1.5" />
+        <text x="20" y="184" class="mono" font-size="14" font-weight="700" fill="var(--teal)">HEADLESS AUTHORITY &mdash; Plain Node (dev/test) / Electron utilityProcess (packaged)</text>
+
+        <rect x="20" y="198" width="328" height="60" rx="3" fill="var(--teal-bg)" stroke="var(--teal)" stroke-width="2" />
+        <text x="36" y="224" font-size="16" font-weight="700" fill="var(--ink)">Buffers, Disk Diff &amp; Sessions</text>
+        <text x="36" y="246" class="mono" font-size="13" font-weight="700" fill="var(--teal)">URIs &middot; per-actor undo &middot; UTF-16</text>
+
+        <rect x="372" y="198" width="336" height="60" rx="3" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5" />
+        <text x="388" y="224" font-size="16" font-weight="700" fill="var(--ink)">Command &amp; Query Surface</text>
+        <text x="388" y="246" class="mono" font-size="13" fill="var(--ink)">site: model | view | app</text>
+
+        <rect x="732" y="198" width="328" height="60" rx="3" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5" />
+        <text x="748" y="224" font-size="16" font-weight="700" fill="var(--ink)">Folder Search &amp; SQLite</text>
+        <text x="748" y="246" class="mono" font-size="13" fill="var(--ink)">git + rg on PATH &middot; SQLite WAL</text>
+
+        <!-- Tier 3 -->
+        <rect x="4" y="312" width="1072" height="110" rx="4" fill="var(--surface-2)" stroke="var(--border-strong)" stroke-width="1.5" />
+        <text x="20" y="338" class="mono" font-size="14" font-weight="700" fill="var(--amber)">AGENTS &mdash; Authenticated Loopback MCP (127.0.0.1 + Bearer + Origin Check)</text>
+
+        <rect x="20" y="352" width="510" height="56" rx="3" fill="var(--amber-bg)" stroke="var(--amber)" stroke-width="2" />
+        <text x="36" y="377" font-size="16" font-weight="700" fill="var(--ink)">Coarse MCP Surface via effect/ai/McpServer</text>
+        <text x="36" y="397" class="mono" font-size="13" fill="var(--ink)">buffer read/edit (conflict-checked) &middot; commands &middot; view state</text>
+
+        <rect x="550" y="352" width="510" height="56" rx="3" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5" />
+        <text x="566" y="377" font-size="16" font-weight="700" fill="var(--ink)">Same Eyes as the Human</text>
+        <text x="566" y="397" class="mono" font-size="13" fill="var(--ink)">structured viewport text primary &middot; capturePage secondary</text>
+
+        <!-- Connectors -->
+        <line x1="540" y1="118" x2="540" y2="156" stroke="var(--accent)" stroke-width="2.5" marker-start="url(#m-accent)" marker-end="url(#m-accent)" />
+        <text x="556" y="143" class="mono" font-size="14" font-weight="700" fill="var(--accent)">IPC deltas, commands &amp; stamped view state</text>
+
+        <line x1="540" y1="272" x2="540" y2="310" stroke="var(--teal)" stroke-width="2.5" marker-start="url(#m-teal)" marker-end="url(#m-teal)" />
+        <text x="556" y="297" class="mono" font-size="14" font-weight="700" fill="var(--teal)">Streamable HTTP (isolated from HTML previews)</text>
+      </svg>
+    </div>
+
+    <div class="grid-3 mt-20">
+      <div class="panel">
+        <div class="metric-val">Out of Electron main</div>
+        <p>Synchronous <code>node:sqlite</code> never stalls windows; runs headless under plain Node.</p>
+      </div>
+      <div class="panel">
+        <div class="metric-val">Disk + MCP Safe</div>
+        <p>Disk watcher diffs clean buffers cleanly; overlapping MCP edits conflict instead of corrupting typing.</p>
+      </div>
+      <div class="panel">
+        <div class="metric-val">URI &amp; Pane Invariants</div>
+        <p>Worktree-aware workspaces and typed <code>{kind, state}</code> panes leave room for custom views later.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 2: CORE CONTRACT -->
+  <section class="slide" data-index="1">
+    <div class="slide-header">
+      <h1><span class="slide-num">02</span>Draft Core Contract &amp; Permanent Fuzz Oracle</h1>
+      <span class="stack-tag">packages/core &middot; 0 runtime dependencies &middot; UTF-16 offsets</span>
+    </div>
+
+    <div class="grid-2">
+      <div>
+        <div class="code-bar">
+          <span>packages/core/src/text/types.ts</span>
+          <span class="tag tag-info">Freeze after Slice 1</span>
+        </div>
+        <pre><span class="cm">// Canonical positions are UTF-16 code units</span>
+<span class="kw">export interface</span> <span class="ty">Text</span> {
+  <span class="kw">readonly</span> length: <span class="ty">number</span>;
+  <span class="kw">readonly</span> lines: <span class="ty">number</span>;
+  <span class="fn">slice</span>(from: <span class="ty">number</span>, to: <span class="ty">number</span>): <span class="ty">string</span>;
+  <span class="fn">line</span>(n: <span class="ty">number</span>): {
+    from: <span class="ty">number</span>;
+    to: <span class="ty">number</span>;
+    text: <span class="ty">string</span>;
+  };
+  <span class="fn">lineAt</span>(pos: <span class="ty">number</span>): <span class="ty">number</span>;
+  <span class="fn">apply</span>(changes: <span class="ty">ChangeSet</span>): <span class="ty">Text</span>;
+}
+
+<span class="kw">export interface</span> <span class="ty">ChangeSet</span> {
+  <span class="kw">readonly</span> baseLen: <span class="ty">number</span>;
+  <span class="kw">readonly</span> newLen: <span class="ty">number</span>;
+  <span class="fn">compose</span>(next: <span class="ty">ChangeSet</span>): <span class="ty">ChangeSet</span>;
+  <span class="fn">invert</span>(doc: <span class="ty">Text</span>): <span class="ty">ChangeSet</span>;
+  <span class="fn">map</span>(other: <span class="ty">ChangeSet</span>, bias: -1 | 1): <span class="ty">ChangeSet</span>;
+  <span class="fn">mapPos</span>(pos: <span class="ty">number</span>, assoc: -1 | 1): <span class="ty">number</span>;
+  <span class="fn">touchesRange</span>(from: <span class="ty">number</span>, to: <span class="ty">number</span>): <span class="ty">boolean</span>;
+}</pre>
+      </div>
+
+      <div class="stack-16">
+        <div class="panel-strong">
+          <h2>Ship Real Editing on <code>StringText</code> First</h2>
+          <p>Start Slice 1 on the 30-line <code>StringText</code> stub so you open, edit, watch, and save real files immediately. Treat the contract as draft until Slice 1 proves it against real editing and MCP traffic.</p>
+        </div>
+
+        <div class="panel">
+          <h2>Immutable Chunked Rope When Needed</h2>
+          <p>When large files warrant swapping the backing structure, an immutable chunked rope gives O(1) structural snapshots for search and MCP reads, verified by fuzzing 100k ops against <code>StringText</code>.</p>
+        </div>
+
+        <div class="panel">
+          <h2>Explicit Identity &amp; Format Policy</h2>
+          <p>Documents are URIs (<code>file:</code>, <code>untitled:</code>, later <code>git:&lt;rev&gt;</code>) with explicit <code>readOnly</code>, EOL (LF/CRLF/mixed), and BOM metadata preserved across roundtrips.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 3: CONCURRENCY & SYNC -->
+  <section class="slide" data-index="2">
+    <div class="slide-header">
+      <h1><span class="slide-num">03</span>Concurrency: Optimistic UI, Disk Diffs &amp; MCP Conflict Checks</h1>
+      <span class="stack-tag">Per-actor sessions (separate selection &amp; undo)</span>
+    </div>
+
+    <div class="grid-2">
+      <div>
+        <div class="code-bar">
+          <span>Authority &mdash; MCP range conflict check</span>
+          <span class="tag tag-warn">No silent overwrite</span>
+        </div>
+        <pre><span class="kw">function</span> <span class="fn">applyMcpEdit</span>(buf: <span class="ty">AuthBuffer</span>, req: <span class="ty">McpEdit</span>) {
+  <span class="kw">let</span> cs = req.changes;
+  <span class="kw">for</span> (<span class="kw">const</span> past <span class="kw">of</span> buf.<span class="fn">commitsSince</span>(req.baseRev)) {
+    <span class="kw">if</span> (past.changes.<span class="fn">touchesRange</span>(req.from, req.to)) {
+      <span class="kw">return</span> { conflict: <span class="kw">true</span>, currentRev: buf.rev };
+    }
+    cs = cs.<span class="fn">map</span>(past.changes, <span class="st">1</span>);
+  }
+  buf.doc = buf.doc.<span class="fn">apply</span>(cs);
+  buf.rev++;
+  <span class="fn">broadcast</span>({ rev: buf.rev, cs, actor: req.actor });
+}</pre>
+      </div>
+
+      <div>
+        <div class="code-bar">
+          <span>Disk Watcher &mdash; external agent file edits</span>
+          <span class="tag tag-ok">Slice 1 priority</span>
+        </div>
+        <pre><span class="kw">function</span> <span class="fn">onDiskChange</span>(buf: <span class="ty">AuthBuffer</span>, onDisk: <span class="ty">string</span>) {
+  <span class="kw">if</span> (buf.dirty) {
+    <span class="fn">markExternalConflict</span>(buf, onDisk);
+    <span class="kw">return</span>;
+  }
+  <span class="kw">const</span> cs = <span class="fn">minimalDiff</span>(buf.doc, onDisk);
+  <span class="kw">if</span> (cs.empty) <span class="kw">return</span>;
+  buf.doc = buf.doc.<span class="fn">apply</span>(cs);
+  buf.rev++;
+  <span class="cm">// Preserves human cursor, scroll &amp; undo stack</span>
+  <span class="fn">broadcast</span>({ rev: buf.rev, cs, actor: <span class="st">"disk"</span> });
+}</pre>
+      </div>
+    </div>
+
+    <div class="panel-strong mt-24">
+      <svg class="diag" viewBox="0 0 1080 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Concurrent human, disk, and MCP edit handling">
+        <defs>
+          <marker id="s-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--accent)" />
+          </marker>
+          <marker id="s-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--amber)" />
+          </marker>
+          <marker id="s-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--teal)" />
+          </marker>
+        </defs>
+
+        <text x="10" y="42" class="mono" font-size="15" font-weight="700" fill="var(--accent)">Renderer</text>
+        <line x1="128" y1="36" x2="1064" y2="36" stroke="var(--border)" stroke-width="1.5" stroke-dasharray="5 5" />
+
+        <text x="10" y="116" class="mono" font-size="15" font-weight="700" fill="var(--teal)">Authority</text>
+        <line x1="128" y1="110" x2="1064" y2="110" stroke="var(--border)" stroke-width="1.5" stroke-dasharray="5 5" />
+
+        <text x="10" y="190" class="mono" font-size="15" font-weight="700" fill="var(--amber)">MCP / Disk</text>
+        <line x1="128" y1="184" x2="1064" y2="184" stroke="var(--border)" stroke-width="1.5" stroke-dasharray="5 5" />
+
+        <rect x="142" y="14" width="218" height="44" rx="4" fill="var(--accent-bg)" stroke="var(--accent)" stroke-width="2" />
+        <text x="251" y="42" text-anchor="middle" class="mono" font-size="13.5" font-weight="700" fill="var(--ink)">optimistic type (r41)</text>
+
+        <rect x="184" y="162" width="232" height="44" rx="4" fill="var(--amber-bg)" stroke="var(--amber)" stroke-width="2" />
+        <text x="300" y="190" text-anchor="middle" class="mono" font-size="13.5" font-weight="700" fill="var(--ink)">MCP edit range (r41)</text>
+
+        <line x1="360" y1="44" x2="432" y2="88" stroke="var(--accent)" stroke-width="2.2" marker-end="url(#s-blue)" />
+        <rect x="436" y="88" width="166" height="44" rx="4" fill="var(--surface)" stroke="var(--teal)" stroke-width="2" />
+        <text x="519" y="116" text-anchor="middle" class="mono" font-size="13.5" font-weight="700" fill="var(--ink)">commit r42 (human)</text>
+
+        <line x1="416" y1="166" x2="626" y2="128" stroke="var(--amber)" stroke-width="2.2" marker-end="url(#s-amber)" />
+        <rect x="630" y="88" width="244" height="44" rx="4" fill="var(--surface)" stroke="var(--teal)" stroke-width="2" />
+        <text x="752" y="116" text-anchor="middle" class="mono" font-size="13" font-weight="700" fill="var(--ink)">disjoint? map &rarr; r43 : conflict</text>
+
+        <line x1="874" y1="92" x2="906" y2="58" stroke="var(--teal)" stroke-width="2.2" marker-end="url(#s-teal)" />
+        <line x1="874" y1="128" x2="906" y2="162" stroke="var(--teal)" stroke-width="2.2" marker-end="url(#s-teal)" />
+
+        <rect x="910" y="14" width="152" height="44" rx="4" fill="var(--teal-bg)" stroke="var(--teal)" stroke-width="2" />
+        <text x="986" y="42" text-anchor="middle" class="mono" font-size="13.5" font-weight="700" fill="var(--ink)">cursor intact</text>
+
+        <rect x="910" y="162" width="152" height="44" rx="4" fill="var(--teal-bg)" stroke="var(--teal)" stroke-width="2" />
+        <text x="986" y="190" text-anchor="middle" class="mono" font-size="13.5" font-weight="700" fill="var(--ink)">r43 or retry</text>
+      </svg>
+    </div>
+  </section>
+
+  <!-- SLIDE 4: OPTIONS CONSIDERED -->
+  <section class="slide" data-index="3">
+    <div class="slide-header">
+      <h1><span class="slide-num">04</span>Alternatives Evaluated &amp; Why We Chose This One</h1>
+      <span class="stack-tag">Benchmarked live on Windows 11 + Apple Silicon M5</span>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Architecture Option</th>
+            <th>State &amp; Agent Parity</th>
+            <th>Shell &amp; Toolchain Reality</th>
+            <th>Decision</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="chosen">
+            <td><strong>Node 26 + Effect 4 + Custom Core + ui-sdk + Electron 46</strong></td>
+            <td>100% owned serializable state; same core in Node &amp; UI; syntax highlighting is the extent of per-language editor support.</td>
+            <td>~100 MB PrivWS; Chromium 160 on Win &amp; Mac; full shortcuts; <code>capturePage</code>; matches <code>irudd-scope</code>.</td>
+            <td><span class="tag tag-ok">CHOSEN</span></td>
+          </tr>
+          <tr>
+            <td><strong>CodeMirror 6 + Effect + Electrobun</strong></td>
+            <td>Opaque CM6 view island fights MCP control and future Code Map projections.</td>
+            <td>Still 87 MB PrivWS on Windows (62 MB WebView2 floor) + Bun/hutch friction &amp; WKWebView menu bugs.</td>
+            <td><span class="tag tag-bad">REJECTED</span></td>
+          </tr>
+          <tr>
+            <td><strong>Tauri (Rust) / Wails (Go) + System WebView</strong></td>
+            <td>Splits core across Rust/Go and TS UI with extra serialization glue.</td>
+            <td>~65&ndash;80 MB PrivWS (same 62 MB WebView2 floor); Rust build/disk bloat; WebView2 vs WKWebView drift.</td>
+            <td><span class="tag tag-bad">REJECTED</span></td>
+          </tr>
+          <tr>
+            <td><strong>Native GPU UI (Zig/C SDL3 or Go Gio)</strong></td>
+            <td>Full ownership, lowest latency (~15&ndash;30 MB single process).</td>
+            <td>Drops <code>ui-sdk</code>/CSS/DOM; requires building widgets, text shaping, and an HTML rendering engine from scratch.</td>
+            <td><span class="tag tag-warn">DEFERRED</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="grid-3 mt-24">
+      <div class="panel">
+        <h2>1. Own Every Byte of State</h2>
+        <p>Dropping CodeMirror removes the opaque widget wall between core, agents, and future projections.</p>
+      </div>
+      <div class="panel">
+        <h2>2. One Proven Toolchain</h2>
+        <p><code>vp</code> + pnpm + Node 26 (<code>node:sqlite</code>) + TS 7.1 + <code>git</code>/<code>rg</code> on <code>PATH</code> avoids dual runtimes and native addon rebuilds.</p>
+      </div>
+      <div class="panel">
+        <h2>3. Start on Electron 46 Beta</h2>
+        <p>Stable lands weeks away; spiking <code>EditContext</code> on Chromium 160 avoids migrating <code>safeStorage</code> and <code>window.open</code> right after Slice 0.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 5: PRIOR ART -->
+  <section class="slide" data-index="4">
+    <div class="slide-header">
+      <h1><span class="slide-num">05</span>What Similar Editors Do &mdash; Borrow vs. Drop</h1>
+      <span class="stack-tag">Standing on proven data structures, cutting the bloat</span>
+    </div>
+
+    <div class="grid-2">
+      <div class="panel">
+        <div class="card-top">
+          <h2>VS Code / Monaco</h2>
+          <span class="tag tag-info">Electron &middot; Pooled DOM</span>
+        </div>
+        <div class="delta-row"><span class="tag tag-ok">BORROW</span><span>60-line virtualized DOM viewport, <code>EditContext</code> input, and <code>rg</code> workspace search.</span></div>
+        <div class="delta-row"><span class="tag tag-bad">DROP</span><span>Extension host sandboxing, trusted workspaces, Copilot chrome, heavy service DI.</span></div>
+      </div>
+
+      <div class="panel">
+        <div class="card-top">
+          <h2>CodeMirror 6</h2>
+          <span class="tag tag-info">TS &middot; Immutable Rope</span>
+        </div>
+        <div class="delta-row"><span class="tag tag-ok">BORROW</span><span>Immutable chunked rope + <code>ChangeSet</code> algebra (<code>compose</code>, <code>invert</code>, <code>map</code>).</span></div>
+        <div class="delta-row"><span class="tag tag-bad">DROP</span><span>Monolithic facet/plugin graph and contenteditable DOM ownership.</span></div>
+      </div>
+
+      <div class="panel">
+        <div class="card-top">
+          <h2>Zed</h2>
+          <span class="tag tag-info">Rust &middot; GPUI &middot; CRDT</span>
+        </div>
+        <div class="delta-row"><span class="tag tag-ok">BORROW</span><span>Authoritative buffer stream where local typing never blocks on background I/O.</span></div>
+        <div class="delta-row"><span class="tag tag-bad">DROP</span><span>Rust build/disk footprint and lack of native HTML/CSS rendering for previews.</span></div>
+      </div>
+
+      <div class="panel">
+        <div class="card-top">
+          <h2>Xi Editor / Lapce</h2>
+          <span class="tag tag-info">Split Core + Thin UI</span>
+        </div>
+        <div class="delta-row"><span class="tag tag-ok">BORROW</span><span>Headless authority decoupled from the window lifecycle.</span></div>
+        <div class="delta-row"><span class="tag tag-bad">AVOID</span><span>Async IPC roundtrip per keystroke (Xi's latency trap) &mdash; solved by running our core twice.</span></div>
+      </div>
+    </div>
+
+    <div class="panel-strong mt-20">
+      <div class="card-top">
+        <h2>Future Fit Without an Extension Host</h2>
+        <span class="tag tag-ok">Zero Speculative Plugins</span>
+      </div>
+      <p>Workspaces detect git worktrees (<code>.git</code> as file or directory); panes are typed <code>{kind, state}</code> records; trees/lists render generic data sources; HTML previews run in a sandboxed pane on a unique origin. Git filters, custom views, or sandboxed generative HTML fit cleanly later &mdash; while trusted code stays first-party in this repo.</p>
+    </div>
+  </section>
+
+  <!-- SLIDE 6: RISKS -->
+  <section class="slide" data-index="5">
+    <div class="slide-header">
+      <h1><span class="slide-num">06</span>Riskiest &amp; Most Uncertain Parts</h1>
+      <span class="stack-tag">Prove in spikes/ before locking docs/design/system.md</span>
+    </div>
+
+    <div class="risk-layout">
+      <div class="panel-strong">
+        <svg class="diag" viewBox="0 0 540 420" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Risk impact versus uncertainty quadrant">
+          <rect x="64" y="16" width="226" height="176" fill="var(--surface-2)" />
+          <rect x="290" y="16" width="236" height="176" fill="var(--red-bg)" />
+          <rect x="64" y="192" width="226" height="176" fill="var(--surface)" />
+          <rect x="290" y="192" width="236" height="176" fill="var(--amber-bg)" />
+
+          <line x1="64" y1="368" x2="526" y2="368" stroke="var(--border-strong)" stroke-width="2" />
+          <line x1="64" y1="16" x2="64" y2="368" stroke="var(--border-strong)" stroke-width="2" />
+          <line x1="290" y1="16" x2="290" y2="368" stroke="var(--border)" stroke-width="1.5" stroke-dasharray="5 5" />
+          <line x1="64" y1="192" x2="526" y2="192" stroke="var(--border)" stroke-width="1.5" stroke-dasharray="5 5" />
+
+          <text x="295" y="402" text-anchor="middle" class="mono" font-size="14" font-weight="700" fill="var(--ink)">UNCERTAINTY &rarr;</text>
+          <text x="24" y="192" text-anchor="middle" class="mono" font-size="14" font-weight="700" fill="var(--ink)" transform="rotate(-90 24 192)">IMPACT &rarr;</text>
+          <text x="304" y="40" class="mono" font-size="14" font-weight="700" fill="var(--red)">SPIKE FIRST</text>
+
+          <circle cx="454" cy="76" r="22" fill="var(--red)" />
+          <text x="454" y="82" text-anchor="middle" class="mono" font-size="15" font-weight="700" fill="#FFFFFF">R1</text>
+          <text x="454" y="118" text-anchor="middle" font-size="14" font-weight="700" fill="var(--ink)">EditContext / IME</text>
+
+          <circle cx="352" cy="128" r="21" fill="var(--red)" />
+          <text x="352" y="134" text-anchor="middle" class="mono" font-size="15" font-weight="700" fill="#FFFFFF">R2</text>
+          <text x="352" y="169" text-anchor="middle" font-size="14" font-weight="700" fill="var(--ink)">Mid-IME Remotes</text>
+
+          <circle cx="206" cy="84" r="21" fill="var(--amber)" />
+          <text x="206" y="90" text-anchor="middle" class="mono" font-size="15" font-weight="700" fill="#FFFFFF">R3</text>
+          <text x="206" y="126" text-anchor="middle" font-size="14" font-weight="700" fill="var(--ink)">MCP + Preview Sec</text>
+
+          <circle cx="394" cy="264" r="20" fill="var(--accent)" />
+          <text x="394" y="270" text-anchor="middle" class="mono" font-size="15" font-weight="700" fill="#FFFFFF">R4</text>
+          <text x="394" y="304" text-anchor="middle" font-size="14" font-weight="700" fill="var(--ink)">Stacked Betas</text>
+
+          <circle cx="196" cy="274" r="20" fill="var(--teal)" />
+          <text x="196" y="280" text-anchor="middle" class="mono" font-size="15" font-weight="700" fill="#FFFFFF">R5</text>
+          <text x="196" y="314" text-anchor="middle" font-size="14" font-weight="700" fill="var(--ink)">Embedded Lexers</text>
+
+          <circle cx="122" cy="130" r="19" fill="var(--ink)" />
+          <text x="122" y="136" text-anchor="middle" class="mono" font-size="15" font-weight="700" fill="var(--bg)">R6</text>
+          <text x="122" y="169" text-anchor="middle" font-size="14" font-weight="700" fill="var(--ink)">Measured Wrap</text>
+        </svg>
+      </div>
+
+      <div class="stack-12">
+        <div class="risk-item">
+          <span class="risk-code tag-bad">R1</span>
+          <div><strong><code>EditContext</code> vs <code>&lt;textarea&gt;</code></strong> &mdash; Test Nordic/AltGr (<code>{[}]\@~</code>), dead keys, AltGr vs <code>Ctrl+Alt</code>, emoji picker, and macOS press-and-hold on Win + Mac.</div>
+        </div>
+        <div class="risk-item">
+          <span class="risk-code tag-bad">R2</span>
+          <div><strong>Remote Edits Mid-Composition &amp; Undo</strong> &mdash; Convergence fuzz across selections, per-actor undo, and disk/MCP edits arriving during active IME composition.</div>
+        </div>
+        <div class="risk-item">
+          <span class="risk-code tag-warn">R3</span>
+          <div><strong>Localhost MCP + HTML Preview SSRF</strong> &mdash; Bind <code>127.0.0.1</code>, require bearer token + <code>Origin</code> check, and isolate previews in a separate origin/session from Commit 1.</div>
+        </div>
+        <div class="risk-item">
+          <span class="risk-code tag-info">R4</span>
+          <div><strong>Stacked Pre-Releases</strong> &mdash; Electron 46 beta, <code>tsrs@rc.5</code>, <code>ui-sdk@beta</code>. Pin exact versions; smoke-test Playwright <code>_electron</code> + <code>node:sqlite</code> in <code>utilityProcess</code> early.</div>
+        </div>
+        <div class="risk-item">
+          <span class="risk-code tag-ok">R5</span>
+          <div><strong>Embedded Highlighting (TSX, MD, HTML)</strong> &mdash; Pick between standalone Lezer grammars vs lightweight hand-written lexers once Slice 1 editing lands.</div>
+        </div>
+        <div class="risk-item">
+          <span class="risk-code" style="background:var(--surface-2);border:1.5px solid var(--border-strong)">R6</span>
+          <div><strong>Measured Wrap &amp; Highlights</strong> &mdash; Renderer measures real glyph widths; use <code>&lt;span&gt;</code>s for token styling (bold/italic) and <code>::highlight</code> for overlays.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 7: MODULE DAG -->
+  <section class="slide" data-index="6">
+    <div class="slide-header">
+      <h1><span class="slide-num">07</span>Slim Package DAG &mdash; Folders Before Micro-Packages</h1>
+      <span class="stack-tag">pnpm workspace &middot; Oxlint-enforced boundaries</span>
+    </div>
+
+    <div class="panel-strong">
+      <svg class="diag" viewBox="0 0 1080 424" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Slim three-layer package DAG">
+        <defs>
+          <marker id="d-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--ink)" />
+          </marker>
+          <marker id="d-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--accent)" />
+          </marker>
+        </defs>
+
+        <!-- Layer 0 -->
+        <rect x="4" y="4" width="1072" height="110" rx="4" fill="var(--surface-2)" stroke="var(--border)" stroke-width="1.5" />
+        <text x="20" y="30" class="mono" font-size="14" font-weight="700" fill="var(--accent)">LAYER 0 &mdash; packages/core (Zero-Dep Pure TS: Node + Browser)</text>
+
+        <rect x="20" y="46" width="1040" height="54" rx="3" fill="var(--accent-bg)" stroke="var(--accent)" stroke-width="2" />
+        <text x="540" y="79" text-anchor="middle" class="mono" font-size="15.5" font-weight="700" fill="var(--ink)">packages/core  &rarr;  text/ &middot; state/ &middot; sync/ &middot; commands/ &middot; view-contract/</text>
+
+        <!-- Layer 1 -->
+        <rect x="4" y="154" width="1072" height="110" rx="4" fill="var(--surface-2)" stroke="var(--border)" stroke-width="1.5" />
+        <text x="1060" y="180" text-anchor="end" class="mono" font-size="14" font-weight="700" fill="var(--teal)">LAYER 1 &mdash; packages/authority (Plain Node / Electron utilityProcess)</text>
+
+        <rect x="20" y="196" width="1040" height="54" rx="3" fill="var(--teal-bg)" stroke="var(--teal)" stroke-width="2" />
+        <text x="540" y="229" text-anchor="middle" class="mono" font-size="15.5" font-weight="700" fill="var(--ink)">packages/authority  &rarr;  buffers/ &middot; watcher/ &middot; folders/ &middot; search/ &middot; storage/ &middot; mcp/</text>
+
+        <!-- Layer 2 -->
+        <rect x="4" y="304" width="1072" height="114" rx="4" fill="var(--surface-2)" stroke="var(--border)" stroke-width="1.5" />
+        <text x="1060" y="330" text-anchor="end" class="mono" font-size="14" font-weight="700" fill="var(--amber)">LAYER 2 &mdash; Renderer UI &amp; Thin Electron 46 Host</text>
+
+        <rect x="20" y="348" width="328" height="54" rx="3" fill="var(--amber-bg)" stroke="var(--amber)" stroke-width="2" />
+        <text x="184" y="381" text-anchor="middle" class="mono" font-size="15" font-weight="700" fill="var(--ink)">packages/editor-view</text>
+
+        <rect x="376" y="348" width="328" height="54" rx="3" fill="var(--surface)" stroke="var(--border-strong)" stroke-width="1.5" />
+        <text x="540" y="381" text-anchor="middle" class="mono" font-size="15" font-weight="700" fill="var(--ink)">packages/ui (@ui-sdk)</text>
+
+        <rect x="732" y="348" width="328" height="54" rx="3" fill="var(--amber-bg)" stroke="var(--amber)" stroke-width="2" />
+        <text x="896" y="381" text-anchor="middle" class="mono" font-size="15" font-weight="700" fill="var(--ink)">apps/desktop (Electron)</text>
+
+        <!-- Clean downward connectors -->
+        <path d="M 540 100 V 192" fill="none" stroke="var(--ink)" stroke-width="2.2" marker-end="url(#d-ink)" />
+        <path d="M 184 100 V 134 H 32 V 284 H 184 V 344" fill="none" stroke="var(--accent)" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#d-blue)" />
+
+        <path d="M 540 250 V 344" fill="none" stroke="var(--ink)" stroke-width="2.2" marker-end="url(#d-ink)" />
+        <path d="M 896 250 V 344" fill="none" stroke="var(--ink)" stroke-width="2.2" marker-end="url(#d-ink)" />
+        <path d="M 348 375 H 372" fill="none" stroke="var(--ink)" stroke-width="2" marker-end="url(#d-ink)" />
+        <path d="M 704 375 H 728" fill="none" stroke="var(--ink)" stroke-width="2" marker-end="url(#d-ink)" />
+      </svg>
+    </div>
+
+    <div class="grid-2 mt-20">
+      <div class="panel">
+        <h2>Mechanically Enforced Boundaries</h2>
+        <p>Oxlint <code>no-restricted-imports</code> in <code>vite.config.ts</code> blocks Node, Effect, React, and Electron imports inside <code>packages/core</code> without splitting premature micro-packages.</p>
+      </div>
+      <div class="panel">
+        <h2>One Local Validation Gate</h2>
+        <p><code>vp run ready</code> runs format check, type-aware lint + typecheck, and the test suite locally before every push. No git hooks.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 8: EXECUTION PLAN -->
+  <section class="slide" data-index="7">
+    <div class="slide-header">
+      <h1><span class="slide-num">08</span>Sequenced Spikes &amp; 4 Vertical Slices</h1>
+      <span class="stack-tag">alundgren/irudd-text &middot; MIT</span>
+    </div>
+
+    <div class="stack-16">
+      <div class="slice" data-c="1">
+        <div>
+          <span class="tag tag-bad">De-risks R1 &amp; R4</span>
+          <h2 style="margin-top:8px">Slice 0 &mdash; Scaffold &amp; Spikes</h2>
+        </div>
+        <ul>
+          <li>Minimal repo + evergreen docs + <code>docs/design/journeys.md</code> + draft <code>StringText</code> stub.</li>
+          <li><code>spikes/</code>: <code>EditContext</code> vs <code>&lt;textarea&gt;</code> (Win + Mac Nordic/AltGr matrix), Electron 46 Playwright + <code>node:sqlite</code> in <code>utilityProcess</code>, Effect MCP roundtrip.</li>
+        </ul>
+        <div class="gate-box">GATE: Native Win+Mac typing &amp; all probes green</div>
+      </div>
+
+      <div class="slice" data-c="2">
+        <div>
+          <span class="tag tag-warn">De-risks R2 &amp; R3</span>
+          <h2 style="margin-top:8px">Slice 1 &mdash; Real Editing + Disk + MCP</h2>
+        </div>
+        <ul>
+          <li>Open, edit, and save real files through Authority + Replica on <code>StringText</code>.</li>
+          <li>Disk watcher minimal-diff sync, authenticated localhost MCP (range conflicts), per-actor sessions.</li>
+        </ul>
+        <div class="gate-box">GATE: Daily-drivable single-file editing + 0 convergence drift</div>
+      </div>
+
+      <div class="slice" data-c="3">
+        <div>
+          <span class="tag tag-info">Full docs/design/ lands</span>
+          <h2 style="margin-top:8px">Slice 2 &mdash; Shell, Search &amp; Rope</h2>
+        </div>
+        <ul>
+          <li>Land <code>docs/design/system.md</code> + <code>ui-inspect</code> alongside <code>@ui-sdk/react</code> tree, tabs, splits, palette.</li>
+          <li><code>git</code>/<code>rg</code> folder search, syntax highlighting, soft wrap, and swap in immutable chunked rope (100k-op fuzzed).</li>
+        </ul>
+        <div class="gate-box">GATE: Self-host editing irudd-text itself</div>
+      </div>
+
+      <div class="slice" data-c="4">
+        <div>
+          <span class="tag tag-ok">Isolated origin</span>
+          <h2 style="margin-top:8px">Slice 3 &mdash; MD + HTML Parity &amp; Vision</h2>
+        </div>
+        <ul>
+          <li>Edit, split-preview, and nearly full-screen viewing parity for both Markdown and HTML.</li>
+          <li>Generic sandboxed HTML preview pane (separate origin/session) + MCP viewport text &amp; <code>capturePage</code>.</li>
+        </ul>
+        <div class="gate-box">GATE: Daily driver for code, Markdown, and local HTML</div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<script>
+(() => {
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const tabs = Array.from(document.querySelectorAll('.nav-btn'));
+  const prevBtn = document.getElementById('prevBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const allBtn = document.getElementById('allBtn');
+  const themeBtn = document.getElementById('themeBtn');
+  const counter = document.getElementById('counter');
+
+  let idx = 0;
+  let allMode = false;
+  let theme = 'paper';
+
+  function render() {
+    document.body.classList.toggle('all-mode', allMode);
+    allBtn.setAttribute('aria-pressed', String(allMode));
+    slides.forEach((s, i) => s.classList.toggle('active', !allMode && i === idx));
+    tabs.forEach((t, i) => t.setAttribute('aria-selected', String(!allMode && i === idx)));
+    prevBtn.disabled = allMode || idx === 0;
+    nextBtn.disabled = allMode || idx === slides.length - 1;
+    counter.textContent = allMode
+      ? `ALL ${slides.length}`
+      : `${String(idx + 1).padStart(2, '0')} / ${String(slides.length).padStart(2, '0')}`;
+  }
+
+  function go(n) {
+    allMode = false;
+    idx = Math.max(0, Math.min(slides.length - 1, n));
+    render();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  tabs.forEach((t, i) => t.addEventListener('click', () => go(i)));
+  prevBtn.addEventListener('click', () => go(idx - 1));
+  nextBtn.addEventListener('click', () => go(idx + 1));
+  allBtn.addEventListener('click', () => {
+    allMode = !allMode;
+    render();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  });
+  themeBtn.addEventListener('click', () => {
+    theme = theme === 'paper' ? 'iron' : 'paper';
+    document.documentElement.setAttribute('data-theme', theme);
+    themeBtn.textContent = theme === 'paper' ? 'Iron' : 'Paper';
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); go(idx + 1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); go(idx - 1); }
+    else if (e.key === 'a' || e.key === 'A') { allMode = !allMode; render(); }
+    else if (e.key >= '1' && e.key <= String(slides.length)) { go(Number(e.key) - 1); }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

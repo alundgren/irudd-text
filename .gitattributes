@@ -1,0 +1,11 @@
+# Check out text files with LF on every platform so formatting and tests see
+# identical line endings on Windows and macOS.
+* text=auto eol=lf
+
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+*.png binary
+*.woff2 binary
+*.ico binary
+*.icns binary
