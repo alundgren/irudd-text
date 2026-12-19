@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>irudd-text Spike A — Editor Input &amp; Pooled DOM</title>
+    <style>
+      :root {
+        --bg: #f4f1ea;
+        --surface: #ffffff;
+        --surface-2: #eae5da;
+        --ink: #141517;
+        --border: #c4beb0;
+        --border-strong: #141517;
+        --accent: #1b4fd8;
+        --teal: #0f6b5e;
+        --amber: #9a4a07;
+        --red: #b42318;
+        --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+        --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: var(--font-sans);
+        font-size: 14px;
+      }
+
+      .app {
+        display: grid;
+        grid-template-rows: auto 1fr;
+        height: 100vh;
+      }
+
+      .toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        padding: 10px 16px;
+        background: var(--surface);
+        border-bottom: 2px solid var(--border-strong);
+      }
+
+      .group {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      button {
+        appearance: none;
+        border: 1.5px solid var(--border-strong);
+        background: var(--surface-2);
+        color: var(--ink);
+        font-family: var(--font-mono);
+        font-size: 12.5px;
+        font-weight: 700;
+        padding: 6px 10px;
+        border-radius: 3px;
+        cursor: pointer;
+      }
+      button[aria-pressed="true"] {
+        background: var(--ink);
+        color: var(--bg);
+      }
+
+      .status-chip {
+        font-family: var(--font-mono);
+        font-size: 12.5px;
+        font-weight: 700;
+        padding: 5px 10px;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: 3px;
+      }
+
+      .workspace {
+        display: grid;
+        grid-template-columns: 1fr 400px;
+        min-height: 0;
+      }
+
+      .editor-pane {
+        position: relative;
+        overflow-y: auto;
+        background: var(--surface);
+        border-right: 2px solid var(--border-strong);
+        outline: none;
+        cursor: text;
+        user-select: none;
+      }
+      .editor-pane:focus-within {
+        box-shadow: inset 0 0 0 2px var(--accent);
+      }
+
+      .editor-spacer {
+        position: relative;
+        width: 100%;
+      }
+
+      .line-pool {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        font-family: var(--font-mono);
+        font-size: 14px;
+        line-height: 22px;
+      }
+
+      .editor-row {
+        position: absolute;
+        left: 0;
+        right: 0;
+        height: 22px;
+        display: grid;
+        grid-template-columns: 64px 1fr;
+        white-space: pre;
+        overflow: hidden;
+      }
+
+      .gutter {
+        text-align: right;
+        padding-right: 12px;
+        color: #3f444c;
+        background: var(--surface-2);
+        border-right: 1px solid var(--border);
+        user-select: none;
+      }
+
+      .code-cell {
+        padding-left: 12px;
+        position: relative;
+      }
+
+      .tok-kw {
+        color: var(--accent);
+        font-weight: 700;
+      }
+      .tok-str {
+        color: var(--teal);
+        font-style: italic;
+      }
+      .tok-num {
+        color: var(--amber);
+        font-weight: 600;
+      }
+      .tok-fn {
+        color: #6b21a8;
+        font-weight: 600;
+      }
+
+      ::highlight(editor-selection) {
+        background-color: #bfdbfe;
+        color: #141517;
+      }
+      ::highlight(editor-search) {
+        background-color: #fde68a;
+        color: #141517;
+      }
+      ::highlight(agent-cursor) {
+        background-color: #fbcfe8;
+        text-decoration: underline wavy #be185d;
+      }
+      ::highlight(ime-composition) {
+        background-color: #ddd6fe;
+        text-decoration: underline solid #5b21b6;
+      }
+      ::highlight(ime-composition-thick) {
+        background-color: #c4b5fd;
+        text-decoration: underline double #4c1d95;
+      }
+
+      .caret {
+        position: absolute;
+        width: 2px;
+        height: 20px;
+        background: var(--accent);
+        pointer-events: none;
+        z-index: 4;
+      }
+
+      .textarea-sink {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 320px;
+        height: 22px;
+        opacity: 0;
+        pointer-events: none;
+        border: 0;
+        padding: 0;
+        margin: 0;
+        resize: none;
+        overflow: hidden;
+        white-space: pre;
+        font-family: var(--font-mono);
+        font-size: 14px;
+        line-height: 22px;
+      }
+
+      .sidebar {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 14px;
+        overflow-y: auto;
+        background: var(--bg);
+      }
+
+      .panel {
+        background: var(--surface);
+        border: 1.5px solid var(--border);
+        border-radius: 3px;
+        padding: 12px;
+      }
+      .panel h2 {
+        margin: 0 0 8px 0;
+        font-size: 14px;
+        font-weight: 800;
+      }
+
+      .event-log {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        line-height: 1.45;
+        max-height: 220px;
+        overflow-y: auto;
+        background: #181a1d;
+        color: #f2f0ea;
+        padding: 8px;
+        border-radius: 3px;
+        white-space: pre-wrap;
+      }
+
+      .check-list {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        font-size: 13px;
+      }
+      .check-list label {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+
+      .metric-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        font-family: var(--font-mono);
+        font-size: 12.5px;
+      }
+      .metric-box {
+        background: var(--surface-2);
+        padding: 8px;
+        border-radius: 3px;
+        border: 1px solid var(--border);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <header class="toolbar">
+        <div class="group">
+          <button id="modeEditContext" type="button" aria-pressed="true">Input: EditContext</button>
+          <button id="modeTextarea" type="button" aria-pressed="false">Input: Textarea</button>
+          <button id="loadSmallBtn" type="button">Small Sample</button>
+          <button id="loadLargeBtn" type="button">Load 50k Lines</button>
+          <button id="injectRemoteBtn" type="button">Inject Remote Edit</button>
+          <button id="injectDelayedBtn" type="button">Remote Edit in 3s (Mid-IME)</button>
+          <button id="benchBtn" type="button">Run Scroll + Type Bench</button>
+          <button id="sqliteBtn" type="button">Ping SQLite (Full Doc)</button>
+        </div>
+        <div class="group">
+          <span class="status-chip" id="runtimeChip">Booting...</span>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="editor-pane" id="editorPane" tabindex="0" aria-label="Spike editor surface">
+          <div class="editor-spacer" id="editorSpacer">
+            <div class="line-pool" id="linePool"></div>
+            <div class="caret" id="caretEl"></div>
+            <textarea
+              class="textarea-sink"
+              id="hiddenSink"
+              wrap="off"
+              spellcheck="false"
+              autocomplete="off"
+            ></textarea>
+          </div>
+        </section>
+
+        <aside class="sidebar">
+          <div class="panel">
+            <h2>Live Metrics &amp; Probes</h2>
+            <div class="metric-grid">
+              <div class="metric-box">Mode: <strong id="metricMode">editcontext</strong></div>
+              <div class="metric-box">Caret: <strong id="metricCaret">0 (L1:C1)</strong></div>
+              <div class="metric-box">Lines: <strong id="metricLines">0</strong></div>
+              <div class="metric-box">Pool DOM: <strong id="metricPool">0</strong></div>
+              <div class="metric-box">Scroll p50/p99: <strong id="metricFrame">-</strong></div>
+              <div class="metric-box">Type p50/p99: <strong id="metricType">-</strong></div>
+              <div class="metric-box">AltGr leaks: <strong id="metricAltGr">0</strong></div>
+              <div class="metric-box">Shortcuts hit: <strong id="metricShortcuts">0</strong></div>
+              <div class="metric-box" style="grid-column: 1 / -1">
+                SQLite utilityProcess: <strong id="metricSqlite">pending</strong>
+              </div>
+              <div class="metric-box" style="grid-column: 1 / -1">
+                CSS.highlights: <strong id="metricHighlights">checking</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h2>Manual Keyboard &amp; IME Matrix</h2>
+            <div class="check-list">
+              <label
+                ><input type="checkbox" /> Nordic AltGr: { [ ] } \ @ ~ $ | (zero AltGr leaks)</label
+              >
+              <label><input type="checkbox" /> Dead keys: ¨ ^ ~ ´ ` + vowel</label>
+              <label><input type="checkbox" /> Emoji picker (Win+. / Cmd+Ctrl+Space)</label>
+              <label
+                ><input type="checkbox" /> macOS press-and-hold accents (popover anchored at
+                caret)</label
+              >
+              <label><input type="checkbox" /> Drag select + copy / cut / paste</label>
+              <label><input type="checkbox" /> Remote edit mid-composition (3s button)</label>
+            </div>
+            <div style="margin-top: 8px; font-size: 12px">
+              Note: EditContext spike binds Left/Right/Enter/Copy/Cut/Paste/SelectAll;
+              Up/Down/Home/End/Tab are intentionally omitted.
+            </div>
+          </div>
+
+          <div class="panel">
+            <h2>Input &amp; Sync Event Log</h2>
+            <div class="event-log" id="eventLog"></div>
+          </div>
+        </aside>
+      </main>
+    </div>
+    <script type="module" src="./editor-bench.mjs"></script>
+  </body>
+</html>

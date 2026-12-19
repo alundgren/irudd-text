@@ -9,11 +9,15 @@
     "check": "vp fmt --check && vp lint",
     "fmt": "vp fmt",
     "lint": "vp lint",
-    "test": "vp test run"
+    "test": "vp test run",
+    "spike:editor-input": "vp exec electron spikes/editor-input/main.mjs",
+    "spike:editor-input:verify": "vp exec node spikes/editor-input/verify.mjs"
   },
   "devDependencies": {
     "@irudd-text/core": "workspace:*",
+    "@playwright/test": "catalog:",
     "@types/node": "catalog:",
+    "electron": "catalog:",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
   },
