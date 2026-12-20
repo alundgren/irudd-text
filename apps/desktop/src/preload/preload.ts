@@ -1,51 +1,44 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import {
-  IPC_EVENT_CHANNELS,
-  IPC_INVOKE_CHANNELS,
-  type DesktopBridge,
-  type DesktopEventChannel,
-  type DesktopEventPayloads,
-  type DesktopInvokeChannel,
-  type DesktopInvokeContract,
+  FORWARDED_AUTHORITY_CHANNEL_PREFIX,
+  FORWARDED_AUTHORITY_METHODS,
+  SHELL_CALL_CHANNELS,
+  SHELL_EVENT_CHANNELS,
 } from "../ipc.contract.ts";
 
-function invoke<K extends DesktopInvokeChannel>(
-  channel: K,
-  ...args: Parameters<DesktopInvokeContract[K]>
-): ReturnType<DesktopInvokeContract[K]> {
-  return ipcRenderer.invoke(channel, ...args) as ReturnType<DesktopInvokeContract[K]>;
+type BridgeMember = (...args: unknown[]) => unknown;
+type EventListener = (payload: unknown) => void;
+
+function invokeOnChannel(channel: string): BridgeMember {
+  return (...args) => ipcRenderer.invoke(channel, ...args);
 }
 
-function subscribe<K extends DesktopEventChannel>(
-  channel: K,
-  listener: (payload: DesktopEventPayloads[K]) => void,
-): () => void {
-  const wrapped = (_event: IpcRendererEvent, payload: DesktopEventPayloads[K]): void => {
-    listener(payload);
-  };
-  ipcRenderer.on(channel, wrapped);
-  return () => {
-    ipcRenderer.removeListener(channel, wrapped);
+function subscribeToChannel(channel: string): BridgeMember {
+  return (listener) => {
+    const forwardPayload = (_event: IpcRendererEvent, payload: unknown): void => {
+      (listener as EventListener)(payload);
+    };
+    ipcRenderer.on(channel, forwardPayload);
+    return () => {
+      ipcRenderer.removeListener(channel, forwardPayload);
+    };
   };
 }
 
-const desktopBridge: DesktopBridge = {
-  getState: () => invoke(IPC_INVOKE_CHANNELS.getState),
-  openFile: (filePath, options) => invoke(IPC_INVOKE_CHANNELS.openFile, filePath, options),
-  openFileDialog: () => invoke(IPC_INVOKE_CHANNELS.openFileDialog),
-  createUntitled: (content) => invoke(IPC_INVOKE_CHANNELS.createUntitled, content),
-  getBufferSnapshot: (uri) => invoke(IPC_INVOKE_CHANNELS.getBufferSnapshot, uri),
-  applyRawChanges: (payload) => invoke(IPC_INVOKE_CHANNELS.applyRawChanges, payload),
-  saveBuffer: (uri, options) => invoke(IPC_INVOKE_CHANNELS.saveBuffer, uri, options),
-  undo: (uri) => invoke(IPC_INVOKE_CHANNELS.undo, uri),
-  redo: (uri) => invoke(IPC_INVOKE_CHANNELS.redo, uri),
-  resolveDiskConflict: (uri, resolution) =>
-    invoke(IPC_INVOKE_CHANNELS.resolveDiskConflict, uri, resolution),
-  updateSelection: (uri, selection) => invoke(IPC_INVOKE_CHANNELS.updateSelection, uri, selection),
-  updateViewport: (snapshot) => invoke(IPC_INVOKE_CHANNELS.updateViewport, snapshot),
-  onAuthorityEvent: (listener) => subscribe(IPC_EVENT_CHANNELS.authorityEvent, listener),
-  onMenuAction: (listener) => subscribe(IPC_EVENT_CHANNELS.menuAction, listener),
-  onAuthorityLost: (listener) => subscribe(IPC_EVENT_CHANNELS.authorityLost, listener),
-};
+function subscriptionMemberName(eventName: string): string {
+  return `on${eventName.charAt(0).toUpperCase()}${eventName.slice(1)}`;
+}
 
-contextBridge.exposeInMainWorld("iruddDesktop", desktopBridge);
+const desktopBridgeMembers: Record<string, BridgeMember> = {};
+
+for (const method of FORWARDED_AUTHORITY_METHODS) {
+  desktopBridgeMembers[method] = invokeOnChannel(`${FORWARDED_AUTHORITY_CHANNEL_PREFIX}${method}`);
+}
+for (const [method, channel] of Object.entries(SHELL_CALL_CHANNELS)) {
+  desktopBridgeMembers[method] = invokeOnChannel(channel);
+}
+for (const [eventName, channel] of Object.entries(SHELL_EVENT_CHANNELS)) {
+  desktopBridgeMembers[subscriptionMemberName(eventName)] = subscribeToChannel(channel);
+}
+
+contextBridge.exposeInMainWorld("iruddDesktop", desktopBridgeMembers);

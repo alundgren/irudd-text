@@ -5,9 +5,9 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "build:desktop": "pnpm --filter @irudd-text/desktop run build",
-    "build:renderer": "pnpm --filter @irudd-text/desktop run build:renderer",
-    "ready": "pnpm --filter @irudd-text/desktop run build && vp fmt --check && vp lint && vp test run",
+    "build:desktop": "vp run @irudd-text/desktop#build",
+    "build:renderer": "vp run @irudd-text/desktop#build:renderer",
+    "ready": "vp run @irudd-text/desktop#build && vp fmt --check && vp lint && vp test run",
     "check": "vp fmt --check && vp lint",
     "fmt": "vp fmt",
     "lint": "vp lint",

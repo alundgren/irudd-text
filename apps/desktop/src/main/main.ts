@@ -1,10 +1,10 @@
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Menu, app, type BrowserWindow } from "electron";
 import {
-  IPC_EVENT_CHANNELS,
-  type DesktopEventChannel,
-  type DesktopEventPayloads,
+  SHELL_EVENT_CHANNELS,
+  type ShellEventName,
+  type ShellEventPayloads,
 } from "../ipc.contract.ts";
 import { startAuthorityHost, type AuthorityHost } from "./authority-host.ts";
 import { registerIpcHandlers } from "./ipc-handlers.ts";
@@ -16,8 +16,7 @@ import {
 } from "./window-security.ts";
 
 const APP_ROOT = path.resolve(import.meta.dirname, "../..");
-const REPO_ROOT = path.resolve(APP_ROOT, "../..");
-const DAEMON_ENTRY = path.join(REPO_ROOT, "packages/authority/src/bin/authority-daemon.ts");
+const DAEMON_ENTRY = fileURLToPath(import.meta.resolve("@irudd-text/authority/daemon"));
 const PRELOAD_PATH = path.join(APP_ROOT, "dist/preload/preload.cjs");
 const RENDERER_HTML_PATH = path.join(APP_ROOT, "dist/renderer/index.html");
 const SHELL_URL = pathToFileURL(RENDERER_HTML_PATH).href;
@@ -26,12 +25,12 @@ let mainWindow: BrowserWindow | undefined;
 let authorityHost: AuthorityHost | undefined;
 let quitting = false;
 
-function sendToRenderer<K extends DesktopEventChannel>(
-  channel: K,
-  payload: DesktopEventPayloads[K],
+function sendToRenderer<EventName extends ShellEventName>(
+  eventName: EventName,
+  payload: ShellEventPayloads[EventName],
 ): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send(channel, payload);
+    mainWindow.webContents.send(SHELL_EVENT_CHANNELS[eventName], payload);
   }
 }
 
@@ -79,13 +78,10 @@ async function boot(): Promise<void> {
       IRUDD_SECRET_PATH: process.env["IRUDD_SECRET_PATH"],
     },
     onEvent: (event) => {
-      sendToRenderer(IPC_EVENT_CHANNELS.authorityEvent, event);
+      sendToRenderer("authorityEvent", event);
     },
     onUnexpectedExit: (code) => {
-      sendToRenderer(
-        IPC_EVENT_CHANNELS.authorityLost,
-        `Authority process exited unexpectedly (code ${code}).`,
-      );
+      sendToRenderer("authorityLost", `Authority process exited unexpectedly (code ${code}).`);
     },
   });
   authorityHost = host;
@@ -100,7 +96,7 @@ async function boot(): Promise<void> {
     }),
   });
   const menuTemplate = buildApplicationMenuTemplate((action) => {
-    sendToRenderer(IPC_EVENT_CHANNELS.menuAction, action);
+    sendToRenderer("menuAction", action);
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate));
 

@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "pnpm run build:renderer && pnpm run build:preload",
+    "build": "vp run build:renderer && vp run build:preload",
     "build:preload": "vp build --config vite.preload.config.ts",
     "build:renderer": "vp build",
-    "start": "pnpm run build && electron ./src/main/main.ts"
+    "start": "vp run build && electron ./src/main/main.ts"
   },
   "dependencies": {
     "@irudd-text/authority": "workspace:*",

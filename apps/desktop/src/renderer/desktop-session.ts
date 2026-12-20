@@ -102,7 +102,7 @@ export class DesktopSession {
   }
 
   async init(): Promise<void> {
-    const state = await this.bridge.getState();
+    const state = await this.bridge.getEditorState();
     const initialUri = state.activeUri ?? state.buffers[0]?.uri;
     if (initialUri) {
       await this.mountBuffer(initialUri);
