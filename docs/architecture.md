@@ -39,9 +39,9 @@ state, layouts, and caches survive path changes.
   and active state from authority events, which arrive in the order the
   authority made the changes. A reply only says whether its own call worked,
   because a reply can arrive after a newer event.
-- **One file operation at a time:** Saving, following a file change, and
-  reloading run one after another per file, so none of them acts on an old
-  read of that file.
+- **File knowledge only moves forward:** A save, a file sync, or a reload that
+  read the file earlier never overwrites what a later read found, and never
+  touches a buffer that was closed and reopened since.
 
 ### Simulation
 
