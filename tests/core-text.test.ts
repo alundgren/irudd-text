@@ -104,6 +104,40 @@ describe("ChangeSet algebra", () => {
     expect(changeSet.touchesRange(3, 3)).toBe(true);
   });
 
+  it("maps positions accurately across start, interior, and end boundaries for both associations", () => {
+    const insertMid = createChangeSet(10, [{ from: 5, to: 5, insert: "XYZ" }]);
+    expect(insertMid.mapPos(4, -1)).toBe(4);
+    expect(insertMid.mapPos(4, 1)).toBe(4);
+    expect(insertMid.mapPos(5, -1)).toBe(5);
+    expect(insertMid.mapPos(5, 1)).toBe(8);
+    expect(insertMid.mapPos(6, -1)).toBe(9);
+    expect(insertMid.mapPos(10, 1)).toBe(13);
+
+    const insertStart = createChangeSet(5, [{ from: 0, to: 0, insert: "AB" }]);
+    expect(insertStart.mapPos(0, -1)).toBe(0);
+    expect(insertStart.mapPos(0, 1)).toBe(2);
+
+    const insertEnd = createChangeSet(5, [{ from: 5, to: 5, insert: "AB" }]);
+    expect(insertEnd.mapPos(5, -1)).toBe(5);
+    expect(insertEnd.mapPos(5, 1)).toBe(7);
+
+    const replaceMid = createChangeSet(10, [{ from: 5, to: 8, insert: "XX" }]);
+    expect(replaceMid.mapPos(5, -1)).toBe(5);
+    expect(replaceMid.mapPos(5, 1)).toBe(7);
+    expect(replaceMid.mapPos(6, -1)).toBe(5);
+    expect(replaceMid.mapPos(6, 1)).toBe(7);
+    expect(replaceMid.mapPos(8, -1)).toBe(5);
+    expect(replaceMid.mapPos(8, 1)).toBe(7);
+    expect(replaceMid.mapPos(9, 1)).toBe(8);
+
+    const deleteMid = createChangeSet(10, [{ from: 5, to: 8, insert: "" }]);
+    expect(deleteMid.mapPos(5, -1)).toBe(5);
+    expect(deleteMid.mapPos(5, 1)).toBe(5);
+    expect(deleteMid.mapPos(6, 1)).toBe(5);
+    expect(deleteMid.mapPos(8, 1)).toBe(5);
+    expect(deleteMid.mapPos(9, 1)).toBe(6);
+  });
+
   it("satisfies invert, compose, and OT map convergence across random trials", () => {
     const nextRandom = createSeededRandom(20261219);
     for (let trial = 0; trial < RANDOM_CONVERGENCE_TRIALS; trial++) {

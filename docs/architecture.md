@@ -20,11 +20,12 @@ revision stream, and command model.
 |  - Disk watcher -> minimal diff -> ChangeSet                      |
 |  - Folder discovery & search (git + rg on PATH)                   |
 |  - SQLite recovery & app state (node:sqlite)                      |
-|  - Unified command dispatch & effect/ai/McpServer                 |
+|  - Unified command dispatch & local Effect RPC server             |
 +---------------------------------+---------------------------------+
-                                  | Streamable HTTP (127.0.0.1 + auth)
+                                  | Unix socket / Windows named pipe (no TCP)
 +---------------------------------v---------------------------------+
-| External Agents & Headless Clients (Claude, Codex, T3, CLI tests) |
+| Local MCP stdio shim (McpServer.layerStdio -> authority RPC)      |
+|  - Claude Code, Codex, T3 Code (one RPC connection = one actor)   |
 +-------------------------------------------------------------------+
 ```
 
@@ -46,15 +47,18 @@ window input responsive and lets headless MCP and tests run without Electron.
 
 ### 2. Canonical offsets
 
-All cross-layer text offsets (core, renderer, authority, and MCP) are **UTF-16
-code units**, matching JavaScript strings, DOM APIs, and Chromium
-`EditContext`. Convert explicitly at boundaries that require UTF-8 byte
-offsets.
+All internal cross-layer text offsets (core, renderer, and authority) are
+**UTF-16 code units**, matching JavaScript strings, DOM APIs, and Chromium
+`EditContext`. Convert explicitly at external boundaries (such as line/text
+ranges on the MCP surface or UTF-8 byte offsets where required).
 
 ### 3. Concurrency and per-actor sessions
 
 - **Renderer typing is optimistic.** Local keystrokes apply immediately to the
   renderer's `packages/core` replica and rebase when authority commits arrive.
+  While an IME composition is active, incoming remote edits are queued and
+  flushed on `compositionend` so Chromium's `EditContext` composition range is
+  never corrupted.
 - **Disk is a primary concurrent writer.** External tools and coding agents
   frequently edit files on disk. The authority watches open files and computes
   minimal diffs as `"disk"` changesets—updating clean buffers while preserving
@@ -70,8 +74,10 @@ offsets.
 
 Measured layout (soft wrap, font fallback, tab stops, visible viewport rows,
 hit-testing) depends on Chromium font metrics and lives in the renderer. The
-renderer publishes revision-stamped viewport snapshots to the authority so
-agents can inspect what is on screen.
+editor surface uses Chromium `EditContext` windowed around the active viewport
+with pooled `<span>` rows for syntax tokens and CSS Custom Highlights
+(`::highlight`) for overlays. The renderer publishes revision-stamped viewport
+snapshots to the authority so agents can inspect what is on screen.
 
 Commands declare an explicit execution site:
 
@@ -82,13 +88,22 @@ Commands declare an explicit execution site:
 
 ### 5. MCP surface and security boundary
 
-- Expose a small, coarse MCP tool surface over the same command and query layer
-  as the UI, with structured viewport text as the primary vision channel and
-  screenshots secondary.
-- Localhost MCP binds to `127.0.0.1`, requires a per-session bearer token, and
-  checks `Origin`.
-- Rendered HTML previews run on a dedicated origin and isolated Electron
-  session so previewed pages cannot call MCP or access authority privileges.
+- Expose a small, static, typed MCP tool surface over the same command and
+  query layer as the UI, with structured viewport text as the primary vision
+  channel and screenshots secondary.
+- The authority binds no TCP listener. It serves local Effect RPC over a Unix
+  domain socket (short path in a `0700` directory on macOS) or a Windows named
+  pipe (with a per-user handshake secret), and agents connect via a
+  `McpServer.layerStdio` shim. Browsers and network callers cannot reach the
+  authority, and the shim stays alive across editor restarts.
+- The trust boundary is attaching the MCP server: connected local agents act
+  with user-level editor access (opening local folders/worktrees and files,
+  reading and editing buffers, inspecting view state) rather than re-imposing a
+  workspace trust sandbox inside the editor.
+- Rendered HTML previews run on a dedicated custom Electron protocol
+  (`irudd-preview://`) and isolated session partition (no loopback TCP preview
+  listener, popups and off-origin navigations blocked) so previewed pages
+  cannot reach local IPC or access authority privileges.
 
 ### 6. Extensible panes and data sources
 
@@ -101,10 +116,6 @@ requiring trusted access or hot-path hooks belongs in this repository.
 
 ## Provisional choices (pending spikes)
 
-- **Editor text input:** Chromium `EditContext` vs. hidden `<textarea>` fallback
-  across Windows and macOS layouts.
-- **Line rendering:** `<span>` elements for syntax tokens in pooled rows paired
-  with CSS Custom Highlights (`::highlight`) for overlays.
 - **Backing text structure:** Immutable chunked rope vs. balanced piece tree
   after the initial `StringText` backend.
 - **Syntax highlighting:** Standalone Lezer grammars vs. lightweight hand-rolled
