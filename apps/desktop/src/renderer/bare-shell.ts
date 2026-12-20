@@ -1,6 +1,6 @@
 import "@irudd-text/editor-view/styles.css";
 import { EditorSurface } from "@irudd-text/editor-view";
-import { DesktopSession, type DesktopSessionStatus } from "./desktop-session.service.ts";
+import { DesktopSession, type DesktopSessionStatus } from "./desktop-session.ts";
 
 function requireElement<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);

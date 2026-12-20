@@ -16,7 +16,7 @@ export {
   EditorController,
   type EditorControllerOptions,
   type IncomingCommit,
-} from "./editor-controller.service.ts";
+} from "./editor-controller.ts";
 export { EditorSurface, type EditorSurfaceOptions } from "./surface/editor-surface.ts";
 export { PooledLineRenderer } from "./viewport/line-pool.ts";
 export { computeVisibleLineRange, type VisibleLineRange } from "./viewport/visible-range.ts";

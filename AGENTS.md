@@ -43,27 +43,26 @@ Group modules by **feature** inside packages rather than horizontal layer
 folders. Only split top-level directories by runtime where OS processes differ
 (e.g. `apps/desktop/src/main/`, `preload/`, `renderer/`).
 
-Prefer these role suffixes when a file cleanly matches one — this is a
-preference, not a closed list; plain `*.ts` / `*.tsx` is normal whenever a
-module does not fit a suffix:
+### Runtime zones
 
-- `*.contract.ts` — shared types, interfaces, and `as const` protocol literals
-  only (mechanically enforced: no functions, classes, or runtime imports).
-- `*.service.ts` — headless stateful coordinators and controllers (mechanically
-  enforced: no DOM globals or DOM types; inject UI/DOM adapters so services stay
-  testable in Node).
-- `*.config.ts` — declarative build, tool, or menu configuration with no
-  side-effectful boot logic.
-- `*.db.ts` — persistence and SQLite storage adapters.
-- `*.test.ts` — test suites.
+The folder a file lives in decides what it may use: nothing but the language
+(pure), Node, or the browser. Each package and runtime folder declares its zone
+in its own `tsconfig.json` and its allowed workspace imports in the lint config,
+so a browser global in Node code, or an import that points up the layers, fails
+`vp lint`. A new package fails the checks until it declares both.
 
-### `index.ts` and `main.ts` discipline
+### Role suffixes
 
-- **`index.ts` (public barrel):** strictly `export ... from` re-exports
-  (mechanically enforced). Never put declarations, helpers, or side effects in
-  an `index.ts`.
-- **`main.ts` and `bin/*.ts` (process entrypoints):** keep strictly to boot
-  composition, process lifecycle hooks (`second-instance`, shutdown, fatal exit),
-  and wiring modules together. Keep security policies, IPC handler tables, menu
-  templates, and domain logic in dedicated modules rather than letting the
-  entrypoint accumulate unrelated concerns.
+Use a suffix when a file cleanly matches one; plain `*.ts` is normal otherwise.
+Each suffix is a promise that lint checks:
+
+- `*.contract.ts` — types and constant literals only, so any zone can import
+  it.
+- `index.ts` — a package's public barrel: re-exports only.
+
+### Process entrypoints
+
+Keep `main.ts` and `bin/*.ts` to boot composition, process lifecycle hooks
+(`second-instance`, shutdown, fatal exit), and wiring modules together. Keep
+security policies, IPC handler tables, menu templates, and domain logic in
+dedicated modules.

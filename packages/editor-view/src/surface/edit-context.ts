@@ -6,7 +6,7 @@ import {
   toWindowOffset,
   type EditContextWindow,
 } from "../edit-window.ts";
-import type { EditorController } from "../editor-controller.service.ts";
+import type { EditorController } from "../editor-controller.ts";
 import type { PooledLineRenderer } from "../viewport/line-pool.ts";
 
 interface EditContextLike extends EventTarget {

@@ -5,7 +5,7 @@ import {
   type ViewportSnapshot,
 } from "@irudd-text/core";
 import { selectionFitsInWindow, type EditContextWindow } from "../edit-window.ts";
-import { EditorController, type IncomingCommit } from "../editor-controller.service.ts";
+import { EditorController, type IncomingCommit } from "../editor-controller.ts";
 import { PooledLineRenderer } from "../viewport/line-pool.ts";
 import { EditContextBinding, type CompositionRange } from "./edit-context.ts";
 import { handleSurfaceKeyDown } from "./keyboard.ts";

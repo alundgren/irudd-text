@@ -1,5 +1,5 @@
 import { createSelection } from "@irudd-text/core";
-import type { EditorController } from "../editor-controller.service.ts";
+import type { EditorController } from "../editor-controller.ts";
 
 const PAGE_SCROLL_LINES = 20;
 

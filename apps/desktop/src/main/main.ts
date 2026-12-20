@@ -8,7 +8,7 @@ import {
 } from "../ipc.contract.ts";
 import { startAuthorityHost, type AuthorityHost } from "./authority-host.ts";
 import { registerIpcHandlers } from "./ipc-handlers.ts";
-import { buildApplicationMenuTemplate } from "./menu.config.ts";
+import { buildApplicationMenuTemplate } from "./application-menu.ts";
 import {
   createLockedMainWindow,
   createShellSenderGuard,
