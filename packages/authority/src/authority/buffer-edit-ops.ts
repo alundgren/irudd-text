@@ -83,7 +83,8 @@ export function applyStructuredEditToState(
 
   let effectiveChanges = translated.changes;
   if (effectiveChanges.length === 0) {
-    if (state.text.toString() === baseText.toString()) {
+    const isReplace = options.edits.some((edit) => edit.kind === "replace");
+    if (!isReplace || state.text.toString() === baseText.toString()) {
       return {
         outcome: {
           applied: true,

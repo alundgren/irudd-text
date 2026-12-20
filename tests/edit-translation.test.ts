@@ -233,6 +233,181 @@ describe("replace edit cursor/undo preservation and conflict truncation", () => 
   });
 });
 
+describe("minimal match edits", () => {
+  it("emits minimal changes for match edits while still rejecting overlapping matched spans", () => {
+    const doc = StringText.of(
+      "header\nconst greeting = 'hello world'\nconst middle = true\nconst count = 1\n",
+    );
+
+    const appendSemicolon = translateStructuredEdits(doc, [
+      {
+        kind: "match",
+        oldText: "const greeting = 'hello world'",
+        newText: "const greeting = 'hello world';",
+      },
+    ]);
+    expect(appendSemicolon).toEqual({
+      ok: true,
+      changes: [{ from: 37, to: 37, insert: ";" }],
+    });
+
+    const multiLine = translateStructuredEdits(doc, [
+      {
+        kind: "match",
+        oldText: "const greeting = 'hello world'\nconst middle = true\nconst count = 1",
+        newText: "const greeting = 'hello world';\nconst middle = true\nconst count = 10",
+      },
+    ]);
+    expect(multiLine).toEqual({
+      ok: true,
+      changes: [
+        { from: 37, to: 37, insert: ";" },
+        { from: 73, to: 73, insert: "0" },
+      ],
+    });
+
+    const noopMatch = translateStructuredEdits(doc, [
+      {
+        kind: "match",
+        oldText: "const count = 1",
+        newText: "const count = 1",
+      },
+    ]);
+    expect(noopMatch).toEqual({ ok: true, changes: [] });
+
+    const overlappingSpansWithDisjointDiffs = translateStructuredEdits(
+      StringText.of("alpha beta gamma"),
+      [
+        { kind: "match", oldText: "alpha beta", newText: "ALPHA beta" },
+        { kind: "match", oldText: "beta gamma", newText: "beta GAMMA" },
+      ],
+    );
+    expect(overlappingSpansWithDisjointDiffs.ok).toBe(false);
+    if (!overlappingSpansWithDisjointDiffs.ok) {
+      expect(overlappingSpansWithDisjointDiffs.message).toContain("overlap");
+    }
+  });
+});
+
+describe("match edit undo and rebase preservation", () => {
+  it("preserves human undo on the same line and rebases stale match edits on untouched parts of the matched block", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "irudd-match-minimal-"));
+    const filePath = path.join(dir, "sample.ts");
+    await fs.writeFile(filePath, "const mesage = 'hello'\n", "utf8");
+    const authority = new AuthorityService({
+      stateDir: path.join(dir, "state"),
+      enableDiskWatcher: false,
+    });
+    try {
+      const opened = await authority.openFile(filePath);
+
+      const humanFixTypo = authority.applyRawChanges({
+        uri: opened.uri,
+        actorId: HUMAN_ACTOR_ID,
+        baseRev: opened.rev,
+        changes: [{ from: 9, to: 9, insert: "s" }],
+        selectionAfter: createSelection(10, 10),
+      });
+      expect(humanFixTypo.applied).toBe(true);
+      expect(authority.getBufferSnapshot(opened.uri)?.content).toBe("const message = 'hello'\n");
+
+      const staleAgentAppend = authority.editBuffer({
+        uri: opened.uri,
+        actorId: "agent-1",
+        loadId: opened.loadId,
+        baseRev: opened.rev,
+        edits: [
+          {
+            kind: "match",
+            oldText: "const mesage = 'hello'",
+            newText: "const mesage = 'hello';",
+          },
+        ],
+      });
+      expect(staleAgentAppend.applied).toBe(true);
+      expect(staleAgentAppend.rebased).toBe(true);
+      expect(authority.getBufferSnapshot(opened.uri)?.content).toBe("const message = 'hello';\n");
+      expect(authority.getBufferSnapshot(opened.uri)?.selection).toEqual({
+        anchor: 10,
+        head: 10,
+      });
+
+      const staleOverlappingAgentEdit = authority.editBuffer({
+        uri: opened.uri,
+        actorId: "agent-1",
+        loadId: opened.loadId,
+        baseRev: opened.rev,
+        edits: [
+          {
+            kind: "match",
+            oldText: "const mesage = 'hello'",
+            newText: "const msg = 'hello'",
+          },
+        ],
+      });
+      expect(staleOverlappingAgentEdit.applied).toBe(false);
+      expect(staleOverlappingAgentEdit.conflict).toBe(true);
+
+      const currentAgentEdit = authority.editBuffer({
+        uri: opened.uri,
+        actorId: "agent-1",
+        loadId: opened.loadId,
+        baseRev: staleAgentAppend.rev,
+        edits: [
+          {
+            kind: "match",
+            oldText: "const message = 'hello';",
+            newText: "const message = 'hi';",
+          },
+        ],
+      });
+      expect(currentAgentEdit.applied).toBe(true);
+      expect(currentAgentEdit.rebased).toBe(false);
+      expect(authority.getBufferSnapshot(opened.uri)?.content).toBe("const message = 'hi';\n");
+
+      const revBeforeNoop = authority.getBufferSnapshot(opened.uri)!.summary.rev;
+      const noopCurrent = authority.editBuffer({
+        uri: opened.uri,
+        actorId: "agent-1",
+        loadId: opened.loadId,
+        baseRev: revBeforeNoop,
+        edits: [
+          {
+            kind: "match",
+            oldText: "const message = 'hi';",
+            newText: "const message = 'hi';",
+          },
+        ],
+      });
+      expect(noopCurrent.applied).toBe(true);
+      expect(noopCurrent.rev).toBe(revBeforeNoop);
+
+      const noopStale = authority.editBuffer({
+        uri: opened.uri,
+        actorId: "agent-1",
+        loadId: opened.loadId,
+        baseRev: opened.rev,
+        edits: [
+          {
+            kind: "match",
+            oldText: "const mesage = 'hello'",
+            newText: "const mesage = 'hello'",
+          },
+        ],
+      });
+      expect(noopStale.applied).toBe(true);
+      expect(noopStale.rev).toBe(revBeforeNoop);
+
+      const undone = authority.undo(opened.uri, HUMAN_ACTOR_ID);
+      expect(undone.applied).toBe(true);
+      expect(authority.getBufferSnapshot(opened.uri)?.content).toBe("const mesage = 'hi';\n");
+    } finally {
+      authority.close();
+      await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  });
+});
+
 describe("formatBufferRead UTF-8 truncation", () => {
   it("truncates over-long multi-byte UTF-8 lines on code-point boundaries without U+FFFD", () => {
     const content = `${"😀漢".repeat(300)}\nsecond\n`;

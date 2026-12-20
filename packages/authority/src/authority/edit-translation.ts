@@ -1,4 +1,5 @@
 import {
+  StringText,
   computeMinimalChangeSet,
   normalizeLineEndings,
   type Text,
@@ -35,11 +36,17 @@ function findAllOccurrences(haystack: string, needle: string): readonly number[]
   return positions;
 }
 
+interface MatchedEdit {
+  readonly from: number;
+  readonly to: number;
+  readonly changes: readonly TextChange[];
+}
+
 function translateMatchEdit(
   baseText: Text,
   edit: Extract<StructuredBufferEdit, { readonly kind: "match" }>,
 ):
-  | { readonly ok: true; readonly change: TextChange }
+  | { readonly ok: true; readonly match: MatchedEdit }
   | { readonly ok: false; readonly message: string } {
   const normalizedOld = normalizeLineEndings(edit.oldText);
   if (normalizedOld.length === 0) {
@@ -72,12 +79,19 @@ function translateMatchEdit(
     matchIndex = edit.occurrence - 1;
   }
   const from = positions[matchIndex]!;
+  const normalizedNew = normalizeLineEndings(edit.newText);
+  const diff = computeMinimalChangeSet(StringText.of(normalizedOld), normalizedNew);
+  const changes = diff.toChanges().map((change) => ({
+    from: from + change.from,
+    to: from + change.to,
+    insert: change.insert,
+  }));
   return {
     ok: true,
-    change: {
+    match: {
       from,
       to: from + normalizedOld.length,
-      insert: normalizeLineEndings(edit.newText),
+      changes,
     },
   };
 }
@@ -98,7 +112,7 @@ export function translateStructuredEdits(
     const diff = computeMinimalChangeSet(baseText, normalized);
     return { ok: true, changes: diff.toChanges() };
   }
-  const changes: TextChange[] = [];
+  const matched: MatchedEdit[] = [];
   for (const edit of edits) {
     const translated = translateMatchEdit(
       baseText,
@@ -107,13 +121,13 @@ export function translateStructuredEdits(
     if (!translated.ok) {
       return translated;
     }
-    changes.push(translated.change);
+    matched.push(translated.match);
   }
-  const sorted = [...changes].sort((left, right) => left.from - right.from || left.to - right.to);
+  const sorted = [...matched].sort((left, right) => left.from - right.from || left.to - right.to);
   for (let index = 1; index < sorted.length; index++) {
     if (sorted[index]!.from < sorted[index - 1]!.to) {
       return { ok: false, message: "Edits in a single request must not overlap." };
     }
   }
-  return { ok: true, changes: sorted };
+  return { ok: true, changes: sorted.flatMap((entry) => entry.changes) };
 }
