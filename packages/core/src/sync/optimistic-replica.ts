@@ -25,12 +25,16 @@ export interface OptimisticReplica {
   readonly selection: SelectionRange;
 }
 
+function normalizeLineEndings(value: string): string {
+  return value.includes("\r") ? value.replace(/\r\n?/g, "\n") : value;
+}
+
 export function createOptimisticReplica(
   content: string,
   rev: number,
   selection: SelectionRange = createSelection(0, 0),
 ): OptimisticReplica {
-  const text = StringText.of(content.replace(/\r\n/g, "\n"));
+  const text = StringText.of(normalizeLineEndings(content));
   return {
     baseRev: rev,
     baseText: text,
@@ -48,7 +52,12 @@ export function applyLocalReplicaEdit(
     readonly selectionAfter?: SelectionRange | undefined;
   },
 ): { readonly replica: OptimisticReplica; readonly changeSet: ChangeSet } {
-  const changeSet = createChangeSet(replica.displayText.length, options.changes);
+  const normalizedChanges = options.changes.map((change) => ({
+    from: change.from,
+    to: change.to,
+    insert: normalizeLineEndings(change.insert),
+  }));
+  const changeSet = createChangeSet(replica.displayText.length, normalizedChanges);
   const nextDisplay = replica.displayText.apply(changeSet);
   const nextSelection = options.selectionAfter
     ? clampSelection(options.selectionAfter, nextDisplay.length)

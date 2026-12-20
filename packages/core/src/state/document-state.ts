@@ -23,7 +23,21 @@ import {
 } from "./undo.ts";
 
 const CONFLICT_CONTEXT_LINES = 2;
+const MAX_CONFLICT_LINES = 40;
+const MAX_CONFLICT_CHARS = 4_096;
 const MAX_STORED_COMMITS = 500;
+
+function normalizeLineEndings(value: string): string {
+  return value.includes("\r") ? value.replace(/\r\n?/g, "\n") : value;
+}
+
+function clampConflictText(text: string): string {
+  if (text.length <= MAX_CONFLICT_CHARS) return text;
+  let end = MAX_CONFLICT_CHARS;
+  const code = text.charCodeAt(end - 1);
+  if (code >= 0xd800 && code <= 0xdbff) end--;
+  return text.slice(0, end);
+}
 
 export interface CreateDocumentOptions {
   readonly uri: DocumentUri;
@@ -38,13 +52,13 @@ export interface CreateDocumentOptions {
 }
 
 export function createDocumentState(options: CreateDocumentOptions): DocumentState {
-  const normalizedContent = options.content.replace(/\r\n/g, "\n");
+  const normalizedContent = normalizeLineEndings(options.content);
   const lineEnding = options.lineEnding ?? detectLineEnding(options.content);
   const text = StringText.of(normalizedContent);
   const rev = options.initialRev ?? 0;
   const lastSavedContent =
     options.lastSavedContent !== undefined
-      ? options.lastSavedContent.replace(/\r\n/g, "\n")
+      ? normalizeLineEndings(options.lastSavedContent)
       : normalizedContent;
   const dirty = options.dirty ?? normalizedContent !== lastSavedContent;
 
@@ -140,16 +154,17 @@ function buildConflictRegion(
     if (mappedTo > maxOffset) maxOffset = mappedTo;
   }
   const startLine = Math.max(1, currentText.lineAt(minOffset).number - CONFLICT_CONTEXT_LINES);
-  const endLine = Math.min(
+  const rawEndLine = Math.min(
     currentText.lines,
     currentText.lineAt(Math.max(minOffset, maxOffset)).number + CONFLICT_CONTEXT_LINES,
   );
+  const endLine = Math.min(rawEndLine, startLine + MAX_CONFLICT_LINES - 1);
   const fromOffset = currentText.line(startLine).from;
   const toOffset = currentText.line(endLine).to;
   return {
     startLine,
     endLine,
-    currentText: currentText.slice(fromOffset, toOffset),
+    currentText: clampConflictText(currentText.slice(fromOffset, toOffset)),
   };
 }
 
@@ -239,7 +254,7 @@ export function applyEdit(state: DocumentState, request: EditRequest): EditResul
   const normalizedChanges: TextChange[] = request.changes.map((change) => ({
     from: change.from,
     to: change.to,
-    insert: change.insert.includes("\r\n") ? change.insert.replace(/\r\n/g, "\n") : change.insert,
+    insert: normalizeLineEndings(change.insert),
   }));
   const rawChangeSet = createChangeSet(baseLength, normalizedChanges);
   let appliedChangeSet = rawChangeSet;
@@ -320,7 +335,7 @@ export function applyDiskUpdate(
   timestampMs: number = Date.now(),
   options?: { readonly hasBom?: boolean | undefined },
 ): DiskUpdateOutcome {
-  const normalizedDisk = rawDiskContent.replace(/\r\n/g, "\n");
+  const normalizedDisk = normalizeLineEndings(rawDiskContent);
   const currentContent = state.text.toString();
   const nextHasBom = options?.hasBom ?? state.hasBom;
 
@@ -528,7 +543,7 @@ export function markDocumentSavedAt(
   savedContent: string,
   savedRev: number,
 ): DocumentState {
-  const normalizedSaved = savedContent.replace(/\r\n/g, "\n");
+  const normalizedSaved = normalizeLineEndings(savedContent);
   return {
     ...state,
     dirty: state.text.toString() !== normalizedSaved,

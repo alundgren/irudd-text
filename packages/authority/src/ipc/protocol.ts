@@ -49,10 +49,8 @@ export const GetBufferSnapshotParamsSchema = Schema.Struct({
   uri: Schema.String,
 });
 
-export const LineEditSchema = Schema.Struct({
-  kind: Schema.Literal("lines"),
-  startLine: Schema.Number,
-  endLine: Schema.Number,
+export const ReplaceEditSchema = Schema.Struct({
+  kind: Schema.Literal("replace"),
   text: Schema.String,
 });
 
@@ -67,7 +65,7 @@ export const EditBufferParamsSchema = Schema.Struct({
   uri: Schema.String,
   loadId: Schema.String,
   baseRev: Schema.Number,
-  edits: Schema.Array(Schema.Union([LineEditSchema, MatchEditSchema])),
+  edits: Schema.Array(Schema.Union([ReplaceEditSchema, MatchEditSchema])),
 });
 
 export const RawTextChangeSchema = Schema.Struct({

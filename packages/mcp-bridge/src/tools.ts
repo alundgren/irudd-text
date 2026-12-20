@@ -122,10 +122,8 @@ const BufferReadTool = Tool.make("buffer_read", {
   failure: McpToolFailureSchema,
 }).annotate(Tool.Readonly, true);
 
-const LineEditInputSchema = Schema.Struct({
-  kind: Schema.Literal("lines"),
-  startLine: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
-  endLine: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+const ReplaceEditInputSchema = Schema.Struct({
+  kind: Schema.Literal("replace"),
   text: Schema.String,
 });
 
@@ -138,12 +136,12 @@ const MatchEditInputSchema = Schema.Struct({
 
 const BufferEditTool = Tool.make("buffer_edit", {
   description:
-    "Edit an open irudd-text buffer in memory (always buffer-only, never writes to disk automatically). All edits in one call resolve simultaneously against the buffer snapshot at (loadId, baseRev), not sequentially. Line edits replace the text of lines startLine..endLine inclusive (without removing trailing line breaks); use match edits to delete whole lines including newlines. Supply loadId and baseRev from buffer_read; disjoint concurrent edits rebase while overlapping edits fail with a conflict and current region text.",
+    "Edit an open irudd-text buffer in memory (always buffer-only, never writes to disk automatically). All edits in one call resolve simultaneously against the buffer snapshot at (loadId, baseRev), not sequentially. Use match edits (oldText -> newText, with literal \\n) for targeted edits, or a single replace edit for empty buffers or full-buffer rewrites. Pass the loadId and baseRev from the buffer_read (or editor_open) that the edit is based on; disjoint concurrent edits rebase while overlapping edits fail with a conflict and bounded current region text.",
   parameters: Schema.Struct({
     uri: Schema.String,
     loadId: Schema.String,
     baseRev: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-    edits: Schema.Array(Schema.Union([LineEditInputSchema, MatchEditInputSchema])),
+    edits: Schema.Array(Schema.Union([ReplaceEditInputSchema, MatchEditInputSchema])),
   }),
   success: Schema.Struct({
     applied: Schema.Literal(true),
@@ -247,7 +245,10 @@ function handleBufferEdit(
     readonly uri: string;
     readonly loadId: string;
     readonly baseRev: number;
-    readonly edits: readonly (typeof LineEditInputSchema.Type | typeof MatchEditInputSchema.Type)[];
+    readonly edits: readonly (
+      | typeof ReplaceEditInputSchema.Type
+      | typeof MatchEditInputSchema.Type
+    )[];
   },
 ) {
   return Effect.gen(function* () {

@@ -83,7 +83,7 @@ describe("authority save races, conflicts, encoding, and canonical paths", () =>
         actorId: HUMAN_ACTOR_ID,
         loadId: opened.loadId,
         baseRev: opened.rev,
-        edits: [{ kind: "lines", startLine: 1, endLine: 1, text: "local" }],
+        edits: [{ kind: "match", oldText: "base", newText: "local" }],
       });
 
       await fs.writeFile(filePath, "pulled-from-git\n", "utf8");
@@ -121,7 +121,7 @@ describe("authority save races, conflicts, encoding, and canonical paths", () =>
         actorId: HUMAN_ACTOR_ID,
         loadId: openedBin.loadId,
         baseRev: openedBin.rev,
-        edits: [{ kind: "lines", startLine: 1, endLine: 1, text: "corrupt" }],
+        edits: [{ kind: "replace", text: "corrupt" }],
       });
       expect(editBin.applied).toBe(false);
 
@@ -186,7 +186,7 @@ describe("loadId reload detection, keep_buffer resolution, and close recovery cl
         actorId: "agent-1",
         loadId: firstLoadId,
         baseRev: 0,
-        edits: [{ kind: "lines", startLine: 1, endLine: 1, text: "STALE" }],
+        edits: [{ kind: "match", oldText: "alpha", newText: "STALE" }],
       });
       expect(staleReopenEdit.applied).toBe(false);
       expect(staleReopenEdit.reloaded).toBe(true);
@@ -205,7 +205,7 @@ describe("loadId reload detection, keep_buffer resolution, and close recovery cl
         actorId: "agent-1",
         loadId: firstLoadId,
         baseRev: 0,
-        edits: [{ kind: "lines", startLine: 1, endLine: 1, text: "STALE" }],
+        edits: [{ kind: "match", oldText: "alpha", newText: "STALE" }],
       });
       expect(staleRestartEdit.applied).toBe(false);
       expect(staleRestartEdit.reloaded).toBe(true);
@@ -230,7 +230,7 @@ describe("loadId reload detection, keep_buffer resolution, and close recovery cl
         actorId: HUMAN_ACTOR_ID,
         loadId: opened.loadId,
         baseRev: opened.rev,
-        edits: [{ kind: "lines", startLine: 1, endLine: 1, text: "local" }],
+        edits: [{ kind: "match", oldText: "base", newText: "local" }],
       });
 
       await fs.writeFile(filePath, "external-v1\n", "utf8");
@@ -251,7 +251,7 @@ describe("loadId reload detection, keep_buffer resolution, and close recovery cl
         actorId: HUMAN_ACTOR_ID,
         loadId: opened.loadId,
         baseRev: savedAfterKeep.rev,
-        edits: [{ kind: "lines", startLine: 1, endLine: 1, text: "local-v2" }],
+        edits: [{ kind: "match", oldText: "local", newText: "local-v2" }],
       });
       await fs.writeFile(filePath, "external-v2\n", "utf8");
       const laterConflict = await authority.saveBuffer(opened.uri);
@@ -275,7 +275,7 @@ describe("loadId reload detection, keep_buffer resolution, and close recovery cl
       actorId: HUMAN_ACTOR_ID,
       loadId: opened.loadId,
       baseRev: opened.rev,
-      edits: [{ kind: "lines", startLine: 1, endLine: 1, text: "discard-me" }],
+      edits: [{ kind: "match", oldText: "disk-original", newText: "discard-me" }],
     });
     const untitled = first.createUntitled("discard-untitled");
     first.closeBuffer(opened.uri);

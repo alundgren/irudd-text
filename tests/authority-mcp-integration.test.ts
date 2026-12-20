@@ -165,7 +165,7 @@ describe("authority persistence, disk sync, and folder discovery", () => {
       actorId: HUMAN_ACTOR_ID,
       loadId: opened.loadId,
       baseRev: opened.rev,
-      edits: [{ kind: "lines", startLine: 2, endLine: 2, text: "BETA_UNSAVED" }],
+      edits: [{ kind: "match", oldText: "beta", newText: "BETA_UNSAVED" }],
     });
     expect(edited.applied).toBe(true);
     expect(edited.saved).toBe(false);
@@ -414,7 +414,7 @@ describe("MCP stdio bridge lifecycle", () => {
           uri,
           loadId,
           baseRev,
-          edits: [{ kind: "lines", startLine: 1, endLine: 1, text: "STALE" }],
+          edits: [{ kind: "match", oldText: "line1", newText: "STALE" }],
         });
         expect(conflictResponse.result?.["isError"]).toBe(true);
         expect(firstTextBlock(conflictResponse)).toContain("edit_conflict");
@@ -424,7 +424,7 @@ describe("MCP stdio bridge lifecycle", () => {
           uri,
           loadId: "stale-load-id",
           baseRev,
-          edits: [{ kind: "lines", startLine: 2, endLine: 2, text: "STALE" }],
+          edits: [{ kind: "match", oldText: "line2", newText: "STALE" }],
         });
         expect(staleLoadResponse.result?.["isError"]).toBe(true);
         expect(firstTextBlock(staleLoadResponse)).toContain("buffer_reloaded");

@@ -58,7 +58,7 @@ export async function readDiskFile(filePath: string): Promise<DiskFileRead> {
       : lineEnding === "lf"
         ? "lf"
         : detectMajorityLineEnding(withoutBom);
-  const normalized = withoutBom.replace(/\r\n/g, "\n");
+  const normalized = withoutBom.replace(/\r\n?/g, "\n");
   return {
     content: normalized,
     rawContent: withoutBom,

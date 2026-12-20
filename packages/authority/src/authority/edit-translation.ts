@@ -2,9 +2,7 @@ import type { Text, TextChange } from "@irudd-text/core";
 
 export type StructuredBufferEdit =
   | {
-      readonly kind: "lines";
-      readonly startLine: number;
-      readonly endLine: number;
+      readonly kind: "replace";
       readonly text: string;
     }
   | {
@@ -18,32 +16,8 @@ export type EditTranslationResult =
   | { readonly ok: true; readonly changes: readonly TextChange[] }
   | { readonly ok: false; readonly message: string };
 
-function translateLineEdit(
-  baseText: Text,
-  edit: Extract<StructuredBufferEdit, { readonly kind: "lines" }>,
-):
-  | { readonly ok: true; readonly change: TextChange }
-  | { readonly ok: false; readonly message: string } {
-  if (
-    !Number.isInteger(edit.startLine) ||
-    !Number.isInteger(edit.endLine) ||
-    edit.startLine < 1 ||
-    edit.endLine < edit.startLine ||
-    edit.endLine > baseText.lines
-  ) {
-    return {
-      ok: false,
-      message: `Line range ${edit.startLine}..${edit.endLine} is out of bounds (1..${baseText.lines}).`,
-    };
-  }
-  return {
-    ok: true,
-    change: {
-      from: baseText.line(edit.startLine).from,
-      to: baseText.line(edit.endLine).to,
-      insert: edit.text,
-    },
-  };
+function normalizeLineEndings(value: string): string {
+  return value.includes("\r") ? value.replace(/\r\n?/g, "\n") : value;
 }
 
 function findAllOccurrences(haystack: string, needle: string): readonly number[] {
@@ -66,7 +40,7 @@ function translateMatchEdit(
 ):
   | { readonly ok: true; readonly change: TextChange }
   | { readonly ok: false; readonly message: string } {
-  const normalizedOld = edit.oldText.replace(/\r\n/g, "\n");
+  const normalizedOld = normalizeLineEndings(edit.oldText);
   if (normalizedOld.length === 0) {
     return { ok: false, message: "oldText must not be empty." };
   }
@@ -102,7 +76,7 @@ function translateMatchEdit(
     change: {
       from,
       to: from + normalizedOld.length,
-      insert: edit.newText,
+      insert: normalizeLineEndings(edit.newText),
     },
   };
 }
@@ -121,12 +95,22 @@ export function translateStructuredEdits(
   if (edits.length === 0) {
     return { ok: false, message: "At least one edit is required." };
   }
+  if (edits.some((edit) => edit.kind === "replace")) {
+    if (edits.length > 1) {
+      return { ok: false, message: "A replace edit must be the only edit in a request." };
+    }
+    const replaceEdit = edits[0] as Extract<StructuredBufferEdit, { readonly kind: "replace" }>;
+    return {
+      ok: true,
+      changes: [{ from: 0, to: baseText.length, insert: normalizeLineEndings(replaceEdit.text) }],
+    };
+  }
   const changes: TextChange[] = [];
   for (const edit of edits) {
-    const translated =
-      edit.kind === "lines"
-        ? translateLineEdit(baseText, edit)
-        : translateMatchEdit(baseText, edit);
+    const translated = translateMatchEdit(
+      baseText,
+      edit as Extract<StructuredBufferEdit, { readonly kind: "match" }>,
+    );
     if (!translated.ok) {
       return translated;
     }
