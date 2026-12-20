@@ -382,3 +382,95 @@ describe("optimistic replica convergence fuzz", () => {
     expect(replica.baseText.toString()).toBe(authority.text.toString());
   });
 });
+
+describe("typing that undo takes back in one step", () => {
+  const AGENT = "agent-in-test";
+  const TYPING_PAUSE_MS = 200;
+  const LONG_PAUSE_MS = 1_500;
+
+  function emptyDocument(): DocumentState {
+    return createDocumentState({ uri: "file:///typing.txt", loadId: "load-1", content: "" });
+  }
+
+  function typeAtEnd(state: DocumentState, text: string, timestampMs: number): DocumentState {
+    const caret = state.text.length;
+    const result = applyEdit(state, {
+      actorId: HUMAN_ACTOR_ID,
+      baseRev: state.rev,
+      changes: [{ from: caret, to: caret, insert: text }],
+      mode: "rebase",
+      selectionAfter: createSelection(caret + text.length, caret + text.length),
+      groupable: true,
+      timestampMs,
+    });
+    if (!result.ok) {
+      throw new Error(result.message);
+    }
+    return result.state;
+  }
+
+  function undo(state: DocumentState): DocumentState {
+    const result = undoActor(state, HUMAN_ACTOR_ID);
+    if (!result.ok) {
+      throw new Error("Nothing to undo.");
+    }
+    return result.state;
+  }
+
+  it("takes back letters typed one after the other without a pause, and redo returns them", () => {
+    let state = emptyDocument();
+    state = typeAtEnd(state, "c", 0);
+    state = typeAtEnd(state, "a", TYPING_PAUSE_MS);
+    state = typeAtEnd(state, "t", 2 * TYPING_PAUSE_MS);
+
+    const undone = undo(state);
+    expect(undone.text.toString()).toBe("");
+    expect(undoActor(undone, HUMAN_ACTOR_ID).ok).toBe(false);
+
+    const redone = redoActor(undone, HUMAN_ACTOR_ID);
+    expect(redone.ok && redone.state.text.toString()).toBe("cat");
+  });
+
+  it("starts a new step after a pause", () => {
+    let state = emptyDocument();
+    state = typeAtEnd(state, "c", 0);
+    state = typeAtEnd(state, "a", LONG_PAUSE_MS);
+
+    expect(undo(state).text.toString()).toBe("c");
+  });
+
+  it("starts a new step at a line break", () => {
+    let state = emptyDocument();
+    state = typeAtEnd(state, "c", 0);
+    state = typeAtEnd(state, "\n", TYPING_PAUSE_MS);
+
+    expect(undo(state).text.toString()).toBe("c");
+  });
+
+  it("starts a new step when the caret moved in between", () => {
+    let state = emptyDocument();
+    state = typeAtEnd(state, "c", 0);
+    state = updateActorSelection(state, HUMAN_ACTOR_ID, createSelection(0, 0));
+    state = typeAtEnd(state, "a", TYPING_PAUSE_MS);
+
+    expect(undo(state).text.toString()).toBe("c");
+  });
+
+  it("starts a new step after someone else edits", () => {
+    let state = emptyDocument();
+    state = typeAtEnd(state, "c", 0);
+    const agentEdit = applyEdit(state, {
+      actorId: AGENT,
+      baseRev: state.rev,
+      changes: [{ from: 0, to: 0, insert: "X" }],
+      mode: "reject-on-overlap",
+      timestampMs: TYPING_PAUSE_MS,
+    });
+    if (!agentEdit.ok) {
+      throw new Error(agentEdit.message);
+    }
+    state = typeAtEnd(agentEdit.state, "a", 2 * TYPING_PAUSE_MS);
+
+    expect(undo(state).text.toString()).toBe("Xc");
+  });
+});
