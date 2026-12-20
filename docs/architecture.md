@@ -53,4 +53,4 @@ from operations that require an attached window.
 
 Panes and list views consume abstractions rather than raw filesystem reads so
 filtered views, repo-level views, and sandboxed custom previews fit cleanly
-later. Code that needs trusted editor access belongs in this repository.
+later.
