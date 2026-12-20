@@ -5,6 +5,7 @@ import {
   applyDiskUpdate,
   createDocumentState,
   createSelection,
+  isDirty,
   replaceTextWithDiskContent,
   resolveDiskConflictKeepBuffer,
   resolveDiskConflictReload,
@@ -65,7 +66,7 @@ function summarizeBuffer(state: DocumentState): OpenBufferSummary {
     loadId: state.loadId,
     rev: state.rev,
     lineCount: state.text.lines,
-    dirty: state.dirty,
+    dirty: isDirty(state),
     readOnly: state.readOnly,
     hasDiskConflict: state.diskConflict !== undefined,
   };
@@ -198,7 +199,7 @@ export class AuthorityService {
       loadId: state.loadId,
       rev: state.rev,
       lineCount: state.text.lines,
-      dirty: state.dirty,
+      dirty: isDirty(state),
       readOnly: state.readOnly,
       recoveredFromStore: loaded.recoveredFromStore,
       selection,
@@ -211,8 +212,7 @@ export class AuthorityService {
       uri,
       loadId: crypto.randomUUID(),
       content: initialContent,
-      dirty: initialContent.length > 0,
-      lastSavedContent: "",
+      knownFileText: "",
     });
     this.buffers.set(uri, state);
     this.activeUri = uri;
@@ -230,7 +230,7 @@ export class AuthorityService {
       loadId: state.loadId,
       rev: state.rev,
       lineCount: state.text.lines,
-      dirty: state.dirty,
+      dirty: isDirty(state),
       readOnly: state.readOnly,
       recoveredFromStore: false,
       selection,
@@ -433,7 +433,7 @@ export class AuthorityService {
   }
 
   private restoreDirtyUntitledBuffers(): void {
-    for (const record of this.store.listDirtyRecoveryBuffers()) {
+    for (const record of this.store.listRecoveryBuffers()) {
       if (!record.uri.startsWith("untitled:")) {
         continue;
       }
@@ -443,8 +443,7 @@ export class AuthorityService {
         content: record.content,
         lineEnding: record.lineEnding,
         hasBom: record.hasBom,
-        dirty: true,
-        lastSavedContent: record.lastSavedContent,
+        knownFileText: record.knownFileText,
         initialRev: record.rev,
       });
       this.buffers.set(record.uri, state);
@@ -534,7 +533,7 @@ export class AuthorityService {
           kind: "buffer_saved",
           uri,
           rev: updatedState.rev,
-          dirty: updatedState.dirty,
+          dirty: isDirty(updatedState),
         });
       },
     });
@@ -580,7 +579,7 @@ export class AuthorityService {
       actorId: commit.actorId,
       clientEditId: commit.clientEditId,
       changes: commit.changes,
-      dirty: state.dirty,
+      dirty: isDirty(state),
       hasDiskConflict: state.diskConflict !== undefined,
       humanSelection: state.sessions[HUMAN_ACTOR_ID]?.selection ?? createSelection(0, 0),
     });
@@ -591,11 +590,11 @@ export class AuthorityService {
     persistDocumentRecovery(this.store, next);
     const hadDiskConflict = previous.diskConflict !== undefined;
     const hasDiskConflict = next.diskConflict !== undefined;
-    if (previous.dirty !== next.dirty || hadDiskConflict !== hasDiskConflict) {
+    if (isDirty(previous) !== isDirty(next) || hadDiskConflict !== hasDiskConflict) {
       this.emit({
         kind: "buffer_status_changed",
         uri: next.uri,
-        dirty: next.dirty,
+        dirty: isDirty(next),
         hasDiskConflict,
       });
     }

@@ -52,6 +52,7 @@ export {
   applyDiskUpdate,
   applyEdit,
   createDocumentState,
+  isDirty,
   markDocumentSaved,
   markDocumentSavedAt,
   reconstructTextAtRev,

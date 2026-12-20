@@ -69,9 +69,7 @@ export interface DocumentState {
   readonly rev: number;
   readonly lineEnding: LineEnding;
   readonly hasBom: boolean;
-  readonly dirty: boolean;
-  readonly lastSavedRev: number;
-  readonly lastSavedContent: string;
+  readonly knownFileText: string;
   readonly diskConflict: DiskConflict | undefined;
   readonly commits: readonly RevisionCommit[];
   readonly sessions: Readonly<Record<ActorId, ActorSession>>;

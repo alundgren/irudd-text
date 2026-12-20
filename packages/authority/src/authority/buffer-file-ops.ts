@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import {
   applyDiskUpdate,
   createDocumentState,
+  isDirty,
   markDocumentSavedAt,
   type DocumentState,
   type DocumentUri,
@@ -31,7 +32,7 @@ export async function loadInitialFileState(
   let state: DocumentState;
   let recoveredFromStore = false;
 
-  if (recovered && recovered.dirty && !diskFile.readOnly) {
+  if (recovered && !diskFile.readOnly) {
     recoveredFromStore = true;
     state = createDocumentState({
       uri,
@@ -39,8 +40,7 @@ export async function loadInitialFileState(
       content: recovered.content,
       lineEnding: recovered.lineEnding,
       hasBom: recovered.hasBom,
-      dirty: true,
-      lastSavedContent: recovered.lastSavedContent,
+      knownFileText: recovered.knownFileText,
       initialRev: recovered.rev,
     });
     state = applyDiskUpdate(state, diskFile.rawContent, Date.now(), {
@@ -54,7 +54,6 @@ export async function loadInitialFileState(
       readOnly: diskFile.readOnly,
       lineEnding: diskFile.lineEnding,
       hasBom: diskFile.hasBom,
-      dirty: false,
     });
   }
   return { state, diskFile, recoveredFromStore };
@@ -72,14 +71,13 @@ export async function tryReadDiskFile(
 }
 
 export function persistDocumentRecovery(store: RecoveryStore, state: DocumentState): void {
-  if (state.dirty) {
+  if (isDirty(state)) {
     store.saveRecoveryBuffer({
       uri: state.uri,
       content: state.text.toString(),
-      lastSavedContent: state.lastSavedContent,
+      knownFileText: state.knownFileText,
       lineEnding: state.lineEnding,
       hasBom: state.hasBom,
-      dirty: true,
       rev: state.rev,
       updatedAtMs: Date.now(),
     });
@@ -138,7 +136,7 @@ export async function executeSafeBufferSave(
 
   if (!context.force) {
     const currentDisk = await tryReadDiskFile(context.diskFiles, context.filePath);
-    if (currentDisk && currentDisk.content !== initial.lastSavedContent) {
+    if (currentDisk && currentDisk.content !== initial.knownFileText) {
       if (getStateOfThisLoad()) {
         context.onConflictDetected(currentDisk.content, Date.now());
       }
@@ -171,7 +169,7 @@ export async function executeSafeBufferSave(
       conflict: false,
     };
   }
-  const updatedState = markDocumentSavedAt(latestAfterWrite, writtenContent, savedRev);
+  const updatedState = markDocumentSavedAt(latestAfterWrite, writtenContent);
   context.onSavedState(updatedState);
   return {
     uri: context.uri,
