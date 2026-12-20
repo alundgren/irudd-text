@@ -5,6 +5,7 @@ export const AUTHORITY_WORLD_FILE_COUNT = 2;
 export const MAX_REVISIONS_BEHIND = 3;
 
 export type StepActor = "human" | "agent";
+export type AgentEditTarget = "whole text" | "one line" | "edited block";
 
 interface ClockAdvance {
   readonly clockAdvanceMs: number;
@@ -30,7 +31,7 @@ export type AuthorityStep = ClockAdvance &
     | ({
         readonly kind: "agentEdit";
         readonly useStaleLoadId: boolean;
-        readonly asLineMatch: boolean;
+        readonly target: AgentEditTarget;
       } & TextEdit)
     | { readonly kind: "undo" | "redo"; readonly file: number; readonly actor: StepActor }
     | { readonly kind: "save"; readonly file: number; readonly force: boolean }
@@ -67,7 +68,7 @@ const CLOCK_ADVANCES_MS = [0, 200, 1_500] as const;
 const MAX_DELETE_LENGTH = 2;
 const STALE_REVISION_CHANCE = 0.3;
 const STALE_LOAD_ID_CHANCE = 0.15;
-const LINE_MATCH_CHANCE = 0.4;
+const AGENT_EDIT_TARGETS = ["whole text", "one line", "edited block", "edited block"] as const;
 const FORCE_SAVE_CHANCE = 0.15;
 const GROUPABLE_TYPING_CHANCE = 0.7;
 const TYPING_AT_CARET_CHANCE = 0.5;
@@ -117,7 +118,7 @@ function generateStep(random: SeededRandom): AuthorityStep {
         kind,
         clockAdvanceMs,
         useStaleLoadId: random.chance(STALE_LOAD_ID_CHANCE),
-        asLineMatch: random.chance(LINE_MATCH_CHANCE),
+        target: random.pick(AGENT_EDIT_TARGETS),
         ...generateTextEdit(random, file),
       };
     case "undo":
@@ -151,22 +152,96 @@ export function generateAuthoritySteps(seed: number, stepCount: number): readonl
   return Array.from({ length: stepCount }, () => generateStep(random));
 }
 
+export interface ReplacedBlock {
+  readonly from: number;
+  readonly to: number;
+  readonly insert: string;
+}
+
+export interface BuiltAgentEdit {
+  readonly edit: StructuredBufferEdit;
+  readonly editedText: string;
+  readonly replacedBlock: ReplacedBlock | undefined;
+}
+
+function occurrenceStartingAt(text: string, block: string, start: number): number | undefined {
+  let occurrence = 0;
+  let searchFrom = 0;
+  for (;;) {
+    const found = text.indexOf(block, searchFrom);
+    if (found < 0 || found > start) {
+      return undefined;
+    }
+    occurrence++;
+    if (found === start) {
+      return occurrence;
+    }
+    searchFrom = found + block.length;
+  }
+}
+
+function blockWithOneNeighbour(
+  baseText: string,
+  from: number,
+  to: number,
+  insert: string,
+): ReplacedBlock | undefined {
+  if (to > from) {
+    return { from, to, insert };
+  }
+  if (from > 0) {
+    return { from: from - 1, to: from, insert: `${baseText[from - 1]!}${insert}` };
+  }
+  return baseText.length > 0 ? { from: 0, to: 1, insert: `${insert}${baseText[0]!}` } : undefined;
+}
+
+function matchEditFor(baseText: string, block: ReplacedBlock): BuiltAgentEdit | undefined {
+  const oldText = baseText.slice(block.from, block.to);
+  const occurrence = occurrenceStartingAt(baseText, oldText, block.from);
+  if (occurrence === undefined) {
+    return undefined;
+  }
+  return {
+    edit: { kind: "match", oldText, newText: block.insert, occurrence },
+    editedText: baseText.slice(0, block.from) + block.insert + baseText.slice(block.to),
+    replacedBlock: block,
+  };
+}
+
+function blockTheAgentTargets(
+  baseText: string,
+  from: number,
+  to: number,
+  step: { readonly target: AgentEditTarget; readonly insert: string },
+): ReplacedBlock | undefined {
+  if (step.target === "edited block") {
+    return blockWithOneNeighbour(baseText, from, to, step.insert);
+  }
+  const lineOccurringOnce = baseText
+    .split("\n")
+    .find((line) => line.length > 0 && baseText.split(line).length === 2);
+  if (step.target === "whole text" || lineOccurringOnce === undefined) {
+    return undefined;
+  }
+  const lineStart = baseText.indexOf(lineOccurringOnce);
+  return {
+    from: lineStart,
+    to: lineStart + lineOccurringOnce.length,
+    insert: `${lineOccurringOnce}${step.insert}`,
+  };
+}
+
 export function buildAgentEdit(
   baseText: string,
   from: number,
   to: number,
-  step: { readonly asLineMatch: boolean; readonly insert: string },
-): { readonly edit: StructuredBufferEdit; readonly editedText: string } {
-  const lineOccurringOnce = baseText
-    .split("\n")
-    .find((line) => line.length > 0 && baseText.split(line).length === 2);
-  if (step.asLineMatch && lineOccurringOnce !== undefined) {
-    const newText = `${lineOccurringOnce}${step.insert}`;
-    return {
-      edit: { kind: "match", oldText: lineOccurringOnce, newText },
-      editedText: baseText.replace(lineOccurringOnce, () => newText),
-    };
+  step: { readonly target: AgentEditTarget; readonly insert: string },
+): BuiltAgentEdit {
+  const block = blockTheAgentTargets(baseText, from, to, step);
+  const matchEdit = block && matchEditFor(baseText, block);
+  if (matchEdit) {
+    return matchEdit;
   }
   const editedText = baseText.slice(0, from) + step.insert + baseText.slice(to);
-  return { edit: { kind: "replace", text: editedText }, editedText };
+  return { edit: { kind: "replace", text: editedText }, editedText, replacedBlock: undefined };
 }

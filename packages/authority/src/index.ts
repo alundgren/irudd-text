@@ -16,6 +16,7 @@ export {
 } from "./authority/edit-translation.ts";
 export { DiskWatcher } from "./fs/disk-watcher.ts";
 export {
+  nodeDiskFiles,
   readDiskFile,
   serializeForDisk,
   writeDiskFileAtomic,

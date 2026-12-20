@@ -1,23 +1,32 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { AuthorityService, type AuthorityEvent } from "@irudd-text/authority";
+import { AuthorityService, nodeDiskFiles, type AuthorityEvent } from "@irudd-text/authority";
 import { createSelection, HUMAN_ACTOR_ID, type DocumentUri } from "@irudd-text/core";
 import { describeFailure, quote, requireRule } from "../engine/rules.ts";
 import { startSimulatedClock, type SimulatedClock } from "../fakes/simulated-clock.ts";
 import {
+  expectationForOlderBlockEdit,
+  requireOlderEditLanded,
+  requireOnlySeenTextWasRemoved,
+  type OlderEdit,
+  type OlderEditExpectation,
+} from "./edit-model.ts";
+import { historyActionMustApply, recordHistoryAction, recordOwnEdit } from "./history-model.ts";
+import {
   createFileModel,
-  expectationForHistoryAction,
   followCommit,
   mustBeDirty,
   mustShowConflict,
   recordClosed,
+  recordEditorSawFile,
   recordFileRead,
   recordKeptBuffer,
   recordOpened,
   recordReloaded,
   recordRestart,
   recordSaveAttempt,
+  requireFileReadKeptUserPromises,
   withUnixLineEndings,
   type BufferModel,
   type FileModel,
@@ -39,6 +48,7 @@ type StepOf<Kind extends AuthorityStep["kind"]> = Extract<AuthorityStep, { reado
 class AuthorityWorld {
   private authority: AuthorityService;
   private nextClientEditNumber = 1;
+  private fileWritesByTheEditor = 0;
   private historyActionInProgress: HistoryActionInProgress | undefined;
   private failureInsideEvent: unknown;
   private readonly openedContentByUri = new Map<
@@ -77,7 +87,13 @@ class AuthorityWorld {
 
   async perform(step: AuthorityStep): Promise<void> {
     this.clock.advance(step.clockAdvanceMs);
+    const fileWritesBefore = this.fileWritesByTheEditor;
     await this.dispatch(step);
+    const fileWrites = this.fileWritesByTheEditor - fileWritesBefore;
+    requireRule(
+      step.kind === "save" || fileWrites === 0,
+      () => `Only a save may write a file. This step wrote ${fileWrites} time(s).`,
+    );
     if (this.failureInsideEvent !== undefined) {
       throw this.failureInsideEvent;
     }
@@ -137,6 +153,13 @@ class AuthorityWorld {
     const authority = new AuthorityService({
       stateDir: path.join(this.root, "state"),
       enableDiskWatcher: false,
+      diskFiles: {
+        readBytes: nodeDiskFiles.readBytes,
+        replaceContent: (filePath, serialized) => {
+          this.fileWritesByTheEditor++;
+          return nodeDiskFiles.replaceContent(filePath, serialized);
+        },
+      },
     });
     authority.subscribe((event) => {
       try {
@@ -160,12 +183,12 @@ class AuthorityWorld {
     if (event.kind !== "buffer_committed") {
       return;
     }
-    const model = this.files.find((file) => file.buffer?.uri === event.uri)?.buffer;
+    const file = this.files.find((candidate) => candidate.buffer?.uri === event.uri);
     requireRule(
-      model !== undefined,
+      file?.buffer !== undefined,
       () => `A commit was announced for ${event.uri}, which is not open.`,
     );
-    followCommit(model, event, this.historyActionInProgress);
+    followCommit(file, file.buffer, event, this.historyActionInProgress);
   }
 
   private snapshotOf(model: BufferModel) {
@@ -292,6 +315,8 @@ class AuthorityWorld {
       return;
     }
     const madeAgainstCurrentText = baseRev === model.rev;
+    const textTheHumanSaw = model.charactersAtRevision.get(baseRev)!;
+    const revBefore = model.rev;
     const caretAfter = from + step.insert.length;
     const outcome = this.authority.applyRawChanges({
       uri: model.uri,
@@ -303,13 +328,22 @@ class AuthorityWorld {
       groupable: step.groupable,
     });
     requireRule(
-      outcome.applied,
-      () => `Human typing against rev ${baseRev} was refused: ${outcome.error}`,
+      outcome.applied && model.rev === revBefore + 1,
+      () =>
+        `Human typing against rev ${baseRev} must always go in as one commit. Applied: ${outcome.applied}, rev ${revBefore} became ${model.rev}, error: ${outcome.error}`,
     );
     if (madeAgainstCurrentText) {
       const expectedText = baseText.slice(0, from) + step.insert + baseText.slice(to);
       this.requireTextAfterEdit(model, "Human typing", expectedText);
     }
+    requireOlderEditLanded(model, {
+      editor: HUMAN_ACTOR_ID,
+      textTheEditorSaw: textTheHumanSaw,
+      from,
+      to,
+      insert: step.insert,
+    });
+    recordOwnEdit(model, HUMAN_ACTOR_ID, step.groupable);
   }
 
   private requireTextAfterEdit(model: BufferModel, editName: string, expectedText: string): void {
@@ -322,44 +356,73 @@ class AuthorityWorld {
 
   private agentEdit(file: FileModel, model: BufferModel, step: StepOf<"agentEdit">): void {
     const { baseRev, baseText, from, to } = this.baseOf(model, step);
-    const { edit, editedText } = buildAgentEdit(baseText, from, to, step);
-    if (editedText === baseText) {
+    const built = buildAgentEdit(baseText, from, to, step);
+    if (built.editedText === baseText) {
       return;
     }
-    const staleLoadId = step.useStaleLoadId ? file.earlierLoadIds.at(-1) : undefined;
+    const textTheAgentSaw = model.charactersAtRevision.get(baseRev)!;
+    const blockEdit: OlderEdit | undefined = built.replacedBlock && {
+      editor: AGENT_ACTOR_ID,
+      textTheEditorSaw: textTheAgentSaw,
+      ...built.replacedBlock,
+    };
     const madeAgainstCurrentText = baseRev === model.rev;
+    let expectation: OlderEditExpectation = "may do either";
+    if (madeAgainstCurrentText) {
+      expectation = "must apply";
+    } else if (blockEdit) {
+      expectation = expectationForOlderBlockEdit(model, blockEdit);
+    }
+    const staleLoadId = step.useStaleLoadId ? file.earlierLoadIds.at(-1) : undefined;
+    const textBefore = model.text;
+    const revBefore = model.rev;
     const outcome = this.authority.editBuffer({
       uri: model.uri,
       actorId: AGENT_ACTOR_ID,
       loadId: staleLoadId ?? model.loadId,
       baseRev,
-      edits: [edit],
+      edits: [built.edit],
     });
+    const described = `The agent sent ${JSON.stringify(built.edit)} against rev ${baseRev}, which held ${quote(baseText)}; the buffer was at rev ${revBefore} holding ${quote(textBefore)}.`;
     if (staleLoadId !== undefined) {
       requireRule(
-        !outcome.applied && outcome.reloaded === true,
+        !outcome.applied && outcome.reloaded === true && model.rev === revBefore,
         () => `An agent edit made against the earlier load ${staleLoadId} was accepted.`,
       );
       return;
     }
-    if (madeAgainstCurrentText) {
+    if (!outcome.applied) {
       requireRule(
-        outcome.applied,
-        () => `An agent edit against the current rev ${baseRev} was refused: ${outcome.error}`,
+        expectation !== "must apply",
+        () =>
+          `${described} Nothing changed in or next to the text it replaces, so it had to go in. It was refused: ${outcome.error}`,
       );
-      this.requireTextAfterEdit(model, "The agent edit", editedText);
+      requireRule(
+        outcome.conflict && model.rev === revBefore,
+        () =>
+          `${described} A refused edit must report a conflict and change nothing. Conflict: ${outcome.conflict}, rev now ${model.rev}, error: ${outcome.error}`,
+      );
       return;
     }
     requireRule(
-      outcome.applied || outcome.conflict,
+      expectation !== "must be refused" && model.rev === revBefore + 1,
       () =>
-        `An agent edit against rev ${baseRev} (current ${model.rev}) was refused without a conflict: ${outcome.error}`,
+        `${described} The text it replaces is no longer there in one piece, so it had to be refused. It went in and the buffer holds ${quote(model.text)} at rev ${model.rev}.`,
     );
+    if (madeAgainstCurrentText) {
+      this.requireTextAfterEdit(model, "The agent edit", built.editedText);
+    }
+    if (blockEdit) {
+      requireOlderEditLanded(model, blockEdit);
+    } else {
+      requireOnlySeenTextWasRemoved(model, AGENT_ACTOR_ID, textTheAgentSaw);
+    }
+    recordOwnEdit(model, AGENT_ACTOR_ID, false);
   }
 
   private undoOrRedo(model: BufferModel, step: StepOf<"undo" | "redo">): void {
     const actorId = step.actor === "human" ? HUMAN_ACTOR_ID : AGENT_ACTOR_ID;
-    const expectation = expectationForHistoryAction(model, actorId, step.kind);
+    const mustApply = historyActionMustApply(model, actorId, step.kind);
     this.historyActionInProgress = { actorId, direction: step.kind };
     const revBefore = model.rev;
     let applied: boolean;
@@ -371,55 +434,68 @@ class AuthorityWorld {
     } finally {
       this.historyActionInProgress = undefined;
     }
-    if (expectation === undefined) {
-      return;
-    }
     requireRule(
-      !expectation.mustApply || (applied && model.rev === revBefore + 1),
+      mustApply === undefined || applied === mustApply,
       () =>
-        `${actorId} pressed ${step.kind} right after their own ${expectation.cause} and nothing happened.`,
+        `${actorId} pressed ${step.kind} with ${mustApply ? "a change" : "nothing"} of their own to ${step.kind}. Applied: ${applied}.`,
     );
     requireRule(
-      !expectation.mustNotApply || !applied,
-      () => `${actorId} pressed redo right after a fresh edit of their own and something changed.`,
+      model.rev === revBefore + (applied ? 1 : 0),
+      () =>
+        `${step.kind} by ${actorId} reported applied=${applied} and the rev went from ${revBefore} to ${model.rev}.`,
     );
-    if (applied && expectation.textOnceApplied !== undefined) {
-      const content = this.snapshotOf(model).content;
-      requireRule(
-        content === expectation.textOnceApplied,
-        () =>
-          `${step.kind} right after ${expectation.cause} should bring back ${quote(expectation.textOnceApplied)}, got ${quote(content)}.`,
-      );
+    if (applied) {
+      recordHistoryAction(model, actorId, step.kind);
     }
   }
 
   private async save(file: FileModel, model: BufferModel, step: StepOf<"save">): Promise<void> {
     const textBefore = model.text;
     const rawDiskBefore = await this.readDisk(file);
+    const fileTextBefore = withUnixLineEndings(rawDiskBefore);
+    const saveReadsTheFile = !step.force && !mustShowConflict(file);
     const expected = recordSaveAttempt(file, textBefore, rawDiskBefore, step.force);
 
+    const fileWritesBefore = this.fileWritesByTheEditor;
     const result = await this.authority.saveBuffer(model.uri, { force: step.force });
+    const fileWrites = this.fileWritesByTheEditor - fileWritesBefore;
     const rawDiskAfter = await this.readDisk(file);
     const content = this.snapshotOf(model).content;
-    const found = `Result ${JSON.stringify(result)}, file now ${quote(rawDiskAfter)}, buffer now ${quote(content)}.`;
+    const found = `Result ${JSON.stringify(result)}, file now ${quote(rawDiskAfter)} after ${fileWrites} write(s), buffer now ${quote(content)}.`;
 
     if (expected.save === "refuses") {
       requireRule(
         !result.saved &&
           result.conflict &&
+          fileWrites === 0 &&
           rawDiskAfter === rawDiskBefore &&
           content === textBefore,
         () =>
           `Save had to refuse and leave the file ${quote(rawDiskBefore)} and the buffer ${quote(textBefore)} alone: the buffer has unsaved text and the file does not hold what the editor last saw. ${found}`,
       );
+    }
+    if (saveReadsTheFile) {
+      requireFileReadKeptUserPromises(file, {
+        reader: "Save",
+        textBefore,
+        fileText: fileTextBefore,
+        textAfter: content,
+      });
+    }
+    if (expected.save === "refuses") {
       return;
     }
     const fileMustHold = expected.save === "writes" ? expected.rawFileText : rawDiskBefore;
+    const writesNeeded = expected.save === "writes" ? 1 : 0;
     requireRule(
-      result.saved && rawDiskAfter === fileMustHold && content === expected.bufferText,
+      result.saved &&
+        fileWrites === writesNeeded &&
+        rawDiskAfter === fileMustHold &&
+        content === expected.bufferText,
       () =>
         `Save ${expected.save === "writes" ? "had to write" : "had nothing to write, so the file had to stay"} ${quote(fileMustHold)}, with ${quote(expected.bufferText)} in the buffer. ${found}`,
     );
+    recordEditorSawFile(file, withUnixLineEndings(rawDiskAfter), content);
   }
 
   private async syncFromDisk(file: FileModel, model: BufferModel): Promise<void> {
@@ -429,6 +505,12 @@ class AuthorityWorld {
 
     await this.authority.syncFileFromDisk(model.uri);
     const content = this.snapshotOf(model).content;
+    requireFileReadKeptUserPromises(file, {
+      reader: "A file sync",
+      textBefore,
+      fileText: withUnixLineEndings(rawDisk),
+      textAfter: content,
+    });
     requireRule(content === expectedText, () =>
       expectedText === textBefore
         ? `A file change to ${quote(rawDisk)} replaced the buffer text ${quote(textBefore)} with ${quote(content)}.`
@@ -460,6 +542,7 @@ class AuthorityWorld {
       () => `Reloading from disk must show ${quote(disk)}, got ${quote(content)}.`,
     );
     recordReloaded(file, rawDisk);
+    recordEditorSawFile(file, disk, content);
   }
 }
 

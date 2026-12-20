@@ -13,20 +13,54 @@ export interface HistoryActionInProgress {
   readonly direction: HistoryAction;
 }
 
+export interface Character {
+  readonly id: number;
+  readonly char: string;
+  readonly writer: string;
+}
+
+export interface RemovedPiece {
+  readonly from: number;
+  readonly to: number;
+  readonly characters: readonly Character[];
+}
+
+export interface CommitFootprint {
+  readonly rev: number;
+  readonly actorId: string;
+  readonly textBefore: string;
+  readonly charactersBefore: readonly Character[];
+  readonly removedPieces: readonly RemovedPiece[];
+  readonly insertedIds: readonly number[];
+}
+
+export interface ReversibleStep {
+  readonly rev: number;
+  readonly textBefore: string;
+  readonly charactersBefore: readonly Character[];
+  readonly removedPieces: readonly RemovedPiece[];
+  readonly mayBelongToPreviousStep: boolean;
+  readonly acceptsMoreTyping: boolean;
+  insertedIds: readonly number[];
+}
+
+export interface ActorHistory {
+  undoable: ReversibleStep[];
+  redoable: ReversibleStep[];
+  olderUndoableStepsUnknown: boolean;
+}
+
 export interface BufferModel {
   readonly uri: DocumentUri;
   readonly loadId: string;
   rev: number;
   text: string;
-  lastWriterOfEachCharacter: string[];
+  characters: readonly Character[];
+  nextCharacterId: number;
+  latestCommit: CommitFootprint | undefined;
   readonly textAtRevision: Map<number, string>;
-  latestCommit:
-    | {
-        readonly actorId: string;
-        readonly cause: HistoryAction | "edit";
-        readonly textBefore: string;
-      }
-    | undefined;
+  readonly charactersAtRevision: Map<number, readonly Character[]>;
+  readonly histories: Map<string, ActorHistory>;
 }
 
 export type FileLineEnding = "lf" | "crlf";
@@ -38,6 +72,8 @@ export interface FileModel {
   lineEndingTheEditorWrites: FileLineEnding;
   fileTextThatRaisedConflict: string | undefined;
   unsavedTextKeptForRecovery: string | undefined;
+  editedSinceBufferMatchedFile: boolean;
+  readonly fileTextsTheEditorSaw: Set<string>;
   readonly earlierLoadIds: string[];
 }
 
@@ -47,13 +83,6 @@ export interface OpenedBuffer {
   readonly rev: number;
   readonly content: string;
   readonly recoveredFromStore: boolean;
-}
-
-export interface HistoryExpectation {
-  readonly cause: HistoryAction | "edit";
-  readonly mustApply: boolean;
-  readonly mustNotApply: boolean;
-  readonly textOnceApplied: string | undefined;
 }
 
 export function withUnixLineEndings(raw: string): string {
@@ -68,6 +97,8 @@ export function createFileModel(path: string): FileModel {
     lineEndingTheEditorWrites: "lf",
     fileTextThatRaisedConflict: undefined,
     unsavedTextKeptForRecovery: undefined,
+    editedSinceBufferMatchedFile: false,
+    fileTextsTheEditorSaw: new Set(),
     earlierLoadIds: [],
   };
 }
@@ -134,15 +165,23 @@ export function recordOpened(file: FileModel, opened: OpenedBuffer, rawFileText:
     );
     recordFileRead(file, recovered, rawFileText);
   }
+  const characters = opened.content
+    .split("")
+    .map((char, id) => ({ id, char, writer: WRITER_OF_LOADED_TEXT }));
   file.buffer = {
     uri: opened.uri,
     loadId: opened.loadId,
     rev: opened.rev,
     text: opened.content,
-    lastWriterOfEachCharacter: Array.from(opened.content, () => WRITER_OF_LOADED_TEXT),
-    textAtRevision: new Map([[opened.rev, opened.content]]),
+    characters,
+    nextCharacterId: characters.length,
     latestCommit: undefined,
+    textAtRevision: new Map([[opened.rev, opened.content]]),
+    charactersAtRevision: new Map([[opened.rev, characters]]),
+    histories: new Map(),
   };
+  file.fileTextsTheEditorSaw.add(fileText);
+  file.editedSinceBufferMatchedFile = opened.content !== fileText;
   file.unsavedTextKeptForRecovery = undefined;
 }
 
@@ -219,25 +258,46 @@ export function recordReloaded(file: FileModel, rawFileText: string): void {
   file.fileTextThatRaisedConflict = undefined;
 }
 
-export function expectationForHistoryAction(
-  buffer: BufferModel,
-  actorId: string,
-  direction: HistoryAction,
-): HistoryExpectation | undefined {
-  const latest = buffer.latestCommit;
-  if (latest?.actorId !== actorId) {
-    return undefined;
+export function requireFileReadKeptUserPromises(
+  file: FileModel,
+  read: {
+    readonly reader: string;
+    readonly textBefore: string;
+    readonly fileText: string;
+    readonly textAfter: string;
+  },
+): void {
+  const { reader, textBefore, fileText, textAfter } = read;
+  requireRule(
+    textAfter === textBefore || file.fileTextsTheEditorSaw.has(textBefore),
+    () =>
+      `${reader} replaced ${quote(textBefore)} with ${quote(textAfter)}. The file never held ${quote(textBefore)} while the editor looked, so it was unsaved text.`,
+  );
+  requireRule(
+    file.editedSinceBufferMatchedFile || textAfter === fileText,
+    () =>
+      `Nobody edited the buffer since it last matched the file, so ${reader} had to make it follow the file to ${quote(fileText)}. It holds ${quote(textAfter)}.`,
+  );
+  recordEditorSawFile(file, fileText, textAfter);
+}
+
+export function recordEditorSawFile(file: FileModel, fileText: string, bufferText: string): void {
+  file.fileTextsTheEditorSaw.add(fileText);
+  if (bufferText === fileText) {
+    file.editedSinceBufferMatchedFile = false;
   }
-  const reversesLatestCommit = latest.cause !== "edit" && latest.cause !== direction;
-  return {
-    cause: latest.cause,
-    mustApply: direction === "undo" ? latest.cause !== "undo" : latest.cause === "undo",
-    mustNotApply: direction === "redo" && latest.cause === "edit",
-    textOnceApplied: reversesLatestCommit ? latest.textBefore : undefined,
-  };
+}
+
+export function textOf(characters: readonly Character[]): string {
+  return characters.map((character) => character.char).join("");
+}
+
+export function idsOf(characters: readonly Character[]): number[] {
+  return characters.map((character) => character.id);
 }
 
 export function followCommit(
+  file: FileModel,
   buffer: BufferModel,
   event: CommitEvent,
   historyActionInProgress: HistoryActionInProgress | undefined,
@@ -247,43 +307,59 @@ export function followCommit(
     () => `Commit rev ${event.rev} was announced after rev ${buffer.rev}.`,
   );
   const undoingActor = historyActionInProgress?.actorId;
+  const charactersBefore = buffer.characters;
   const textBefore = buffer.text;
-  let nextText = "";
-  const nextWriters: string[] = [];
+  const nextCharacters: Character[] = [];
+  const removedPieces: RemovedPiece[] = [];
+  const insertedIds: number[] = [];
   let cursor = 0;
   for (const change of event.changes) {
     requireRule(
-      change.from >= cursor && change.to >= change.from && change.to <= buffer.text.length,
+      change.from >= cursor && change.to >= change.from && change.to <= charactersBefore.length,
       () => `Commit rev ${event.rev} has a change outside the text: ${JSON.stringify(change)}.`,
     );
-    nextText += buffer.text.slice(cursor, change.from);
-    nextWriters.push(...buffer.lastWriterOfEachCharacter.slice(cursor, change.from));
-    for (let offset = change.from; offset < change.to; offset++) {
-      const writer = buffer.lastWriterOfEachCharacter[offset]!;
+    nextCharacters.push(...charactersBefore.slice(cursor, change.from));
+    const removed = charactersBefore.slice(change.from, change.to);
+    for (const character of removed) {
       requireRule(
-        undoingActor === undefined || writer === undoingActor,
+        undoingActor === undefined || character.writer === undoingActor,
         () =>
-          `Undo or redo by ${undoingActor} removed ${quote(buffer.text[offset])} at offset ${offset} of ${quote(buffer.text)}, which ${writer} wrote last.`,
+          `Undo or redo by ${undoingActor} removed ${quote(character.char)} from ${quote(textBefore)}, which ${character.writer} wrote last.`,
       );
     }
-    nextText += change.insert;
-    nextWriters.push(...Array.from(change.insert, () => event.actorId));
+    if (removed.length > 0) {
+      removedPieces.push({ from: change.from, to: change.to, characters: removed });
+    }
+    for (const char of change.insert.split("")) {
+      const id = buffer.nextCharacterId++;
+      insertedIds.push(id);
+      nextCharacters.push({ id, char, writer: event.actorId });
+    }
     cursor = change.to;
   }
-  nextText += buffer.text.slice(cursor);
-  nextWriters.push(...buffer.lastWriterOfEachCharacter.slice(cursor));
+  nextCharacters.push(...charactersBefore.slice(cursor));
 
-  buffer.text = nextText;
-  buffer.lastWriterOfEachCharacter = nextWriters;
+  buffer.latestCommit = {
+    rev: event.rev,
+    actorId: event.actorId,
+    textBefore,
+    charactersBefore,
+    removedPieces,
+    insertedIds,
+  };
+  buffer.characters = nextCharacters;
+  buffer.text = textOf(nextCharacters);
   buffer.rev = event.rev;
-  const cause = historyActionInProgress?.direction ?? "edit";
-  const changedTheText = nextText !== textBefore;
-  buffer.latestCommit = changedTheText ? { actorId: event.actorId, cause, textBefore } : undefined;
-  buffer.textAtRevision.set(event.rev, nextText);
+  buffer.textAtRevision.set(event.rev, buffer.text);
   buffer.textAtRevision.delete(event.rev - MAX_REVISIONS_BEHIND - 1);
+  buffer.charactersAtRevision.set(event.rev, nextCharacters);
+  buffer.charactersAtRevision.delete(event.rev - MAX_REVISIONS_BEHIND - 1);
+  if (event.actorId !== WRITER_OF_LOADED_TEXT && buffer.text !== textBefore) {
+    file.editedSinceBufferMatchedFile = true;
+  }
   requireRule(
-    Math.max(event.humanSelection.anchor, event.humanSelection.head) <= nextText.length,
+    Math.max(event.humanSelection.anchor, event.humanSelection.head) <= buffer.text.length,
     () =>
-      `Commit rev ${event.rev} reports the human selection ${JSON.stringify(event.humanSelection)} outside ${quote(nextText)}.`,
+      `Commit rev ${event.rev} reports the human selection ${JSON.stringify(event.humanSelection)} outside ${quote(buffer.text)}.`,
   );
 }
