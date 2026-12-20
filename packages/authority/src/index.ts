@@ -20,6 +20,8 @@ export {
   serializeForDisk,
   writeDiskFileAtomic,
   type DiskFileRead,
+  type DiskFiles,
+  type WatchFile,
 } from "./fs/file-io.ts";
 export { inspectFolder, listFolderFiles, type InspectedFolder } from "./fs/folder-discovery.ts";
 export {
@@ -46,7 +48,11 @@ export {
   AuthorityUnavailableError,
   type AuthorityClientOptions,
 } from "./ipc/rpc-client.ts";
-export { startAuthorityIpcServer, type AuthorityIpcServer } from "./ipc/rpc-server.ts";
+export {
+  dispatchAuthorityMethod,
+  startAuthorityIpcServer,
+  type AuthorityIpcServer,
+} from "./ipc/rpc-server.ts";
 export {
   RecoveryStore,
   type PersistedFolderRecord,

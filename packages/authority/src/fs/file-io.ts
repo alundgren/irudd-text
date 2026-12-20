@@ -16,6 +16,13 @@ export interface DiskFileRead {
   readonly readOnly: boolean;
 }
 
+export interface DiskFiles {
+  readonly readBytes: (filePath: string) => Promise<Buffer>;
+  readonly replaceContent: (filePath: string, serialized: string) => Promise<void>;
+}
+
+export type WatchFile = (filePath: string, onChange: () => void) => () => void;
+
 const LINE_FEED_CHAR_CODE = 10;
 const CARRIAGE_RETURN_CHAR_CODE = 13;
 
@@ -51,8 +58,11 @@ function decodeBufferStrict(rawBuffer: Buffer): {
   }
 }
 
-export async function readDiskFile(filePath: string): Promise<DiskFileRead> {
-  const rawBuffer = await fs.readFile(filePath);
+export async function readDiskFile(
+  filePath: string,
+  diskFiles: DiskFiles = nodeDiskFiles,
+): Promise<DiskFileRead> {
+  const rawBuffer = await diskFiles.readBytes(filePath);
   const { text: decoded, readOnly } = decodeBufferStrict(rawBuffer);
   const hasBom = decoded.startsWith(UTF8_BOM_CHAR);
   const withoutBom = hasBom ? decoded.slice(1) : decoded;
@@ -126,20 +136,11 @@ async function resolveWriteTarget(filePath: string): Promise<{
   }
 }
 
-export async function writeDiskFileAtomic(
-  filePath: string,
-  normalizedContent: string,
-  options: {
-    readonly lineEnding: LineEnding;
-    readonly preferredSaveLineEnding?: "lf" | "crlf" | undefined;
-    readonly hasBom: boolean;
-  },
-): Promise<void> {
+async function replaceFileContentAtomic(filePath: string, serialized: string): Promise<void> {
   const { targetPath, existingMode } = await resolveWriteTarget(filePath);
   const directory = path.dirname(targetPath);
   const tempName = `.irudd-tmp-${process.pid}-${crypto.randomBytes(6).toString("hex")}`;
   const tempPath = path.join(directory, tempName);
-  const serialized = serializeForDisk(normalizedContent, options);
   let handle: fs.FileHandle | undefined;
   try {
     handle = await fs.open(tempPath, "wx", existingMode ?? 0o666);
@@ -158,4 +159,22 @@ export async function writeDiskFileAtomic(
     await fs.rm(tempPath, { force: true }).catch(() => undefined);
     throw error;
   }
+}
+
+export const nodeDiskFiles: DiskFiles = {
+  readBytes: (filePath) => fs.readFile(filePath),
+  replaceContent: replaceFileContentAtomic,
+};
+
+export async function writeDiskFileAtomic(
+  filePath: string,
+  normalizedContent: string,
+  options: {
+    readonly lineEnding: LineEnding;
+    readonly preferredSaveLineEnding?: "lf" | "crlf" | undefined;
+    readonly hasBom: boolean;
+  },
+  diskFiles: DiskFiles = nodeDiskFiles,
+): Promise<void> {
+  await diskFiles.replaceContent(filePath, serializeForDisk(normalizedContent, options));
 }

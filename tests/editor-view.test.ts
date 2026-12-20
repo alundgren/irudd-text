@@ -123,6 +123,28 @@ describe("EditorController IME gating, settlement, and surrogate safety", () => 
     expect(outbound[0]!.changes).toEqual([{ from: 13, to: 13, insert: "日本語" }]);
   });
 
+  it("keeps commits that arrive after a resync while an IME composition is open", () => {
+    const controller = new EditorController({
+      uri: "file:///workspace/ime-resync.txt",
+      content: "alpha\n",
+      rev: 0,
+      selection: createSelection(0, 0),
+      sessionPrefix: "win-test",
+      onSendEdit: () => undefined,
+      onRequestResync: () => undefined,
+    });
+
+    controller.beginComposition();
+    controller.receiveAuthorityCommit({ rev: 1, changes: [{ from: 0, to: 0, insert: "one " }] });
+    controller.resync("one alpha\n", 1);
+    controller.receiveAuthorityCommit({ rev: 2, changes: [{ from: 0, to: 0, insert: "two " }] });
+    controller.endComposition();
+
+    expect(controller.text.toString()).toBe("two one alpha\n");
+    expect(controller.rev).toBe(2);
+    expect(controller.queuedRemoteCount).toBe(0);
+  });
+
   it("flushes plain IME composition without queued remote edits on compositionend", () => {
     const outbound: OutboundLocalEdit[] = [];
     const controller = new EditorController({
