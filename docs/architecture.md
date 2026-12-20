@@ -55,6 +55,9 @@ offsets.
 
 - **Renderer typing is optimistic.** Local keystrokes apply immediately to the
   renderer's `packages/core` replica and rebase when authority commits arrive.
+  While an IME composition is active, incoming remote edits are queued and
+  flushed on `compositionend` so Chromium's `EditContext` composition range is
+  never corrupted.
 - **Disk is a primary concurrent writer.** External tools and coding agents
   frequently edit files on disk. The authority watches open files and computes
   minimal diffs as `"disk"` changesets—updating clean buffers while preserving
@@ -70,8 +73,10 @@ offsets.
 
 Measured layout (soft wrap, font fallback, tab stops, visible viewport rows,
 hit-testing) depends on Chromium font metrics and lives in the renderer. The
-renderer publishes revision-stamped viewport snapshots to the authority so
-agents can inspect what is on screen.
+editor surface uses Chromium `EditContext` windowed around the active viewport
+with pooled `<span>` rows for syntax tokens and CSS Custom Highlights
+(`::highlight`) for overlays. The renderer publishes revision-stamped viewport
+snapshots to the authority so agents can inspect what is on screen.
 
 Commands declare an explicit execution site:
 
@@ -85,10 +90,12 @@ Commands declare an explicit execution site:
 - Expose a small, coarse MCP tool surface over the same command and query layer
   as the UI, with structured viewport text as the primary vision channel and
   screenshots secondary.
-- Localhost MCP binds to `127.0.0.1`, requires a per-session bearer token, and
-  checks `Origin`.
-- Rendered HTML previews run on a dedicated origin and isolated Electron
-  session so previewed pages cannot call MCP or access authority privileges.
+- Localhost MCP binds to `127.0.0.1`, validates loopback `Host` headers,
+  requires a per-session bearer token, and rejects browser `Origin` headers.
+- Rendered HTML previews run on a dedicated custom Electron protocol
+  (`irudd-preview://`) and isolated session partition (no loopback TCP preview
+  listener, popups and off-origin navigations blocked) so previewed pages
+  cannot call MCP or access authority privileges.
 
 ### 6. Extensible panes and data sources
 
@@ -101,10 +108,6 @@ requiring trusted access or hot-path hooks belongs in this repository.
 
 ## Provisional choices (pending spikes)
 
-- **Editor text input:** Chromium `EditContext` vs. hidden `<textarea>` fallback
-  across Windows and macOS layouts.
-- **Line rendering:** `<span>` elements for syntax tokens in pooled rows paired
-  with CSS Custom Highlights (`::highlight`) for overlays.
 - **Backing text structure:** Immutable chunked rope vs. balanced piece tree
   after the initial `StringText` backend.
 - **Syntax highlighting:** Standalone Lezer grammars vs. lightweight hand-rolled

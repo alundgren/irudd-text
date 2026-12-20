@@ -19,6 +19,11 @@ function rangeTouchedByDelete(
   return rangeStart === rangeEnd && deleteStart <= rangeStart && deleteEnd >= rangeStart;
 }
 
+function followingInsertLength(operations: readonly EditOperation[], index: number): number {
+  const following = operations[index + 1];
+  return following?.kind === "insert" ? following.text.length : 0;
+}
+
 function mapPositionAcrossOperations(
   operations: readonly EditOperation[],
   offset: number,
@@ -27,25 +32,32 @@ function mapPositionAcrossOperations(
   let basePosition = 0;
   let newPosition = 0;
 
-  for (const operation of operations) {
+  for (let index = 0; index < operations.length; index++) {
+    const operation = operations[index]!;
     if (operation.kind === "retain") {
-      if (offset <= basePosition + operation.length) {
+      const retainEnd = basePosition + operation.length;
+      if (offset < retainEnd || (offset === retainEnd && association < 0)) {
         return newPosition + (offset - basePosition);
       }
-      basePosition += operation.length;
+      basePosition = retainEnd;
       newPosition += operation.length;
       continue;
     }
     if (operation.kind === "delete") {
       const deleteEnd = basePosition + operation.length;
+      const insertLength = followingInsertLength(operations, index);
       if (offset < deleteEnd || (offset === deleteEnd && association < 0)) {
-        return newPosition;
+        return association < 0 ? newPosition : newPosition + insertLength;
       }
       basePosition = deleteEnd;
+      if (insertLength > 0) {
+        newPosition += insertLength;
+        index++;
+      }
       continue;
     }
-    if (offset === basePosition && association < 0) {
-      return newPosition;
+    if (offset === basePosition) {
+      return association < 0 ? newPosition : newPosition + operation.text.length;
     }
     newPosition += operation.text.length;
   }
