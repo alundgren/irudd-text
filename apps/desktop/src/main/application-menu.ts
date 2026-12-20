@@ -1,17 +1,32 @@
 import type { MenuItemConstructorOptions } from "electron";
-import type { MenuAction } from "../ipc.contract.ts";
+import { MENU_ACTION_ACCELERATORS, type MenuAction } from "../ipc.contract.ts";
+
+const MACOS_PLATFORM = "darwin";
 
 export function buildApplicationMenuTemplate(
   onAction: (action: MenuAction) => void,
+  platform: string = process.platform,
 ): MenuItemConstructorOptions[] {
+  const menuCommand = (label: string, action: MenuAction): MenuItemConstructorOptions => ({
+    label,
+    accelerator: MENU_ACTION_ACCELERATORS[action][0],
+    registerAccelerator: platform === MACOS_PLATFORM,
+    click: (_menuItem, _window, event) => {
+      const keystrokeIsHandledByRenderer = event.triggeredByAccelerator === true;
+      if (!keystrokeIsHandledByRenderer) {
+        onAction(action);
+      }
+    },
+  });
+
   return [
-    ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
+    ...(platform === MACOS_PLATFORM ? [{ role: "appMenu" as const }] : []),
     {
       label: "File",
       submenu: [
-        { label: "New", accelerator: "CmdOrCtrl+N", click: () => onAction("new") },
-        { label: "Open...", accelerator: "CmdOrCtrl+O", click: () => onAction("open") },
-        { label: "Save", accelerator: "CmdOrCtrl+S", click: () => onAction("save") },
+        menuCommand("New", "new"),
+        menuCommand("Open...", "open"),
+        menuCommand("Save", "save"),
         { type: "separator" },
         { role: "quit" },
       ],
@@ -19,17 +34,13 @@ export function buildApplicationMenuTemplate(
     {
       label: "Edit",
       submenu: [
-        { label: "Undo", accelerator: "CmdOrCtrl+Z", click: () => onAction("undo") },
-        { label: "Redo", accelerator: "CmdOrCtrl+Shift+Z", click: () => onAction("redo") },
+        menuCommand("Undo", "undo"),
+        menuCommand("Redo", "redo"),
         { type: "separator" },
         { role: "cut" },
         { role: "copy" },
         { role: "paste" },
-        {
-          label: "Select All",
-          accelerator: "CmdOrCtrl+A",
-          click: () => onAction("selectAll"),
-        },
+        menuCommand("Select All", "selectAll"),
       ],
     },
   ];

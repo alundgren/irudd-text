@@ -5,9 +5,6 @@ const PAGE_SCROLL_LINES = 20;
 
 export interface SurfaceKeyboardCallbacks {
   readonly controller: EditorController;
-  readonly onSaveRequest?: (() => void) | undefined;
-  readonly onUndoRequest?: (() => void) | undefined;
-  readonly onRedoRequest?: (() => void) | undefined;
   readonly onRevealSelection: () => void;
   readonly onRenderAndSync: (forceEditContextSync: boolean, reportViewportNow: boolean) => void;
   readonly onEnsureCaretVisible: () => void;
@@ -22,30 +19,12 @@ function isAltGrChord(event: KeyboardEvent): boolean {
   return event.getModifierState("AltGraph") || (event.ctrlKey && event.altKey);
 }
 
-function handleShortcutKey(event: KeyboardEvent, callbacks: SurfaceKeyboardCallbacks): void {
+function handleDocumentBoundaryKey(
+  event: KeyboardEvent,
+  callbacks: SurfaceKeyboardCallbacks,
+): void {
   const { controller } = callbacks;
   const key = event.key.toLowerCase();
-  if (key === "s") {
-    event.preventDefault();
-    callbacks.onSaveRequest?.();
-    return;
-  }
-  if (key === "z" && !event.shiftKey) {
-    event.preventDefault();
-    callbacks.onUndoRequest?.();
-    return;
-  }
-  if ((key === "z" && event.shiftKey) || key === "y") {
-    event.preventDefault();
-    callbacks.onRedoRequest?.();
-    return;
-  }
-  if (key === "a") {
-    event.preventDefault();
-    controller.selectAll();
-    callbacks.onRenderAndSync(false, true);
-    return;
-  }
   if (key === "home") {
     event.preventDefault();
     const anchor = event.shiftKey ? controller.selection.anchor : 0;
@@ -138,7 +117,7 @@ export function handleSurfaceKeyDown(
     return;
   }
   if (isPrimaryModifier(event)) {
-    handleShortcutKey(event, callbacks);
+    handleDocumentBoundaryKey(event, callbacks);
     return;
   }
   handleNavigationOrEditKey(event, callbacks);

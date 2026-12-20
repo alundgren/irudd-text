@@ -2,6 +2,15 @@ import type { AuthorityEvent, AuthorityIpcClient, OpenFileResult } from "@irudd-
 
 export type MenuAction = "new" | "open" | "save" | "undo" | "redo" | "selectAll";
 
+export const MENU_ACTION_ACCELERATORS = {
+  new: ["CmdOrCtrl+N"],
+  open: ["CmdOrCtrl+O"],
+  save: ["CmdOrCtrl+S"],
+  undo: ["CmdOrCtrl+Z"],
+  redo: ["CmdOrCtrl+Shift+Z", "CmdOrCtrl+Y"],
+  selectAll: ["CmdOrCtrl+A"],
+} as const satisfies Record<MenuAction, readonly [string, ...string[]]>;
+
 export const FORWARDED_AUTHORITY_METHODS = [
   "getEditorState",
   "createUntitled",

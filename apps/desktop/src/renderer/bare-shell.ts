@@ -1,6 +1,7 @@
 import "@irudd-text/editor-view/styles.css";
 import { EditorSurface } from "@irudd-text/editor-view";
 import { DesktopSession, type DesktopSessionStatus } from "./desktop-session.ts";
+import { menuActionForKeyChord, type ShortcutPlatform } from "./shell-shortcuts.ts";
 
 function requireElement<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -51,6 +52,20 @@ reloadDiskButton.addEventListener("click", () => {
 });
 keepBufferButton.addEventListener("click", () => {
   void session.resolveDiskConflict("keep_buffer");
+});
+
+const shortcutPlatform: ShortcutPlatform = navigator.platform.toLowerCase().includes("mac")
+  ? "mac"
+  : "other";
+window.addEventListener("keydown", (event) => {
+  if (event.isComposing) {
+    return;
+  }
+  const action = menuActionForKeyChord(event, shortcutPlatform);
+  if (action) {
+    event.preventDefault();
+    session.runMenuAction(action);
+  }
 });
 
 void session.init();

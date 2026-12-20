@@ -17,9 +17,6 @@ export interface EditorSurfaceOptions {
   readonly container: HTMLElement;
   readonly controller: EditorController;
   readonly lineHeight?: number | undefined;
-  readonly onSaveRequest?: (() => void) | undefined;
-  readonly onUndoRequest?: (() => void) | undefined;
-  readonly onRedoRequest?: (() => void) | undefined;
   readonly onSelectionChange?: ((selection: SelectionRange) => void) | undefined;
   readonly onViewportChange?: ((snapshot: ViewportSnapshot) => void) | undefined;
 }
@@ -183,9 +180,6 @@ export class EditorSurface {
     const onKeyDown = (event: KeyboardEvent): void => {
       handleSurfaceKeyDown(event, {
         controller: this.controller,
-        onSaveRequest: this.options.onSaveRequest,
-        onUndoRequest: this.options.onUndoRequest,
-        onRedoRequest: this.options.onRedoRequest,
         onRevealSelection: () => this.revealSelection(),
         onRenderAndSync: (force, reportNow) => this.renderAndSync(force, reportNow),
         onEnsureCaretVisible: () => {

@@ -32,9 +32,6 @@ export interface MountedEditorSurface {
 
 export interface MountSurfaceOptions {
   readonly controller: EditorController;
-  readonly onSaveRequest: () => void;
-  readonly onUndoRequest: () => void;
-  readonly onRedoRequest: () => void;
   readonly onSelectionChange: (selection: SelectionRange) => void;
   readonly onViewportChange: (viewport: ViewportSnapshot) => void;
 }
@@ -96,7 +93,7 @@ export class DesktopSession {
         this.emitStatus(reason);
       }),
       this.bridge.onMenuAction((action) => {
-        this.handleMenuAction(action);
+        this.runMenuAction(action);
       }),
     );
   }
@@ -315,15 +312,6 @@ export class DesktopSession {
     const controller = this.createMountedController(uri, snapshot);
     const surface = this.mountSurface({
       controller,
-      onSaveRequest: () => {
-        void this.save();
-      },
-      onUndoRequest: () => {
-        void this.undo();
-      },
-      onRedoRequest: () => {
-        void this.redo();
-      },
       onSelectionChange: (selection) => {
         void this.bridge.updateSelection(uri, selection).catch(() => undefined);
       },
@@ -422,7 +410,7 @@ export class DesktopSession {
     this.emitStatus("");
   }
 
-  private handleMenuAction(action: MenuAction): void {
+  runMenuAction(action: MenuAction): void {
     if (action === "open") {
       void this.openFileDialog();
     } else if (action === "new") {
