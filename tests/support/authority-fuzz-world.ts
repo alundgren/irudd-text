@@ -458,6 +458,7 @@ class AuthorityFuzzWorld {
       return;
     }
     const staleLoadId = action.useStaleLoadId ? file.earlierLoadIds.at(-1) : undefined;
+    const madeAgainstCurrentText = baseRev === model.rev;
     const outcome = this.authority.editBuffer({
       uri: model.uri,
       actorId: AGENT_ACTOR_ID,
@@ -472,7 +473,7 @@ class AuthorityFuzzWorld {
       );
       return;
     }
-    if (baseRev === model.rev) {
+    if (madeAgainstCurrentText) {
       requireInvariant(
         outcome.applied,
         () => `An agent edit against the current rev ${baseRev} was refused: ${outcome.error}`,

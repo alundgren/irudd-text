@@ -68,7 +68,7 @@ function buildAgentEdit(
   return { kind: "replace", text: baseText.slice(0, offset) + insert + baseText.slice(offset) };
 }
 
-class SessionFuzzWorld {
+export class SessionFuzzWorld {
   private readonly scheduler = new DeliveryScheduler();
   private readonly disk = new ScheduledDisk(this.scheduler);
   private readonly eventListeners = new Set<(event: AuthorityEvent) => void>();
@@ -91,6 +91,8 @@ class SessionFuzzWorld {
   private viewportReportIsDue = false;
   private bufferActivatedLast: DocumentUri | undefined;
   private readonly deliveryLog: string[] = [];
+  private readonly performedSteps: SessionFuzzAction[] = [];
+  private clockAdvanceNotYetRecordedMs = 0;
 
   private constructor(root: string) {
     this.root = root;
@@ -124,6 +126,7 @@ class SessionFuzzWorld {
   }
 
   static async create(): Promise<SessionFuzzWorld> {
+    vi.useFakeTimers({ toFake: ["Date"] });
     const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "irudd-schedule-")));
     const world = new SessionFuzzWorld(root);
     const opening = dispatchAuthorityMethod(world.authority, HUMAN_ACTOR_ID, "openFile", {
@@ -150,19 +153,25 @@ class SessionFuzzWorld {
     this.session?.dispose();
     this.authority.close();
     await fs.rm(this.root, { recursive: true, force: true }).catch(() => undefined);
+    vi.useRealTimers();
   }
 
   async perform(action: SessionFuzzAction): Promise<void> {
     this.clockMs += action.clockAdvanceMs;
     vi.setSystemTime(this.clockMs);
     if (action.kind === "settleEverything") {
+      this.clockAdvanceNotYetRecordedMs += action.clockAdvanceMs;
+      this.recordStep(action);
       await this.deliverEverything();
       if (!this.controller?.isComposing) {
         this.checkSettledRules();
       }
     } else {
-      if (action.kind !== "deliver") {
+      const isDelivery = action.kind === "deliver" || action.kind === "deliverNamed";
+      this.clockAdvanceNotYetRecordedMs += action.clockAdvanceMs;
+      if (!isDelivery) {
         this.deliveryLog.push(`-- ${action.kind} --`);
+        this.recordStep(action);
       }
       this.dispatch(action);
       await settleMicrotasks();
@@ -199,6 +208,15 @@ class SessionFuzzWorld {
       () =>
         `After everything settled, one more save had to leave the file equal to the editor text ${quote(savedText)}. File: ${quote(diskText)}, dirty=${afterSave.dirty}, conflict=${afterSave.hasDiskConflict}, message=${quote(afterSave.message)}.`,
     );
+  }
+
+  stepsWithNamedDeliveries(): readonly SessionFuzzAction[] {
+    return this.performedSteps;
+  }
+
+  private recordStep(action: SessionFuzzAction): void {
+    this.performedSteps.push({ ...action, clockAdvanceMs: this.clockAdvanceNotYetRecordedMs });
+    this.clockAdvanceNotYetRecordedMs = 0;
   }
 
   recentDeliveries(): readonly string[] {
@@ -452,7 +470,8 @@ class SessionFuzzWorld {
   ): void {
     switch (action.kind) {
       case "deliver":
-        this.logDelivery(this.scheduler.deliverFromReadyLane(action.laneFraction));
+      case "deliverNamed":
+        this.deliver(action);
         return;
       case "humanType":
         this.humanType(action);
@@ -495,6 +514,22 @@ class SessionFuzzWorld {
       return this.callFromAgent("openFile", { path: filePath, line: action.line, activate: true });
     }
     return this.callFromAgent("saveBuffer", { uri: filePathToDocumentUri(filePath) });
+  }
+
+  private deliver(action: ActionOf<"deliver" | "deliverNamed">): void {
+    const delivered =
+      action.kind === "deliver"
+        ? this.scheduler.deliverFromReadyLane(action.laneFraction)
+        : this.scheduler.deliverOldestReadyLabelled(action.label);
+    requireInvariant(
+      action.kind === "deliver" || action.onlyIfReady === true || delivered !== undefined,
+      () =>
+        `This scenario expects "${action.kind === "deliverNamed" ? action.label : ""}" to be next in a queue, but the queues hold: ${this.scheduler.readyLabels().join(", ")}. The messages a step sends have changed; record the scenario again.`,
+    );
+    if (delivered !== undefined) {
+      this.logDelivery(delivered);
+      this.recordStep({ kind: "deliverNamed", clockAdvanceMs: 0, label: delivered });
+    }
   }
 
   private setComposing(composing: boolean): void {
@@ -575,41 +610,5 @@ class SessionFuzzWorld {
       baseRev: snapshot.summary.rev,
       edits: [buildAgentEdit(snapshot.content, action, insert)],
     });
-  }
-}
-
-export async function runSessionScenario(
-  actions: readonly SessionFuzzAction[],
-): Promise<string | undefined> {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  let stepInProgress = "setup";
-  let world: SessionFuzzWorld | undefined;
-  try {
-    world = await SessionFuzzWorld.create();
-    for (const [index, action] of actions.entries()) {
-      stepInProgress = `step ${index + 1} (${JSON.stringify(action)})`;
-      await world.perform(action);
-    }
-    stepInProgress = "the final settle and save";
-    await world.finish();
-    return undefined;
-  } catch (error) {
-    const detail =
-      error instanceof InvariantViolation
-        ? error.message
-        : error instanceof Error
-          ? (error.stack ?? error.message)
-          : String(error);
-    const deliveries = world?.recentDeliveries() ?? [];
-    return [
-      `During ${stepInProgress}:`,
-      detail,
-      "",
-      "Order of actions and deliveries:",
-      ...deliveries.map((label) => `  ${label}`),
-    ].join("\n");
-  } finally {
-    await world?.dispose();
-    vi.useRealTimers();
   }
 }

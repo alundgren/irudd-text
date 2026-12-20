@@ -41,15 +41,14 @@ export class ScheduledDisk {
   }
 
   private readLater(filePath: string): Promise<Buffer> {
-    const lane = this.nextOperationLane();
-    const fileName = path.basename(filePath);
+    const { lane, name } = this.nextOperation("read", filePath);
     return new Promise((resolve, reject) => {
       this.scheduler.enqueue(lane, {
-        label: `disk reads ${fileName}`,
+        label: `${name} takes its copy`,
         deliver: () => {
           const content = this.contents.get(filePath);
           this.scheduler.enqueue(lane, {
-            label: `disk read of ${fileName} returns`,
+            label: `${name} returns`,
             deliver: () => {
               if (content === undefined) {
                 reject(new Error(`ENOENT: no such file, open '${filePath}'`));
@@ -64,15 +63,14 @@ export class ScheduledDisk {
   }
 
   private replaceLater(filePath: string, serialized: string): Promise<void> {
-    const lane = this.nextOperationLane();
-    const fileName = path.basename(filePath);
+    const { lane, name } = this.nextOperation("write", filePath);
     return new Promise((resolve) => {
       this.scheduler.enqueue(lane, {
-        label: `disk replaces ${fileName}`,
+        label: `${name} replaces the file`,
         deliver: () => {
           this.writeNow(filePath, serialized);
           this.scheduler.enqueue(lane, {
-            label: `disk write of ${fileName} returns`,
+            label: `${name} returns`,
             deliver: resolve,
           });
         },
@@ -80,9 +78,15 @@ export class ScheduledDisk {
     });
   }
 
-  private nextOperationLane(): string {
-    const number = String(this.nextOperationNumber++).padStart(DISK_OPERATION_NUMBER_WIDTH, "0");
-    return `${DISK_OPERATION_LANE_PREFIX}${number}`;
+  private nextOperation(
+    kind: "read" | "write",
+    filePath: string,
+  ): { readonly lane: string; readonly name: string } {
+    const number = ++this.nextOperationNumber;
+    return {
+      lane: `${DISK_OPERATION_LANE_PREFIX}${String(number).padStart(DISK_OPERATION_NUMBER_WIDTH, "0")}`,
+      name: `disk ${kind} ${number} of ${path.basename(filePath)}`,
+    };
   }
 
   private notifyWatchers(filePath: string): void {

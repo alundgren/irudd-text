@@ -53,6 +53,23 @@ export class DeliveryScheduler {
     return oldestLane === undefined ? undefined : this.deliverHeadOf(oldestLane);
   }
 
+  deliverOldestReadyLabelled(label: string): string | undefined {
+    let oldestLane: string | undefined;
+    let oldestOrder = Number.POSITIVE_INFINITY;
+    for (const lane of this.readyLaneNames()) {
+      const head = this.lanes.get(lane)![0]!;
+      if (head.label === label && head.queuedOrder < oldestOrder) {
+        oldestOrder = head.queuedOrder;
+        oldestLane = lane;
+      }
+    }
+    return oldestLane === undefined ? undefined : this.deliverHeadOf(oldestLane);
+  }
+
+  readyLabels(): readonly string[] {
+    return this.readyLaneNames().map((lane) => this.lanes.get(lane)![0]!.label);
+  }
+
   private readyLaneNames(): readonly string[] {
     const ready: string[] = [];
     for (const [lane, queue] of this.lanes) {

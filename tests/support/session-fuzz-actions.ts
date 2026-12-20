@@ -9,6 +9,11 @@ interface ClockAdvance {
 export type SessionFuzzAction = ClockAdvance &
   (
     | { readonly kind: "deliver"; readonly laneFraction: number }
+    | {
+        readonly kind: "deliverNamed";
+        readonly label: string;
+        readonly onlyIfReady?: boolean | undefined;
+      }
     | { readonly kind: "settleEverything" }
     | { readonly kind: "humanType"; readonly positionFraction: number; readonly newline: boolean }
     | { readonly kind: "compositionStart" | "compositionEnd" | "editorReportsViewport" }
@@ -28,7 +33,7 @@ export type SessionFuzzAction = ClockAdvance &
     | { readonly kind: "externalWrite"; readonly file: number; readonly content: string }
   );
 
-type ActionKind = SessionFuzzAction["kind"];
+type ActionKind = Exclude<SessionFuzzAction["kind"], "deliverNamed">;
 
 const ACTION_WEIGHTS: readonly (readonly [ActionKind, number])[] = [
   ["deliver", 90],

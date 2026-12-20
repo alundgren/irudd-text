@@ -1,7 +1,7 @@
 import { describe, it } from "vite-plus/test";
 import { expectNoFailingSeed, fuzzSeeds, fuzzTimeoutMs } from "./support/fuzz-runner.ts";
 import { generateSessionActions } from "./support/session-fuzz-actions.ts";
-import { runSessionScenario } from "./support/session-fuzz-world.ts";
+import { runSessionScenario } from "./support/session-fuzz-scenario.ts";
 
 const DEFAULT_SEED_COUNT = 100;
 const STEPS_PER_SEED = 80;
