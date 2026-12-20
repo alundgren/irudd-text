@@ -8,6 +8,7 @@
     "build:desktop": "vp run @irudd-text/desktop#build",
     "build:renderer": "vp run @irudd-text/desktop#build:renderer",
     "ready": "vp run @irudd-text/desktop#build && vp fmt --check && vp lint && vp test run",
+    "look": "vp run @irudd-text/desktop#build && node tools/look-at-app.ts",
     "check": "vp fmt --check && vp lint",
     "fmt": "vp fmt",
     "lint": "vp lint",

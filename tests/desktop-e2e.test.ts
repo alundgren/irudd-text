@@ -2,12 +2,11 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { AuthorityIpcClient, resolveLocalIpcEndpoint } from "../packages/authority/src/index.ts";
+import { launchHiddenDesktopApp } from "../tools/hidden-desktop-app.ts";
 
-const REPO_ROOT = path.resolve(import.meta.dirname, "..");
-const DESKTOP_MAIN_ENTRY = path.join(REPO_ROOT, "apps/desktop/src/main/main.ts");
 const tempRoots: string[] = [];
 const MOD_KEY = process.platform === "darwin" ? "Meta" : "Control";
 
@@ -31,16 +30,6 @@ async function waitForCondition(
   throw new Error("Timed out waiting for desktop E2E condition.");
 }
 
-function buildCleanElectronEnv(extra: Record<string, string>): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && key !== "ELECTRON_RUN_AS_NODE") {
-      env[key] = value;
-    }
-  }
-  return { ...env, ...extra };
-}
-
 afterEach(async () => {
   while (tempRoots.length > 0) {
     const dir = tempRoots.pop()!;
@@ -51,15 +40,10 @@ afterEach(async () => {
 async function launchDesktopE2e(filePath: string, stateDir: string) {
   const profile = `e2e${crypto.randomBytes(4).toString("hex")}`;
   const endpoint = resolveLocalIpcEndpoint({ profile, stateDir });
-  const app = await electron.launch({
-    args: [DESKTOP_MAIN_ENTRY],
-    cwd: REPO_ROOT,
-    env: buildCleanElectronEnv({
-      IRUDD_HEADLESS_TEST: "1",
-      IRUDD_PROFILE: endpoint.profile,
-      IRUDD_STATE_DIR: endpoint.stateDir,
-      IRUDD_OPEN_FILE: filePath,
-    }),
+  const app = await launchHiddenDesktopApp({
+    profile: endpoint.profile,
+    stateDir: endpoint.stateDir,
+    openFilePath: filePath,
   });
   const agentClient = new AuthorityIpcClient({
     endpoint,
