@@ -1,9 +1,9 @@
 export {
-  EditorController,
+  codeUnitStepAt,
   snapToCodePointBoundary,
-  type EditorControllerOptions,
-  type IncomingCommit,
-} from "./controller.ts";
+  stepBackwardCodePoint,
+  stepForwardCodePoint,
+} from "./code-point.ts";
 export {
   computeEditWindow,
   selectionFitsInWindow,
@@ -12,9 +12,11 @@ export {
   toWindowOffset,
   type EditContextWindow,
 } from "./edit-window.ts";
-export { EditorSurface, type EditorSurfaceOptions } from "./editor-surface.ts";
 export {
-  PooledLineRenderer,
-  computeVisibleLineRange,
-  type VisibleLineRange,
-} from "./viewport-pool.ts";
+  EditorController,
+  type EditorControllerOptions,
+  type IncomingCommit,
+} from "./editor-controller.service.ts";
+export { EditorSurface, type EditorSurfaceOptions } from "./surface/editor-surface.ts";
+export { PooledLineRenderer } from "./viewport/line-pool.ts";
+export { computeVisibleLineRange, type VisibleLineRange } from "./viewport/visible-range.ts";

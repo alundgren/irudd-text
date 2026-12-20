@@ -7,7 +7,7 @@ export default defineConfig({
     emptyOutDir: true,
     target: "node22",
     lib: {
-      entry: path.resolve(import.meta.dirname, "src/preload.ts"),
+      entry: path.resolve(import.meta.dirname, "src/preload/preload.ts"),
       formats: ["cjs"],
       fileName: () => "preload.cjs",
     },

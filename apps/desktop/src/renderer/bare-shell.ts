@@ -1,11 +1,6 @@
-import type { DesktopBridge } from "../ipc-contract.ts";
-import { DesktopSession, type DesktopSessionStatus } from "./desktop-session.ts";
-
-declare global {
-  interface Window {
-    readonly iruddDesktop: DesktopBridge;
-  }
-}
+import "@irudd-text/editor-view/styles.css";
+import { EditorSurface } from "@irudd-text/editor-view";
+import { DesktopSession, type DesktopSessionStatus } from "./desktop-session.service.ts";
 
 function requireElement<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -34,7 +29,11 @@ function renderBareShellStatus(status: DesktopSessionStatus): void {
 
 const session = new DesktopSession({
   bridge: window.iruddDesktop,
-  editorHost,
+  mountSurface: (options) =>
+    new EditorSurface({
+      container: editorHost,
+      ...options,
+    }),
   onStatusChange: renderBareShellStatus,
 });
 

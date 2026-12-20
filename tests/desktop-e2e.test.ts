@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { AuthorityIpcClient, resolveLocalIpcEndpoint } from "../packages/authority/src/index.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
-const DESKTOP_MAIN_ENTRY = path.join(REPO_ROOT, "apps/desktop/src/main.ts");
+const DESKTOP_MAIN_ENTRY = path.join(REPO_ROOT, "apps/desktop/src/main/main.ts");
 const tempRoots: string[] = [];
 const MOD_KEY = process.platform === "darwin" ? "Meta" : "Control";
 

@@ -4,7 +4,7 @@ import {
   IPC_INVOKE_CHANNELS,
   type DesktopInvokeChannel,
   type DesktopInvokeContract,
-} from "./ipc-contract.ts";
+} from "../ipc.contract.ts";
 
 export interface RegisterIpcHandlersOptions {
   readonly host: AuthorityHost;

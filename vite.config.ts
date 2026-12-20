@@ -50,6 +50,41 @@ export default defineConfig({
           ],
         },
       },
+      {
+        files: ["packages/editor-view/**", "apps/desktop/src/renderer/**"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: ["electron", "node:*"],
+                  message:
+                    "Browser and renderer modules must not import Electron or Node built-ins; route privileged capabilities through ipc.contract.ts.",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ["**/index.ts"],
+        rules: {
+          "guardrails/barrel-only": "error",
+        },
+      },
+      {
+        files: ["**/*.contract.ts"],
+        rules: {
+          "guardrails/contract-only": "error",
+        },
+      },
+      {
+        files: ["**/*.service.ts"],
+        rules: {
+          "guardrails/no-dom-globals": "error",
+        },
+      },
     ],
   },
   test: {

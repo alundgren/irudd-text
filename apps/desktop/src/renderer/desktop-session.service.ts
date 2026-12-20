@@ -1,7 +1,12 @@
-import { HUMAN_ACTOR_ID, type DocumentUri } from "@irudd-text/core";
+import {
+  HUMAN_ACTOR_ID,
+  type DocumentUri,
+  type SelectionRange,
+  type ViewportSnapshot,
+} from "@irudd-text/core";
 import type { AuthorityEvent } from "@irudd-text/authority";
-import { EditorController, EditorSurface } from "@irudd-text/editor-view";
-import type { BufferSnapshotResponse, DesktopBridge, MenuAction } from "../ipc-contract.ts";
+import { EditorController, type IncomingCommit } from "@irudd-text/editor-view";
+import type { BufferSnapshotResponse, DesktopBridge, MenuAction } from "../ipc.contract.ts";
 
 export interface DesktopSessionStatus {
   readonly uri: DocumentUri | undefined;
@@ -16,9 +21,27 @@ export interface JumpTarget {
   readonly column?: number | undefined;
 }
 
+export interface MountedEditorSurface {
+  focus(): void;
+  receiveCommit(commit: IncomingCommit): void;
+  resync(content: string, rev: number, selection?: SelectionRange): void;
+  revealSelection(align?: "nearest" | "center"): void;
+  refresh(): void;
+  destroy(): void;
+}
+
+export interface MountSurfaceOptions {
+  readonly controller: EditorController;
+  readonly onSaveRequest: () => void;
+  readonly onUndoRequest: () => void;
+  readonly onRedoRequest: () => void;
+  readonly onSelectionChange: (selection: SelectionRange) => void;
+  readonly onViewportChange: (viewport: ViewportSnapshot) => void;
+}
+
 export interface DesktopSessionOptions {
   readonly bridge: DesktopBridge;
-  readonly editorHost: HTMLElement;
+  readonly mountSurface: (options: MountSurfaceOptions) => MountedEditorSurface;
   readonly onStatusChange: (status: DesktopSessionStatus) => void;
 }
 
@@ -28,7 +51,7 @@ function formatError(error: unknown): string {
 
 function applyJumpIfPresent(
   controller: EditorController,
-  surface: EditorSurface,
+  surface: MountedEditorSurface,
   jumpTarget?: JumpTarget,
 ): void {
   if (jumpTarget?.line === undefined) {
@@ -41,7 +64,7 @@ function applyJumpIfPresent(
 
 export class DesktopSession {
   private readonly bridge: DesktopBridge;
-  private readonly editorHost: HTMLElement;
+  private readonly mountSurface: (options: MountSurfaceOptions) => MountedEditorSurface;
   private readonly onStatusChange: (status: DesktopSessionStatus) => void;
   private readonly sessionPrefix = `win-${Math.random().toString(36).slice(2, 10)}`;
   private readonly unsubscribers: Array<() => void> = [];
@@ -51,7 +74,7 @@ export class DesktopSession {
   private currentConflict = false;
   private authorityDisconnected = false;
   private statusMessage = "";
-  private currentSurface: EditorSurface | undefined;
+  private currentSurface: MountedEditorSurface | undefined;
   private currentController: EditorController | undefined;
   private mountSequence = 0;
   private pendingMountUri: DocumentUri | undefined;
@@ -60,7 +83,7 @@ export class DesktopSession {
 
   constructor(options: DesktopSessionOptions) {
     this.bridge = options.bridge;
-    this.editorHost = options.editorHost;
+    this.mountSurface = options.mountSurface;
     this.onStatusChange = options.onStatusChange;
 
     this.unsubscribers.push(
@@ -290,7 +313,24 @@ export class DesktopSession {
     this.currentConflict = snapshot.summary.hasDiskConflict;
 
     const controller = this.createMountedController(uri, snapshot);
-    const surface = this.createMountedSurface(uri, controller);
+    const surface = this.mountSurface({
+      controller,
+      onSaveRequest: () => {
+        void this.save();
+      },
+      onUndoRequest: () => {
+        void this.undo();
+      },
+      onRedoRequest: () => {
+        void this.redo();
+      },
+      onSelectionChange: (selection) => {
+        void this.bridge.updateSelection(uri, selection).catch(() => undefined);
+      },
+      onViewportChange: (viewport) => {
+        void this.bridge.updateViewport(viewport).catch(() => undefined);
+      },
+    });
     this.currentController = controller;
     this.currentSurface = surface;
     applyJumpIfPresent(controller, surface, jumpTarget);
@@ -335,28 +375,6 @@ export class DesktopSession {
       },
     });
     return controller;
-  }
-
-  private createMountedSurface(uri: DocumentUri, controller: EditorController): EditorSurface {
-    return new EditorSurface({
-      container: this.editorHost,
-      controller,
-      onSaveRequest: () => {
-        void this.save();
-      },
-      onUndoRequest: () => {
-        void this.undo();
-      },
-      onRedoRequest: () => {
-        void this.redo();
-      },
-      onSelectionChange: (selection) => {
-        void this.bridge.updateSelection(uri, selection).catch(() => undefined);
-      },
-      onViewportChange: (viewport) => {
-        void this.bridge.updateViewport(viewport).catch(() => undefined);
-      },
-    });
   }
 
   private handleAuthorityEvent(event: AuthorityEvent): void {

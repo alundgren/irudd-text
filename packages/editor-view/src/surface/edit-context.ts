@@ -1,0 +1,230 @@
+import { createSelection } from "@irudd-text/core";
+import {
+  computeEditWindow,
+  shouldRecenterWindow,
+  toDocumentOffset,
+  toWindowOffset,
+  type EditContextWindow,
+} from "../edit-window.ts";
+import type { EditorController } from "../editor-controller.service.ts";
+import type { PooledLineRenderer } from "../viewport/line-pool.ts";
+
+interface EditContextLike extends EventTarget {
+  readonly text: string;
+  readonly selectionStart: number;
+  readonly selectionEnd: number;
+  updateText(rangeStart: number, rangeEnd: number, text: string): void;
+  updateSelection(start: number, end: number): void;
+  updateControlBounds(controlBounds: DOMRect): void;
+  updateSelectionBounds(selectionBounds: DOMRect): void;
+  updateCharacterBounds(rangeStart: number, characterBounds: DOMRect[]): void;
+}
+
+interface TextUpdateEventLike extends Event {
+  readonly updateRangeStart: number;
+  readonly updateRangeEnd: number;
+  readonly text: string;
+  readonly selectionStart: number;
+  readonly selectionEnd: number;
+}
+
+interface CharacterBoundsUpdateEventLike extends Event {
+  readonly rangeStart: number;
+  readonly rangeEnd: number;
+}
+
+type EditContextCtor = new (init?: {
+  readonly text?: string;
+  readonly selectionStart?: number;
+  readonly selectionEnd?: number;
+}) => EditContextLike;
+
+interface EditContextHostElement extends HTMLElement {
+  editContext?: EditContextLike | null;
+}
+
+export interface CompositionRange {
+  readonly from: number;
+  readonly to: number;
+}
+
+export interface EditContextBindingOptions {
+  readonly host: HTMLElement;
+  readonly controller: EditorController;
+  readonly renderer: PooledLineRenderer;
+  readonly defaultLineHeight: number;
+  readonly onCompositionChange: (range: CompositionRange | undefined) => void;
+  readonly onSyncNeeded: (forceEditContextSync: boolean, reportViewportNow: boolean) => void;
+}
+
+export class EditContextBinding {
+  private readonly host: EditContextHostElement;
+  private readonly controller: EditorController;
+  private readonly renderer: PooledLineRenderer;
+  private readonly defaultLineHeight: number;
+  private readonly onCompositionChange: (range: CompositionRange | undefined) => void;
+  private readonly onSyncNeeded: (
+    forceEditContextSync: boolean,
+    reportViewportNow: boolean,
+  ) => void;
+  private readonly editContext: EditContextLike | undefined;
+  private editWindow: EditContextWindow;
+  private cleanupListeners: (() => void) | undefined;
+
+  constructor(options: EditContextBindingOptions) {
+    this.host = options.host as EditContextHostElement;
+    this.controller = options.controller;
+    this.renderer = options.renderer;
+    this.defaultLineHeight = options.defaultLineHeight;
+    this.onCompositionChange = options.onCompositionChange;
+    this.onSyncNeeded = options.onSyncNeeded;
+    this.editWindow = computeEditWindow(this.controller.text, this.controller.selection);
+
+    const EditContextGlobal = (globalThis as { readonly EditContext?: EditContextCtor })
+      .EditContext;
+    if (!EditContextGlobal) {
+      return;
+    }
+
+    const wasFocused = document.activeElement === this.host;
+    if (wasFocused) {
+      this.host.blur();
+    }
+    this.editContext = new EditContextGlobal({
+      text: this.editWindow.text,
+      selectionStart: toWindowOffset(this.controller.selection.anchor, this.editWindow),
+      selectionEnd: toWindowOffset(this.controller.selection.head, this.editWindow),
+    });
+    this.host.editContext = this.editContext;
+    this.cleanupListeners = this.bindListeners(this.editContext);
+    if (wasFocused) {
+      this.host.focus({ preventScroll: true });
+    }
+  }
+
+  get window(): EditContextWindow {
+    return this.editWindow;
+  }
+
+  sync(forceTextSync: boolean): void {
+    if (!this.editContext || this.controller.isComposing) {
+      return;
+    }
+    const needsRecenter =
+      forceTextSync ||
+      shouldRecenterWindow(this.controller.text, this.controller.selection, this.editWindow);
+    if (needsRecenter) {
+      this.editWindow = computeEditWindow(this.controller.text, this.controller.selection);
+      if (this.editContext.text !== this.editWindow.text) {
+        this.editContext.updateText(0, this.editContext.text.length, this.editWindow.text);
+      }
+    }
+    const selStart = toWindowOffset(this.controller.selection.anchor, this.editWindow);
+    const selEnd = toWindowOffset(this.controller.selection.head, this.editWindow);
+    if (this.editContext.selectionStart !== selStart || this.editContext.selectionEnd !== selEnd) {
+      this.editContext.updateSelection(selStart, selEnd);
+    }
+    this.editContext.updateControlBounds(this.host.getBoundingClientRect());
+    const caretRect = this.renderer.measureOffsetRect(
+      this.controller.text,
+      this.controller.selection.head,
+    );
+    if (caretRect) {
+      this.editContext.updateSelectionBounds(caretRect);
+    }
+  }
+
+  destroy(): void {
+    this.cleanupListeners?.();
+    this.cleanupListeners = undefined;
+    if (this.editContext) {
+      this.host.editContext = null;
+    }
+  }
+
+  private bindListeners(editContext: EditContextLike): () => void {
+    const onTextUpdate = (rawEvent: Event): void => {
+      const event = rawEvent as TextUpdateEventLike;
+      const normalizedText = event.text.replace(/\r\n/g, "\n");
+      const docFrom = toDocumentOffset(event.updateRangeStart, this.editWindow);
+      const docTo = toDocumentOffset(event.updateRangeEnd, this.editWindow);
+
+      const nextWindowText =
+        this.editWindow.text.slice(0, event.updateRangeStart) +
+        normalizedText +
+        this.editWindow.text.slice(event.updateRangeEnd);
+      const nextEndOffset = this.editWindow.startOffset + nextWindowText.length;
+      const tentativeWindow: EditContextWindow = {
+        ...this.editWindow,
+        endOffset: nextEndOffset,
+        text: nextWindowText,
+      };
+      const nextSelection = createSelection(
+        toDocumentOffset(event.selectionStart, tentativeWindow),
+        toDocumentOffset(event.selectionEnd, tentativeWindow),
+      );
+
+      const applied = this.controller.applyLocalReplace(
+        docFrom,
+        docTo,
+        normalizedText,
+        nextSelection,
+      );
+      if (!applied) {
+        this.onSyncNeeded(true, false);
+        return;
+      }
+
+      const endLine = this.controller.text.lineAt(
+        Math.min(this.controller.text.length, nextEndOffset),
+      ).number;
+      this.editWindow = {
+        ...tentativeWindow,
+        endLine,
+      };
+      if (this.controller.isComposing) {
+        this.onCompositionChange({
+          from: docFrom,
+          to: docFrom + normalizedText.length,
+        });
+      }
+      this.renderer.ensureOffsetVisible(this.controller.text, this.controller.selection.head);
+      this.onSyncNeeded(false, false);
+    };
+
+    const onCompositionStart = (): void => {
+      this.controller.beginComposition();
+      const head = this.controller.selection.head;
+      this.onCompositionChange({ from: head, to: head });
+    };
+
+    const onCompositionEnd = (): void => {
+      this.onCompositionChange(undefined);
+      this.controller.endComposition();
+      this.onSyncNeeded(true, true);
+    };
+
+    const onCharacterBoundsUpdate = (rawEvent: Event): void => {
+      const event = rawEvent as CharacterBoundsUpdateEventLike;
+      const bounds: DOMRect[] = [];
+      for (let index = event.rangeStart; index < event.rangeEnd; index++) {
+        const docOffset = toDocumentOffset(index, this.editWindow);
+        const rect = this.renderer.measureOffsetRect(this.controller.text, docOffset);
+        bounds.push(rect ?? new DOMRect(0, 0, 0, this.defaultLineHeight));
+      }
+      editContext.updateCharacterBounds(event.rangeStart, bounds);
+    };
+
+    editContext.addEventListener("textupdate", onTextUpdate);
+    editContext.addEventListener("compositionstart", onCompositionStart);
+    editContext.addEventListener("compositionend", onCompositionEnd);
+    editContext.addEventListener("characterboundsupdate", onCharacterBoundsUpdate);
+
+    return () => {
+      editContext.removeEventListener("textupdate", onTextUpdate);
+      editContext.removeEventListener("compositionstart", onCompositionStart);
+      editContext.removeEventListener("compositionend", onCompositionEnd);
+      editContext.removeEventListener("characterboundsupdate", onCharacterBoundsUpdate);
+    };
+  }
+}

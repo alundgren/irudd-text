@@ -7,7 +7,7 @@ import {
   type DesktopEventPayloads,
   type DesktopInvokeChannel,
   type DesktopInvokeContract,
-} from "./ipc-contract.ts";
+} from "../ipc.contract.ts";
 
 function invoke<K extends DesktopInvokeChannel>(
   channel: K,

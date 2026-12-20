@@ -1,16 +1,21 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { BrowserWindow, app, session, type IpcMainInvokeEvent } from "electron";
-import { startAuthorityHost, type AuthorityHost } from "./authority-host.ts";
+import { Menu, app, type BrowserWindow } from "electron";
 import {
   IPC_EVENT_CHANNELS,
   type DesktopEventChannel,
   type DesktopEventPayloads,
-} from "./ipc-contract.ts";
+} from "../ipc.contract.ts";
+import { startAuthorityHost, type AuthorityHost } from "./authority-host.ts";
 import { registerIpcHandlers } from "./ipc-handlers.ts";
-import { installApplicationMenu } from "./menu.ts";
+import { buildApplicationMenuTemplate } from "./menu.config.ts";
+import {
+  createLockedMainWindow,
+  createShellSenderGuard,
+  installDefaultSessionPermissions,
+} from "./window-security.ts";
 
-const APP_ROOT = path.resolve(import.meta.dirname, "..");
+const APP_ROOT = path.resolve(import.meta.dirname, "../..");
 const REPO_ROOT = path.resolve(APP_ROOT, "../..");
 const DAEMON_ENTRY = path.join(REPO_ROOT, "packages/authority/src/bin/authority-daemon.ts");
 const PRELOAD_PATH = path.join(APP_ROOT, "dist/preload/preload.cjs");
@@ -21,14 +26,6 @@ let mainWindow: BrowserWindow | undefined;
 let authorityHost: AuthorityHost | undefined;
 let quitting = false;
 
-function assertShellSender(event: IpcMainInvokeEvent): void {
-  const senderUrl = event.senderFrame?.url;
-  const mainFrame = mainWindow?.webContents.mainFrame;
-  if (senderUrl !== SHELL_URL || (mainFrame && event.senderFrame !== mainFrame)) {
-    throw new Error(`Rejected IPC from unexpected frame: ${senderUrl ?? "unknown"}`);
-  }
-}
-
 function sendToRenderer<K extends DesktopEventChannel>(
   channel: K,
   payload: DesktopEventPayloads[K],
@@ -36,40 +33,6 @@ function sendToRenderer<K extends DesktopEventChannel>(
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(channel, payload);
   }
-}
-
-function createMainWindow(): BrowserWindow {
-  const headlessTest = process.env["IRUDD_HEADLESS_TEST"] === "1";
-  const win = new BrowserWindow({
-    width: 1_100,
-    height: 760,
-    show: !headlessTest,
-    paintWhenInitiallyHidden: headlessTest,
-    webPreferences: {
-      preload: PRELOAD_PATH,
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      backgroundThrottling: !headlessTest,
-    },
-  });
-
-  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  win.webContents.on("will-navigate", (event, targetUrl) => {
-    if (targetUrl !== SHELL_URL) {
-      event.preventDefault();
-    }
-  });
-  win.webContents.on("will-redirect", (event, targetUrl) => {
-    if (targetUrl !== SHELL_URL) {
-      event.preventDefault();
-    }
-  });
-  win.on("closed", () => {
-    mainWindow = undefined;
-  });
-
-  return win;
 }
 
 async function openInitialBuffer(host: AuthorityHost): Promise<void> {
@@ -104,9 +67,7 @@ async function boot(): Promise<void> {
   });
 
   await app.whenReady();
-  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
-    callback(false);
-  });
+  installDefaultSessionPermissions();
 
   const host = await startAuthorityHost({
     daemonEntryPath: DAEMON_ENTRY,
@@ -133,13 +94,24 @@ async function boot(): Promise<void> {
   registerIpcHandlers({
     host,
     getMainWindow: () => mainWindow,
-    assertShellSender,
+    assertShellSender: createShellSenderGuard({
+      shellUrl: SHELL_URL,
+      getMainWindow: () => mainWindow,
+    }),
   });
-  installApplicationMenu((action) => {
+  const menuTemplate = buildApplicationMenuTemplate((action) => {
     sendToRenderer(IPC_EVENT_CHANNELS.menuAction, action);
   });
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate));
 
-  mainWindow = createMainWindow();
+  mainWindow = createLockedMainWindow({
+    preloadPath: PRELOAD_PATH,
+    shellUrl: SHELL_URL,
+    headlessTest,
+    onClosed: () => {
+      mainWindow = undefined;
+    },
+  });
   await mainWindow.loadURL(SHELL_URL);
 }
 

@@ -36,3 +36,34 @@ tradeoff and confirm first.
 - **Use Conventional Commits and land changes through pull requests.**
 - **Keep durable docs evergreen.** State purpose, principles, and boundaries
   without duplicating facts declared in code, config, or other docs.
+
+## File conventions
+
+Group modules by **feature** inside packages rather than horizontal layer
+folders. Only split top-level directories by runtime where OS processes differ
+(e.g. `apps/desktop/src/main/`, `preload/`, `renderer/`).
+
+Prefer these role suffixes when a file cleanly matches one — this is a
+preference, not a closed list; plain `*.ts` / `*.tsx` is normal whenever a
+module does not fit a suffix:
+
+- `*.contract.ts` — shared types, interfaces, and `as const` protocol literals
+  only (mechanically enforced: no functions, classes, or runtime imports).
+- `*.service.ts` — headless stateful coordinators and controllers (mechanically
+  enforced: no DOM globals or DOM types; inject UI/DOM adapters so services stay
+  testable in Node).
+- `*.config.ts` — declarative build, tool, or menu configuration with no
+  side-effectful boot logic.
+- `*.db.ts` — persistence and SQLite storage adapters.
+- `*.test.ts` — test suites.
+
+### `index.ts` and `main.ts` discipline
+
+- **`index.ts` (public barrel):** strictly `export ... from` re-exports
+  (mechanically enforced). Never put declarations, helpers, or side effects in
+  an `index.ts`.
+- **`main.ts` and `bin/*.ts` (process entrypoints):** keep strictly to boot
+  composition, process lifecycle hooks (`second-instance`, shutdown, fatal exit),
+  and wiring modules together. Keep security policies, IPC handler tables, menu
+  templates, and domain logic in dedicated modules rather than letting the
+  entrypoint accumulate unrelated concerns.

@@ -18,11 +18,11 @@ import {
   type ViewportLine,
   type ViewportSnapshot,
 } from "@irudd-text/core";
-
-const HIGH_SURROGATE_START = 0xd800;
-const HIGH_SURROGATE_END = 0xdbff;
-const LOW_SURROGATE_START = 0xdc00;
-const LOW_SURROGATE_END = 0xdfff;
+import {
+  snapToCodePointBoundary,
+  stepBackwardCodePoint,
+  stepForwardCodePoint,
+} from "./code-point.ts";
 
 export interface IncomingCommit {
   readonly rev: number;
@@ -39,55 +39,6 @@ export interface EditorControllerOptions {
   readonly sessionPrefix: string;
   readonly onSendEdit: (edit: OutboundLocalEdit) => void;
   readonly onRequestResync: () => void;
-}
-
-export function snapToCodePointBoundary(content: string, offset: number): number {
-  const clamped = Math.max(0, Math.min(content.length, Math.trunc(offset)));
-  if (
-    clamped > 0 &&
-    clamped < content.length &&
-    content.charCodeAt(clamped) >= LOW_SURROGATE_START &&
-    content.charCodeAt(clamped) <= LOW_SURROGATE_END &&
-    content.charCodeAt(clamped - 1) >= HIGH_SURROGATE_START &&
-    content.charCodeAt(clamped - 1) <= HIGH_SURROGATE_END
-  ) {
-    return clamped - 1;
-  }
-  return clamped;
-}
-
-function stepBackwardCodePoint(content: string, offset: number): number {
-  if (offset <= 0) {
-    return 0;
-  }
-  const prev = content.charCodeAt(offset - 1);
-  if (
-    offset >= 2 &&
-    prev >= LOW_SURROGATE_START &&
-    prev <= LOW_SURROGATE_END &&
-    content.charCodeAt(offset - 2) >= HIGH_SURROGATE_START &&
-    content.charCodeAt(offset - 2) <= HIGH_SURROGATE_END
-  ) {
-    return offset - 2;
-  }
-  return offset - 1;
-}
-
-function stepForwardCodePoint(content: string, offset: number): number {
-  if (offset >= content.length) {
-    return content.length;
-  }
-  const current = content.charCodeAt(offset);
-  if (
-    offset + 1 < content.length &&
-    current >= HIGH_SURROGATE_START &&
-    current <= HIGH_SURROGATE_END &&
-    content.charCodeAt(offset + 1) >= LOW_SURROGATE_START &&
-    content.charCodeAt(offset + 1) <= LOW_SURROGATE_END
-  ) {
-    return offset + 2;
-  }
-  return offset + 1;
 }
 
 export class EditorController {

@@ -1,8 +1,10 @@
-import { Menu, type MenuItemConstructorOptions } from "electron";
-import type { MenuAction } from "./ipc-contract.ts";
+import type { MenuItemConstructorOptions } from "electron";
+import type { MenuAction } from "../ipc.contract.ts";
 
-export function installApplicationMenu(onAction: (action: MenuAction) => void): void {
-  const template: MenuItemConstructorOptions[] = [
+export function buildApplicationMenuTemplate(
+  onAction: (action: MenuAction) => void,
+): MenuItemConstructorOptions[] {
+  return [
     ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
     {
       label: "File",
@@ -31,5 +33,4 @@ export function installApplicationMenu(onAction: (action: MenuAction) => void): 
       ],
     },
   ];
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
