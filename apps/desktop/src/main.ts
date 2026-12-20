@@ -1,25 +1,14 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import {
-  BrowserWindow,
-  Menu,
-  app,
-  dialog,
-  ipcMain,
-  session,
-  type IpcMainInvokeEvent,
-  type MenuItemConstructorOptions,
-} from "electron";
+import { BrowserWindow, app, session, type IpcMainInvokeEvent } from "electron";
+import { startAuthorityHost, type AuthorityHost } from "./authority-host.ts";
 import {
   IPC_EVENT_CHANNELS,
-  IPC_INVOKE_CHANNELS,
   type DesktopEventChannel,
   type DesktopEventPayloads,
-  type DesktopInvokeChannel,
-  type DesktopInvokeContract,
-  type MenuAction,
 } from "./ipc-contract.ts";
-import { startAuthorityHost, type AuthorityHost } from "./authority-host.ts";
+import { registerIpcHandlers } from "./ipc-handlers.ts";
+import { installApplicationMenu } from "./menu.ts";
 
 const APP_ROOT = path.resolve(import.meta.dirname, "..");
 const REPO_ROOT = path.resolve(APP_ROOT, "../..");
@@ -47,84 +36,6 @@ function sendToRenderer<K extends DesktopEventChannel>(
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(channel, payload);
   }
-}
-
-function registerIpcHandlers(host: AuthorityHost): void {
-  const handle = <K extends DesktopInvokeChannel>(
-    channel: K,
-    fn: DesktopInvokeContract[K],
-  ): void => {
-    ipcMain.handle(channel, (event, ...args) => {
-      assertShellSender(event);
-      return (fn as (...params: unknown[]) => unknown)(...args);
-    });
-  };
-
-  handle(IPC_INVOKE_CHANNELS.getState, () => host.client.getEditorState());
-  handle(IPC_INVOKE_CHANNELS.openFile, (filePath, options) =>
-    host.client.openFile(filePath, options),
-  );
-  handle(IPC_INVOKE_CHANNELS.openFileDialog, async () => {
-    const windowRef = mainWindow;
-    const dialogResult = windowRef
-      ? await dialog.showOpenDialog(windowRef, { properties: ["openFile"] })
-      : await dialog.showOpenDialog({ properties: ["openFile"] });
-    const selected = dialogResult.filePaths[0];
-    if (dialogResult.canceled || !selected) {
-      return null;
-    }
-    return host.client.openFile(selected);
-  });
-  handle(IPC_INVOKE_CHANNELS.createUntitled, (content) => host.client.createUntitled(content));
-  handle(IPC_INVOKE_CHANNELS.getBufferSnapshot, (uri) => host.client.getBufferSnapshot(uri));
-  handle(IPC_INVOKE_CHANNELS.applyRawChanges, (payload) => host.client.applyRawChanges(payload));
-  handle(IPC_INVOKE_CHANNELS.saveBuffer, (uri, options) => host.client.saveBuffer(uri, options));
-  handle(IPC_INVOKE_CHANNELS.undo, (uri) => host.client.undo(uri));
-  handle(IPC_INVOKE_CHANNELS.redo, (uri) => host.client.redo(uri));
-  handle(IPC_INVOKE_CHANNELS.resolveDiskConflict, (uri, resolution) =>
-    host.client.resolveDiskConflict(uri, resolution),
-  );
-  handle(IPC_INVOKE_CHANNELS.updateSelection, (uri, selection) =>
-    host.client.updateSelection(uri, selection),
-  );
-  handle(IPC_INVOKE_CHANNELS.updateViewport, (snapshot) => host.client.updateViewport(snapshot));
-}
-
-function sendMenuAction(action: MenuAction): void {
-  sendToRenderer(IPC_EVENT_CHANNELS.menuAction, action);
-}
-
-function installMenu(): void {
-  const template: MenuItemConstructorOptions[] = [
-    ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
-    {
-      label: "File",
-      submenu: [
-        { label: "New", accelerator: "CmdOrCtrl+N", click: () => sendMenuAction("new") },
-        { label: "Open...", accelerator: "CmdOrCtrl+O", click: () => sendMenuAction("open") },
-        { label: "Save", accelerator: "CmdOrCtrl+S", click: () => sendMenuAction("save") },
-        { type: "separator" },
-        { role: "quit" },
-      ],
-    },
-    {
-      label: "Edit",
-      submenu: [
-        { label: "Undo", accelerator: "CmdOrCtrl+Z", click: () => sendMenuAction("undo") },
-        { label: "Redo", accelerator: "CmdOrCtrl+Shift+Z", click: () => sendMenuAction("redo") },
-        { type: "separator" },
-        { role: "cut" },
-        { role: "copy" },
-        { role: "paste" },
-        {
-          label: "Select All",
-          accelerator: "CmdOrCtrl+A",
-          click: () => sendMenuAction("selectAll"),
-        },
-      ],
-    },
-  ];
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
 function createMainWindow(): BrowserWindow {
@@ -219,8 +130,14 @@ async function boot(): Promise<void> {
   authorityHost = host;
 
   await openInitialBuffer(host);
-  registerIpcHandlers(host);
-  installMenu();
+  registerIpcHandlers({
+    host,
+    getMainWindow: () => mainWindow,
+    assertShellSender,
+  });
+  installApplicationMenu((action) => {
+    sendToRenderer(IPC_EVENT_CHANNELS.menuAction, action);
+  });
 
   mainWindow = createMainWindow();
   await mainWindow.loadURL(SHELL_URL);
