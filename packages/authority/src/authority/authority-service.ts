@@ -352,9 +352,13 @@ export class AuthorityService {
   }
 
   private async performReloadFromDisk(uri: DocumentUri): Promise<OpenBufferSummary> {
+    const loadIdWhenAsked = this.buffers.get(uri)?.loadId;
     const filePath = documentUriToFilePath(uri);
     const freshDisk = filePath ? await tryReadDiskFile(this.diskFiles, filePath) : undefined;
     const latest = this.requireBuffer(uri);
+    if (latest.loadId !== loadIdWhenAsked) {
+      return summarizeBuffer(latest);
+    }
     if (freshDisk) {
       this.preferredSaveEndings.set(uri, freshDisk.preferredSaveLineEnding);
     }
@@ -542,7 +546,7 @@ export class AuthorityService {
     const filePath = state ? documentUriToFilePath(uri) : undefined;
     const diskFile = filePath ? await tryReadDiskFile(this.diskFiles, filePath) : undefined;
     const latestState = diskFile ? this.buffers.get(uri) : undefined;
-    if (!diskFile || !latestState) {
+    if (!diskFile || !latestState || latestState.loadId !== state?.loadId) {
       return;
     }
     const outcome = applyDiskUpdate(latestState, diskFile.rawContent, Date.now(), {

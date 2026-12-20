@@ -131,12 +131,18 @@ export async function executeSafeBufferSave(
   const lineEnding = initial.lineEnding;
   const hasBom = initial.hasBom;
   const preferredSaveLineEnding = context.getPreferredSaveEnding();
+  const getStateOfThisLoad = (): DocumentState | undefined => {
+    const latest = context.getLatestState();
+    return latest?.loadId === initial.loadId ? latest : undefined;
+  };
 
   if (!context.force) {
     const currentDisk = await tryReadDiskFile(context.diskFiles, context.filePath);
     if (currentDisk && currentDisk.content !== initial.lastSavedContent) {
-      context.onConflictDetected(currentDisk.content, Date.now());
-      const afterConflict = context.getLatestState();
+      if (getStateOfThisLoad()) {
+        context.onConflictDetected(currentDisk.content, Date.now());
+      }
+      const afterConflict = getStateOfThisLoad();
       return {
         uri: context.uri,
         loadId: afterConflict?.loadId ?? initial.loadId,
@@ -155,7 +161,7 @@ export async function executeSafeBufferSave(
     context.diskFiles,
   );
 
-  const latestAfterWrite = context.getLatestState();
+  const latestAfterWrite = getStateOfThisLoad();
   if (!latestAfterWrite) {
     return {
       uri: context.uri,
