@@ -70,13 +70,7 @@ async function boot(): Promise<void> {
 
   const host = await startAuthorityHost({
     daemonEntryPath: DAEMON_ENTRY,
-    env: {
-      ...process.env,
-      IRUDD_PROFILE: process.env["IRUDD_PROFILE"],
-      IRUDD_STATE_DIR: process.env["IRUDD_STATE_DIR"],
-      IRUDD_SOCKET_PATH: process.env["IRUDD_SOCKET_PATH"],
-      IRUDD_SECRET_PATH: process.env["IRUDD_SECRET_PATH"],
-    },
+    env: process.env,
     onEvent: (event) => {
       sendToRenderer("authorityEvent", event);
     },

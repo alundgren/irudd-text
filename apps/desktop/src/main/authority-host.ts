@@ -76,6 +76,18 @@ function waitForProcessExit(child: UtilityProcess): Promise<void> {
   });
 }
 
+function withoutUnsetVariables(
+  env: Readonly<Record<string, string | undefined>>,
+): Record<string, string> {
+  const setVariables: Record<string, string> = {};
+  for (const [name, value] of Object.entries(env)) {
+    if (value !== undefined) {
+      setVariables[name] = value;
+    }
+  }
+  return setVariables;
+}
+
 export async function startAuthorityHost(options: {
   readonly daemonEntryPath: string;
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -83,7 +95,7 @@ export async function startAuthorityHost(options: {
   readonly onUnexpectedExit?: ((code: number) => void) | undefined;
 }): Promise<AuthorityHost> {
   const child = utilityProcess.fork(path.resolve(options.daemonEntryPath), [], {
-    env: options.env as Record<string, string>,
+    env: withoutUnsetVariables(options.env),
     serviceName: "irudd-text-authority",
     stdio: "pipe",
   });

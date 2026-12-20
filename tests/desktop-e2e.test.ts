@@ -58,8 +58,6 @@ async function launchDesktopE2e(filePath: string, stateDir: string) {
       IRUDD_HEADLESS_TEST: "1",
       IRUDD_PROFILE: endpoint.profile,
       IRUDD_STATE_DIR: endpoint.stateDir,
-      IRUDD_SOCKET_PATH: endpoint.socketPath,
-      IRUDD_SECRET_PATH: endpoint.secretPath,
       IRUDD_OPEN_FILE: filePath,
     }),
   });
