@@ -1,0 +1,596 @@
+import crypto from "node:crypto";
+import path from "node:path";
+import {
+  HUMAN_ACTOR_ID,
+  applyDiskUpdate,
+  createDocumentState,
+  createSelection,
+  resolveDiskConflictKeepBuffer,
+  resolveDiskConflictReload,
+  updateActorSelection,
+  type ActorId,
+  type DocumentState,
+  type DocumentUri,
+  type RevisionCommit,
+  type SelectionRange,
+  type TextChange,
+  type ViewportSnapshot,
+} from "@irudd-text/core";
+import { DiskWatcher } from "../fs/disk-watcher.ts";
+import { inspectFolder, listFolderFiles } from "../fs/folder-discovery.ts";
+import {
+  documentUriToFilePath,
+  filePathToDocumentUri,
+  normalizeTargetToFilePath,
+} from "../fs/uri.ts";
+import { RecoveryStore, type PersistedFolderRecord } from "../persistence/recovery-store.ts";
+import {
+  applyRawChangesToState,
+  applyStructuredEditToState,
+  applyUndoRedoToState,
+} from "./buffer-edit-ops.ts";
+import {
+  executeSafeBufferSave,
+  loadInitialFileState,
+  persistDocumentRecovery,
+  tryReadDiskFile,
+} from "./buffer-file-ops.ts";
+import type {
+  AuthorityEvent,
+  AuthorityOptions,
+  BufferEditOutcome,
+  EditorStateSnapshot,
+  OpenBufferSummary,
+  OpenFileResult,
+  SaveBufferResult,
+} from "./authority-types.ts";
+import { formatBufferRead, type BufferReadResult } from "./buffer-read.ts";
+import type { StructuredBufferEdit } from "./edit-translation.ts";
+
+export type {
+  AuthorityEvent,
+  AuthorityOptions,
+  BufferEditOutcome,
+  EditorStateSnapshot,
+  OpenBufferSummary,
+  OpenFileResult,
+  SaveBufferResult,
+} from "./authority-types.ts";
+
+function summarizeBuffer(state: DocumentState): OpenBufferSummary {
+  return {
+    uri: state.uri,
+    loadId: state.loadId,
+    rev: state.rev,
+    lineCount: state.text.lines,
+    dirty: state.dirty,
+    readOnly: state.readOnly,
+    hasDiskConflict: state.diskConflict !== undefined,
+  };
+}
+
+function computePositionOffset(
+  state: DocumentState,
+  line?: number,
+  column?: number,
+): SelectionRange {
+  if (line === undefined) {
+    return state.sessions[HUMAN_ACTOR_ID]?.selection ?? createSelection(0, 0);
+  }
+  const clampedLine = Math.max(1, Math.min(state.text.lines, Math.trunc(line)));
+  const info = state.text.line(clampedLine);
+  const clampedColumn = Math.max(0, Math.min(info.text.length, Math.trunc((column ?? 1) - 1)));
+  const offset = info.from + clampedColumn;
+  return createSelection(offset, offset);
+}
+
+export class AuthorityService {
+  private readonly store: RecoveryStore;
+  private readonly watcher: DiskWatcher | undefined;
+  private readonly watchCleanups = new Map<DocumentUri, () => void>();
+  private readonly buffers = new Map<DocumentUri, DocumentState>();
+  private readonly preferredSaveEndings = new Map<DocumentUri, "lf" | "crlf">();
+  private readonly folders = new Map<string, PersistedFolderRecord>();
+  private readonly subscribers = new Set<(event: AuthorityEvent) => void>();
+  private readonly inFlightOpens = new Map<
+    DocumentUri,
+    Promise<{ readonly state: DocumentState; readonly recoveredFromStore: boolean }>
+  >();
+  private readonly saveQueues = new Map<DocumentUri, Promise<unknown>>();
+  private readonly syncQueues = new Map<DocumentUri, Promise<void>>();
+  private activeUri: DocumentUri | undefined;
+  private windowAttached = false;
+  private viewport: ViewportSnapshot | undefined;
+
+  constructor(options: AuthorityOptions) {
+    const dbPath = path.join(options.stateDir, "authority.sqlite");
+    this.store = new RecoveryStore(dbPath);
+    this.watcher =
+      options.enableDiskWatcher === false
+        ? undefined
+        : new DiskWatcher({ debounceMs: options.watcherDebounceMs });
+    for (const folder of this.store.listFolders()) {
+      this.folders.set(folder.folderId, folder);
+    }
+    this.restoreDirtyUntitledBuffers();
+  }
+
+  subscribe(listener: (event: AuthorityEvent) => void): () => void {
+    this.subscribers.add(listener);
+    return () => {
+      this.subscribers.delete(listener);
+    };
+  }
+
+  async openFolder(folderPath: string): Promise<PersistedFolderRecord> {
+    const inspected = await inspectFolder(folderPath);
+    const existing = this.store.getFolderByRootUri(inspected.rootUri);
+    const record: PersistedFolderRecord = {
+      folderId: existing?.folderId ?? crypto.randomUUID(),
+      rootUri: inspected.rootUri,
+      rootPath: inspected.rootPath,
+      isGitRepo: inspected.isGitRepo,
+      isWorktree: inspected.isWorktree,
+      openedAtMs: existing?.openedAtMs ?? Date.now(),
+    };
+    this.store.upsertFolder(record);
+    this.folders.set(record.folderId, record);
+    this.emit({ kind: "folder_opened", folder: record });
+    return record;
+  }
+
+  async listFolderFiles(folderPath: string, limit?: number): Promise<readonly string[]> {
+    return listFolderFiles(folderPath, { limit });
+  }
+
+  async openFile(
+    pathOrUri: string,
+    options?: {
+      readonly line?: number | undefined;
+      readonly column?: number | undefined;
+      readonly activate?: boolean | undefined;
+    },
+  ): Promise<OpenFileResult> {
+    const filePath = normalizeTargetToFilePath(pathOrUri);
+    if (!filePath) {
+      throw new Error(`Unsupported file target: ${pathOrUri}`);
+    }
+    const uri = filePathToDocumentUri(filePath);
+    const loaded = await this.loadOrGetFileBuffer(uri, filePath);
+    let state = this.buffers.get(uri) ?? loaded.state;
+
+    const selection = computePositionOffset(state, options?.line, options?.column);
+    if (options?.line !== undefined) {
+      state = updateActorSelection(state, HUMAN_ACTOR_ID, selection);
+      this.buffers.set(uri, state);
+    }
+
+    const shouldActivate = options?.activate !== false;
+    if (shouldActivate) {
+      this.activeUri = uri;
+    }
+
+    this.emit({
+      kind: "buffer_opened",
+      buffer: summarizeBuffer(state),
+      content: state.text.toString(),
+      selection,
+    });
+    if (shouldActivate) {
+      this.emit({
+        kind: "active_buffer_changed",
+        uri,
+        line: options?.line,
+        column: options?.column,
+      });
+    }
+
+    return {
+      uri,
+      loadId: state.loadId,
+      rev: state.rev,
+      lineCount: state.text.lines,
+      dirty: state.dirty,
+      readOnly: state.readOnly,
+      recoveredFromStore: loaded.recoveredFromStore,
+      selection,
+    };
+  }
+
+  createUntitled(initialContent = ""): OpenFileResult {
+    const uri = `untitled:${crypto.randomUUID()}` as DocumentUri;
+    const state = createDocumentState({
+      uri,
+      loadId: crypto.randomUUID(),
+      content: initialContent,
+      dirty: initialContent.length > 0,
+      lastSavedContent: "",
+    });
+    this.buffers.set(uri, state);
+    this.activeUri = uri;
+    this.persistBuffer(state);
+    const selection = createSelection(0, 0);
+    this.emit({
+      kind: "buffer_opened",
+      buffer: summarizeBuffer(state),
+      content: state.text.toString(),
+      selection,
+    });
+    return {
+      uri,
+      loadId: state.loadId,
+      rev: state.rev,
+      lineCount: state.text.lines,
+      dirty: state.dirty,
+      readOnly: state.readOnly,
+      recoveredFromStore: false,
+      selection,
+    };
+  }
+
+  closeBuffer(uri: DocumentUri): void {
+    const canonicalUri = this.resolveBufferUri(uri);
+    const stopWatch = this.watchCleanups.get(canonicalUri);
+    if (stopWatch) {
+      stopWatch();
+      this.watchCleanups.delete(canonicalUri);
+    }
+    this.buffers.delete(canonicalUri);
+    this.preferredSaveEndings.delete(canonicalUri);
+    this.store.deleteRecoveryBuffer(canonicalUri);
+    if (this.activeUri === canonicalUri) {
+      this.activeUri = this.buffers.keys().next().value;
+    }
+  }
+
+  getBufferSnapshot(uri: DocumentUri):
+    | {
+        readonly summary: OpenBufferSummary;
+        readonly content: string;
+        readonly selection: SelectionRange;
+        readonly diskConflictContent?: string | undefined;
+      }
+    | undefined {
+    const state = this.buffers.get(this.resolveBufferUri(uri));
+    if (!state) {
+      return undefined;
+    }
+    return {
+      summary: summarizeBuffer(state),
+      content: state.text.toString(),
+      selection: state.sessions[HUMAN_ACTOR_ID]?.selection ?? createSelection(0, 0),
+      diskConflictContent: state.diskConflict?.diskContent,
+    };
+  }
+
+  readBuffer(options: {
+    readonly uri: DocumentUri;
+    readonly startLine?: number | undefined;
+    readonly endLine?: number | undefined;
+    readonly maxBytes?: number | undefined;
+  }): BufferReadResult {
+    const state = this.requireBuffer(options.uri);
+    return formatBufferRead(state, options);
+  }
+
+  editBuffer(options: {
+    readonly uri: DocumentUri;
+    readonly actorId: ActorId;
+    readonly loadId: string;
+    readonly baseRev: number;
+    readonly edits: readonly StructuredBufferEdit[];
+  }): BufferEditOutcome {
+    const state = this.requireBuffer(options.uri);
+    const mutated = applyStructuredEditToState(state, options);
+    if (mutated.nextState && mutated.commit) {
+      this.commitState(mutated.nextState, mutated.commit);
+    }
+    return mutated.outcome;
+  }
+
+  applyRawChanges(options: {
+    readonly uri: DocumentUri;
+    readonly actorId: ActorId;
+    readonly baseRev: number;
+    readonly changes: readonly TextChange[];
+    readonly clientEditId?: string | undefined;
+    readonly selectionAfter?: SelectionRange | undefined;
+    readonly groupable?: boolean | undefined;
+  }): BufferEditOutcome {
+    const state = this.requireBuffer(options.uri);
+    const mutated = applyRawChangesToState(state, options);
+    if (mutated.nextState && mutated.commit) {
+      this.commitState(mutated.nextState, mutated.commit);
+    }
+    return mutated.outcome;
+  }
+
+  async saveBuffer(
+    uri: DocumentUri,
+    options?: { readonly force?: boolean | undefined },
+  ): Promise<SaveBufferResult> {
+    const canonicalUri = this.resolveBufferUri(uri);
+    const previous = this.saveQueues.get(canonicalUri);
+    const current = previous
+      ? previous
+          .catch(() => undefined)
+          .then(() => this.performSaveBuffer(canonicalUri, options?.force === true))
+      : this.performSaveBuffer(canonicalUri, options?.force === true);
+    this.saveQueues.set(canonicalUri, current);
+    try {
+      return await current;
+    } finally {
+      if (this.saveQueues.get(canonicalUri) === current) {
+        this.saveQueues.delete(canonicalUri);
+      }
+    }
+  }
+
+  undo(uri: DocumentUri, actorId: ActorId = HUMAN_ACTOR_ID): BufferEditOutcome {
+    const state = this.requireBuffer(uri);
+    const mutated = applyUndoRedoToState(state, actorId, "undo");
+    if (mutated.nextState && mutated.commit) {
+      this.commitState(mutated.nextState, mutated.commit);
+    }
+    return mutated.outcome;
+  }
+
+  redo(uri: DocumentUri, actorId: ActorId = HUMAN_ACTOR_ID): BufferEditOutcome {
+    const state = this.requireBuffer(uri);
+    const mutated = applyUndoRedoToState(state, actorId, "redo");
+    if (mutated.nextState && mutated.commit) {
+      this.commitState(mutated.nextState, mutated.commit);
+    }
+    return mutated.outcome;
+  }
+
+  async resolveDiskConflict(
+    uri: DocumentUri,
+    resolution: "keep_buffer" | "reload_disk",
+  ): Promise<OpenBufferSummary> {
+    const state = this.requireBuffer(uri);
+    if (resolution === "keep_buffer") {
+      const nextState = resolveDiskConflictKeepBuffer(state);
+      this.buffers.set(state.uri, nextState);
+      this.persistBuffer(nextState);
+      return summarizeBuffer(nextState);
+    }
+
+    const filePath = documentUriToFilePath(state.uri);
+    const freshDisk = filePath ? await tryReadDiskFile(filePath) : undefined;
+    if (freshDisk) {
+      this.preferredSaveEndings.set(state.uri, freshDisk.preferredSaveLineEnding);
+      const latest = this.requireBuffer(state.uri);
+      const cleanLatest: DocumentState = { ...latest, dirty: false, diskConflict: undefined };
+      const outcome = applyDiskUpdate(cleanLatest, freshDisk.rawContent, Date.now(), {
+        hasBom: freshDisk.hasBom,
+      });
+      if (outcome.kind === "applied") {
+        this.commitState(outcome.state, outcome.commit);
+      } else {
+        this.buffers.set(state.uri, outcome.state);
+        persistDocumentRecovery(this.store, outcome.state);
+      }
+      return summarizeBuffer(outcome.state);
+    }
+
+    const fallback = resolveDiskConflictReload(state);
+    if (fallback.kind === "applied") {
+      this.commitState(fallback.state, fallback.commit);
+    } else {
+      this.buffers.set(state.uri, fallback.state);
+      persistDocumentRecovery(this.store, fallback.state);
+    }
+    return summarizeBuffer(fallback.state);
+  }
+
+  updateSelection(uri: DocumentUri, actorId: ActorId, selection: SelectionRange): void {
+    const state = this.requireBuffer(uri);
+    const nextState = updateActorSelection(state, actorId, selection);
+    this.buffers.set(state.uri, nextState);
+  }
+
+  updateViewport(snapshot: ViewportSnapshot): void {
+    this.windowAttached = true;
+    this.viewport = snapshot;
+    this.activeUri = snapshot.uri;
+  }
+
+  detachWindow(): void {
+    this.windowAttached = false;
+    this.viewport = undefined;
+  }
+
+  getEditorState(): EditorStateSnapshot {
+    return {
+      folders: [...this.folders.values()],
+      buffers: [...this.buffers.values()].map(summarizeBuffer),
+      activeUri: this.activeUri,
+      windowAttached: this.windowAttached,
+      viewport: this.viewport,
+    };
+  }
+
+  async syncFileFromDisk(uri: DocumentUri): Promise<void> {
+    const canonicalUri = this.resolveBufferUri(uri);
+    const previous = this.syncQueues.get(canonicalUri) ?? Promise.resolve();
+    const current = previous.catch(() => undefined).then(() => this.performDiskSync(canonicalUri));
+    this.syncQueues.set(canonicalUri, current);
+    try {
+      await current;
+    } finally {
+      if (this.syncQueues.get(canonicalUri) === current) {
+        this.syncQueues.delete(canonicalUri);
+      }
+    }
+  }
+
+  close(): void {
+    for (const stopWatch of this.watchCleanups.values()) {
+      stopWatch();
+    }
+    this.watchCleanups.clear();
+    this.watcher?.close();
+    this.store.close();
+  }
+
+  private restoreDirtyUntitledBuffers(): void {
+    for (const record of this.store.listDirtyRecoveryBuffers()) {
+      if (!record.uri.startsWith("untitled:")) {
+        continue;
+      }
+      const state = createDocumentState({
+        uri: record.uri,
+        loadId: crypto.randomUUID(),
+        content: record.content,
+        lineEnding: record.lineEnding,
+        hasBom: record.hasBom,
+        dirty: true,
+        lastSavedContent: record.lastSavedContent,
+        initialRev: record.rev,
+      });
+      this.buffers.set(record.uri, state);
+    }
+  }
+
+  private resolveBufferUri(uri: DocumentUri): DocumentUri {
+    if (this.buffers.has(uri)) {
+      return uri;
+    }
+    const filePath = documentUriToFilePath(uri);
+    return filePath ? filePathToDocumentUri(filePath) : uri;
+  }
+
+  private requireBuffer(uri: DocumentUri): DocumentState {
+    const canonicalUri = this.resolveBufferUri(uri);
+    const state = this.buffers.get(canonicalUri);
+    if (!state) {
+      throw new Error(`Buffer is not open: ${uri}`);
+    }
+    return state;
+  }
+
+  private async loadOrGetFileBuffer(
+    uri: DocumentUri,
+    filePath: string,
+  ): Promise<{ readonly state: DocumentState; readonly recoveredFromStore: boolean }> {
+    const existing = this.buffers.get(uri);
+    if (existing) {
+      return { state: existing, recoveredFromStore: false };
+    }
+    const pending = this.inFlightOpens.get(uri);
+    if (pending) {
+      return pending;
+    }
+    const task = this.loadFileBufferFromDisk(uri, filePath).finally(() => {
+      this.inFlightOpens.delete(uri);
+    });
+    this.inFlightOpens.set(uri, task);
+    return task;
+  }
+
+  private async loadFileBufferFromDisk(
+    uri: DocumentUri,
+    filePath: string,
+  ): Promise<{ readonly state: DocumentState; readonly recoveredFromStore: boolean }> {
+    const loaded = await loadInitialFileState(this.store, uri, filePath);
+    this.preferredSaveEndings.set(uri, loaded.diskFile.preferredSaveLineEnding);
+    this.buffers.set(uri, loaded.state);
+    this.startWatchingFile(uri, filePath);
+    persistDocumentRecovery(this.store, loaded.state);
+    return { state: loaded.state, recoveredFromStore: loaded.recoveredFromStore };
+  }
+
+  private async performSaveBuffer(uri: DocumentUri, force: boolean): Promise<SaveBufferResult> {
+    const filePath = documentUriToFilePath(uri);
+    if (!filePath) {
+      throw new Error(`Cannot save non-file buffer ${uri} without a path.`);
+    }
+    return executeSafeBufferSave({
+      uri,
+      filePath,
+      force,
+      getLatestState: () => this.buffers.get(uri),
+      getPreferredSaveEnding: () => this.preferredSaveEndings.get(uri),
+      onConflictDetected: (diskContent, detectedAtMs) => {
+        const latest = this.buffers.get(uri);
+        if (!latest) return;
+        const conflicted: DocumentState = {
+          ...latest,
+          diskConflict: { diskContent, detectedAtMs },
+        };
+        this.buffers.set(uri, conflicted);
+        persistDocumentRecovery(this.store, conflicted);
+        this.emit({ kind: "disk_conflict", uri, detectedAtMs });
+      },
+      onSavedState: (updatedState) => {
+        this.buffers.set(uri, updatedState);
+        persistDocumentRecovery(this.store, updatedState);
+        this.emit({ kind: "buffer_saved", uri, rev: updatedState.rev });
+      },
+    });
+  }
+
+  private async performDiskSync(uri: DocumentUri): Promise<void> {
+    const state = this.buffers.get(uri);
+    const filePath = state ? documentUriToFilePath(uri) : undefined;
+    const diskFile = filePath ? await tryReadDiskFile(filePath) : undefined;
+    const latestState = diskFile ? this.buffers.get(uri) : undefined;
+    if (!diskFile || !latestState) {
+      return;
+    }
+    this.preferredSaveEndings.set(uri, diskFile.preferredSaveLineEnding);
+    const outcome = applyDiskUpdate(latestState, diskFile.rawContent, Date.now(), {
+      hasBom: diskFile.hasBom,
+    });
+    if (outcome.kind === "applied") {
+      this.commitState(outcome.state, outcome.commit);
+    } else if (outcome.kind === "conflict") {
+      this.buffers.set(uri, outcome.state);
+      persistDocumentRecovery(this.store, outcome.state);
+      this.emit({
+        kind: "disk_conflict",
+        uri,
+        detectedAtMs: outcome.state.diskConflict?.detectedAtMs ?? Date.now(),
+      });
+    } else if (outcome.state !== latestState) {
+      this.buffers.set(uri, outcome.state);
+      persistDocumentRecovery(this.store, outcome.state);
+    }
+  }
+
+  private commitState(state: DocumentState, commit: RevisionCommit): void {
+    this.buffers.set(state.uri, state);
+    persistDocumentRecovery(this.store, state);
+    this.emit({
+      kind: "buffer_committed",
+      uri: state.uri,
+      rev: commit.rev,
+      actorId: commit.actorId,
+      clientEditId: commit.clientEditId,
+      changes: commit.changes,
+      dirty: state.dirty,
+      humanSelection: state.sessions[HUMAN_ACTOR_ID]?.selection ?? createSelection(0, 0),
+    });
+  }
+
+  private persistBuffer(state: DocumentState): void {
+    persistDocumentRecovery(this.store, state);
+  }
+
+  private startWatchingFile(uri: DocumentUri, filePath: string): void {
+    if (!this.watcher || this.watchCleanups.has(uri)) {
+      return;
+    }
+    const stop = this.watcher.watchFile(filePath, () => {
+      void this.syncFileFromDisk(uri).catch(() => undefined);
+    });
+    this.watchCleanups.set(uri, stop);
+  }
+
+  private emit(event: AuthorityEvent): void {
+    for (const listener of this.subscribers) {
+      listener(event);
+    }
+  }
+}

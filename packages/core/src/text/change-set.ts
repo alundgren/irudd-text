@@ -13,10 +13,7 @@ function rangeTouchedByDelete(
   rangeStart: number,
   rangeEnd: number,
 ): boolean {
-  if (deleteEnd > rangeStart && deleteStart < rangeEnd) {
-    return true;
-  }
-  return rangeStart === rangeEnd && deleteStart <= rangeStart && deleteEnd >= rangeStart;
+  return deleteStart <= rangeEnd && deleteEnd >= rangeStart;
 }
 
 function followingInsertLength(operations: readonly EditOperation[], index: number): number {
@@ -169,7 +166,8 @@ class TextChangeSet implements ChangeSet {
     }
 
     let position = 0;
-    for (const operation of this.operations) {
+    for (let index = 0; index < this.operations.length; index++) {
+      const operation = this.operations[index]!;
       if (operation.kind === "retain") {
         position += operation.length;
       } else if (operation.kind === "delete") {
@@ -178,6 +176,9 @@ class TextChangeSet implements ChangeSet {
           return true;
         }
         position = deleteEnd;
+        if (this.operations[index + 1]?.kind === "insert") {
+          index++;
+        }
       } else if (position >= from && position <= to) {
         return true;
       }

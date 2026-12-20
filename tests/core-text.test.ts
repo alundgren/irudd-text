@@ -71,11 +71,14 @@ describe("StringText", () => {
     expect(document.lineAt(0).number).toBe(1);
   });
 
-  it("preserves LF, CRLF, mixed line endings, and leading BOM across edits", () => {
+  it("preserves LF, CRLF, CR, mixed line endings, and leading BOM across edits", () => {
     const samples = [
       { content: "one\ntwo\n", expectedEnding: "lf" },
       { content: "one\r\ntwo\r\n", expectedEnding: "crlf" },
+      { content: "one\rtwo\r", expectedEnding: "cr" },
       { content: "\uFEFFone\r\ntwo\nthree", expectedEnding: "mixed" },
+      { content: "one\r\ntwo\rthree\r\n", expectedEnding: "mixed" },
+      { content: "one\ntwo\rthree\n", expectedEnding: "mixed" },
     ] as const;
 
     for (const sample of samples) {
@@ -94,14 +97,32 @@ describe("StringText", () => {
 });
 
 describe("ChangeSet algebra", () => {
-  it("detects overlapping ranges for MCP conflict checks", () => {
-    const changeSet = createChangeSet(10, [{ from: 3, to: 6, insert: "XX" }]);
-    expect(changeSet.touchesRange(0, 2)).toBe(false);
-    expect(changeSet.touchesRange(7, 10)).toBe(false);
-    expect(changeSet.touchesRange(2, 4)).toBe(true);
-    expect(changeSet.touchesRange(4, 5)).toBe(true);
-    expect(changeSet.touchesRange(5, 8)).toBe(true);
-    expect(changeSet.touchesRange(3, 3)).toBe(true);
+  it("detects overlapping ranges symmetrically across deletes, inserts, and replacements", () => {
+    const replaceSet = createChangeSet(10, [{ from: 3, to: 6, insert: "XX" }]);
+    expect(replaceSet.touchesRange(0, 2)).toBe(false);
+    expect(replaceSet.touchesRange(7, 10)).toBe(false);
+    expect(replaceSet.touchesRange(2, 4)).toBe(true);
+    expect(replaceSet.touchesRange(4, 5)).toBe(true);
+    expect(replaceSet.touchesRange(5, 8)).toBe(true);
+    expect(replaceSet.touchesRange(3, 3)).toBe(true);
+    expect(replaceSet.touchesRange(6, 6)).toBe(true);
+    expect(replaceSet.touchesRange(0, 3)).toBe(true);
+    expect(replaceSet.touchesRange(6, 10)).toBe(true);
+
+    const deleteSet = createChangeSet(10, [{ from: 3, to: 6, insert: "" }]);
+    expect(deleteSet.touchesRange(0, 2)).toBe(false);
+    expect(deleteSet.touchesRange(7, 10)).toBe(false);
+    expect(deleteSet.touchesRange(0, 3)).toBe(true);
+    expect(deleteSet.touchesRange(3, 3)).toBe(true);
+    expect(deleteSet.touchesRange(6, 6)).toBe(true);
+    expect(deleteSet.touchesRange(6, 10)).toBe(true);
+
+    const insertSet = createChangeSet(10, [{ from: 5, to: 5, insert: "ZZ" }]);
+    expect(insertSet.touchesRange(0, 4)).toBe(false);
+    expect(insertSet.touchesRange(6, 10)).toBe(false);
+    expect(insertSet.touchesRange(0, 5)).toBe(true);
+    expect(insertSet.touchesRange(5, 5)).toBe(true);
+    expect(insertSet.touchesRange(5, 10)).toBe(true);
   });
 
   it("maps positions accurately across start, interior, and end boundaries for both associations", () => {

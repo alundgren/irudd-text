@@ -12,8 +12,11 @@
     "test": "vp test run"
   },
   "devDependencies": {
+    "@irudd-text/authority": "workspace:*",
     "@irudd-text/core": "workspace:*",
+    "@irudd-text/mcp-bridge": "workspace:*",
     "@types/node": "catalog:",
+    "effect": "catalog:",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
   },

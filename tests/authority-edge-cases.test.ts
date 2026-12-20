@@ -1,0 +1,422 @@
+import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+import { HUMAN_ACTOR_ID } from "../packages/core/src/index.ts";
+import {
+  AuthorityIpcClient,
+  AuthorityService,
+  IPC_PROTOCOL_VERSION,
+  readDiskFile,
+  resolveLocalIpcEndpoint,
+  startAuthorityIpcServer,
+  writeEndpointCredentialsAtomic,
+} from "../packages/authority/src/index.ts";
+
+const tempRoots: string[] = [];
+
+async function makeTempDir(prefix: string): Promise<string> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  tempRoots.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  while (tempRoots.length > 0) {
+    const dir = tempRoots.pop()!;
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+});
+
+describe("authority save races, conflicts, encoding, and canonical paths", () => {
+  it("preserves edits made during an in-flight save and never moves rev backwards", async () => {
+    const root = await makeTempDir("irudd-save-race-");
+    const filePath = path.join(root, "race.txt");
+    await fs.writeFile(filePath, "one\n", "utf8");
+
+    const authority = new AuthorityService({
+      stateDir: path.join(root, "state"),
+      enableDiskWatcher: false,
+    });
+    try {
+      const opened = await authority.openFile(filePath);
+      authority.applyRawChanges({
+        uri: opened.uri,
+        actorId: HUMAN_ACTOR_ID,
+        baseRev: opened.rev,
+        changes: [{ from: 0, to: 0, insert: "A" }],
+      });
+
+      const savePromise = authority.saveBuffer(opened.uri);
+      authority.applyRawChanges({
+        uri: opened.uri,
+        actorId: HUMAN_ACTOR_ID,
+        baseRev: 1,
+        changes: [{ from: 0, to: 0, insert: "B" }],
+      });
+      const saveResult = await savePromise;
+
+      const snapshot = authority.getBufferSnapshot(opened.uri)!;
+      expect(saveResult.saved).toBe(true);
+      expect(snapshot.content).toBe("BAone\n");
+      expect(snapshot.summary.rev).toBe(2);
+      expect(snapshot.summary.dirty).toBe(true);
+    } finally {
+      authority.close();
+    }
+  });
+
+  it("refuses to overwrite external disk changes on save unless force is set", async () => {
+    const root = await makeTempDir("irudd-save-conflict-");
+    const filePath = path.join(root, "conflict.txt");
+    await fs.writeFile(filePath, "base\n", "utf8");
+
+    const authority = new AuthorityService({
+      stateDir: path.join(root, "state"),
+      enableDiskWatcher: false,
+    });
+    try {
+      const opened = await authority.openFile(filePath);
+      authority.editBuffer({
+        uri: opened.uri,
+        actorId: HUMAN_ACTOR_ID,
+        loadId: opened.loadId,
+        baseRev: opened.rev,
+        edits: [{ kind: "match", oldText: "base", newText: "local" }],
+      });
+
+      await fs.writeFile(filePath, "pulled-from-git\n", "utf8");
+      const refused = await authority.saveBuffer(opened.uri);
+      expect(refused.saved).toBe(false);
+      expect(refused.conflict).toBe(true);
+      expect(await fs.readFile(filePath, "utf8")).toBe("pulled-from-git\n");
+
+      const forced = await authority.saveBuffer(opened.uri, { force: true });
+      expect(forced.saved).toBe(true);
+      expect(await fs.readFile(filePath, "utf8")).toBe("local\n");
+    } finally {
+      authority.close();
+    }
+  });
+
+  it("opens non-UTF-8 files read-only, deduplicates case-variant paths, and rejects relative paths", async () => {
+    const root = await makeTempDir("irudd-paths-");
+    const textPath = path.join(root, "CaseFile.txt");
+    const binaryPath = path.join(root, "latin1.bin");
+    await fs.writeFile(textPath, "hello\n", "utf8");
+    await fs.writeFile(binaryPath, Buffer.from([0x61, 0xff, 0x00, 0x62]));
+
+    const authority = new AuthorityService({
+      stateDir: path.join(root, "state"),
+      enableDiskWatcher: false,
+    });
+    try {
+      await expect(authority.openFile("relative/file.txt")).rejects.toThrow("must be absolute");
+
+      const openedBin = await authority.openFile(binaryPath);
+      expect(openedBin.readOnly).toBe(true);
+      const editBin = authority.editBuffer({
+        uri: openedBin.uri,
+        actorId: HUMAN_ACTOR_ID,
+        loadId: openedBin.loadId,
+        baseRev: openedBin.rev,
+        edits: [{ kind: "replace", text: "corrupt" }],
+      });
+      expect(editBin.applied).toBe(false);
+
+      const first = await authority.openFile(textPath);
+      if (process.platform === "win32" || process.platform === "darwin") {
+        const variant = path.join(root, "casefile.txt");
+        const second = await authority.openFile(variant);
+        expect(second.uri).toBe(first.uri);
+        expect(authority.getEditorState().buffers.length).toBe(2);
+      }
+    } finally {
+      authority.close();
+    }
+  });
+
+  it("restores dirty untitled buffers across restarts and handles empty non-git folders", async () => {
+    const root = await makeTempDir("irudd-untitled-");
+    const stateDir = path.join(root, "state");
+    const emptyFolder = path.join(root, "empty");
+    await fs.mkdir(emptyFolder, { recursive: true });
+
+    const first = new AuthorityService({ stateDir, enableDiskWatcher: false });
+    const files = await first.listFolderFiles(emptyFolder);
+    expect(files).toEqual([]);
+    const note = first.createUntitled("precious unsaved notes");
+    first.close();
+
+    const second = new AuthorityService({ stateDir, enableDiskWatcher: false });
+    try {
+      const fresh = second.createUntitled("");
+      expect(fresh.uri).not.toBe(note.uri);
+      expect(second.getBufferSnapshot(note.uri)?.content).toBe("precious unsaved notes");
+    } finally {
+      second.close();
+    }
+  });
+});
+
+describe("loadId reload detection, keep_buffer resolution, and close recovery cleanup", () => {
+  it("rejects stale loadId after close+reopen or authority restart even when rev is 0", async () => {
+    const root = await makeTempDir("irudd-load-id-");
+    const stateDir = path.join(root, "state");
+    const filePath = path.join(root, "reloaded.txt");
+    await fs.writeFile(filePath, "alpha\nbeta\n", "utf8");
+
+    const first = new AuthorityService({ stateDir, enableDiskWatcher: false });
+    let firstLoadId = "";
+    let uri: `file:${string}`;
+    try {
+      const opened = await first.openFile(filePath);
+      firstLoadId = opened.loadId;
+      uri = opened.uri as `file:${string}`;
+      first.closeBuffer(uri);
+
+      await fs.writeFile(filePath, "REPLACED\nbeta\n", "utf8");
+      const reopened = await first.openFile(filePath);
+      expect(reopened.rev).toBe(0);
+      expect(reopened.loadId).not.toBe(firstLoadId);
+
+      const staleReopenEdit = first.editBuffer({
+        uri,
+        actorId: "agent-1",
+        loadId: firstLoadId,
+        baseRev: 0,
+        edits: [{ kind: "match", oldText: "alpha", newText: "STALE" }],
+      });
+      expect(staleReopenEdit.applied).toBe(false);
+      expect(staleReopenEdit.reloaded).toBe(true);
+      expect(staleReopenEdit.loadId).toBe(reopened.loadId);
+      expect(first.getBufferSnapshot(uri)?.content).toBe("REPLACED\nbeta\n");
+    } finally {
+      first.close();
+    }
+
+    const second = new AuthorityService({ stateDir, enableDiskWatcher: false });
+    try {
+      const afterRestart = await second.openFile(filePath);
+      expect(afterRestart.loadId).not.toBe(firstLoadId);
+      const staleRestartEdit = second.editBuffer({
+        uri,
+        actorId: "agent-1",
+        loadId: firstLoadId,
+        baseRev: 0,
+        edits: [{ kind: "match", oldText: "alpha", newText: "STALE" }],
+      });
+      expect(staleRestartEdit.applied).toBe(false);
+      expect(staleRestartEdit.reloaded).toBe(true);
+    } finally {
+      second.close();
+    }
+  });
+
+  it("allows saving without force after keep_buffer while still catching newer disk edits", async () => {
+    const root = await makeTempDir("irudd-keep-buffer-");
+    const filePath = path.join(root, "keep.txt");
+    await fs.writeFile(filePath, "base\n", "utf8");
+
+    const authority = new AuthorityService({
+      stateDir: path.join(root, "state"),
+      enableDiskWatcher: false,
+    });
+    try {
+      const opened = await authority.openFile(filePath);
+      authority.editBuffer({
+        uri: opened.uri,
+        actorId: HUMAN_ACTOR_ID,
+        loadId: opened.loadId,
+        baseRev: opened.rev,
+        edits: [{ kind: "match", oldText: "base", newText: "local" }],
+      });
+
+      await fs.writeFile(filePath, "external-v1\n", "utf8");
+      const firstSave = await authority.saveBuffer(opened.uri);
+      expect(firstSave.saved).toBe(false);
+      expect(firstSave.conflict).toBe(true);
+
+      const kept = await authority.resolveDiskConflict(opened.uri, "keep_buffer");
+      expect(kept.hasDiskConflict).toBe(false);
+      expect(kept.dirty).toBe(true);
+
+      const savedAfterKeep = await authority.saveBuffer(opened.uri);
+      expect(savedAfterKeep.saved).toBe(true);
+      expect(await fs.readFile(filePath, "utf8")).toBe("local\n");
+
+      authority.editBuffer({
+        uri: opened.uri,
+        actorId: HUMAN_ACTOR_ID,
+        loadId: opened.loadId,
+        baseRev: savedAfterKeep.rev,
+        edits: [{ kind: "match", oldText: "local", newText: "local-v2" }],
+      });
+      await fs.writeFile(filePath, "external-v2\n", "utf8");
+      const laterConflict = await authority.saveBuffer(opened.uri);
+      expect(laterConflict.saved).toBe(false);
+      expect(laterConflict.conflict).toBe(true);
+    } finally {
+      authority.close();
+    }
+  });
+
+  it("deletes recovery state when a dirty buffer is explicitly closed", async () => {
+    const root = await makeTempDir("irudd-close-recovery-");
+    const stateDir = path.join(root, "state");
+    const filePath = path.join(root, "discarded.txt");
+    await fs.writeFile(filePath, "disk-original\n", "utf8");
+
+    const first = new AuthorityService({ stateDir, enableDiskWatcher: false });
+    const opened = await first.openFile(filePath);
+    first.editBuffer({
+      uri: opened.uri,
+      actorId: HUMAN_ACTOR_ID,
+      loadId: opened.loadId,
+      baseRev: opened.rev,
+      edits: [{ kind: "match", oldText: "disk-original", newText: "discard-me" }],
+    });
+    const untitled = first.createUntitled("discard-untitled");
+    first.closeBuffer(opened.uri);
+    first.closeBuffer(untitled.uri);
+    first.close();
+
+    const second = new AuthorityService({ stateDir, enableDiskWatcher: false });
+    try {
+      expect(second.getBufferSnapshot(untitled.uri)).toBeUndefined();
+      const reopened = await second.openFile(filePath);
+      expect(reopened.recoveredFromStore).toBe(false);
+      expect(reopened.dirty).toBe(false);
+      expect(second.getBufferSnapshot(reopened.uri)?.content).toBe("disk-original\n");
+    } finally {
+      second.close();
+    }
+  });
+});
+
+describe("Line ending detection and normalization on disk", () => {
+  it("detects lone-CR and mixed CRLF+CR files and normalizes lone CR on save", async () => {
+    const root = await makeTempDir("irudd-cr-eol-");
+    const crFile = path.join(root, "classic-mac.txt");
+    const mixedFile = path.join(root, "mixed-crlf-cr.txt");
+    await fs.writeFile(crFile, "one\rtwo\rthree\r", "utf8");
+    await fs.writeFile(mixedFile, "a\r\nprogress 10%\rprogress 20%\r\nb\r\n", "utf8");
+
+    const crDisk = await readDiskFile(crFile);
+    expect(crDisk.lineEnding).toBe("cr");
+    expect(crDisk.preferredSaveLineEnding).toBe("lf");
+    expect(crDisk.content).toBe("one\ntwo\nthree\n");
+
+    const mixedDisk = await readDiskFile(mixedFile);
+    expect(mixedDisk.lineEnding).toBe("mixed");
+    expect(mixedDisk.preferredSaveLineEnding).toBe("crlf");
+
+    const authority = new AuthorityService({
+      stateDir: path.join(root, "state"),
+      enableDiskWatcher: false,
+    });
+    try {
+      const openedCr = await authority.openFile(crFile);
+      await authority.saveBuffer(openedCr.uri);
+      expect(await fs.readFile(crFile, "utf8")).toBe("one\ntwo\nthree\n");
+
+      const openedMixed = await authority.openFile(mixedFile);
+      await authority.saveBuffer(openedMixed.uri);
+      expect(await fs.readFile(mixedFile, "utf8")).toBe(
+        "a\r\nprogress 10%\r\nprogress 20%\r\nb\r\n",
+      );
+    } finally {
+      authority.close();
+    }
+  });
+});
+
+describe("IPC single-instance safety and non-retry of mutations", () => {
+  it("prevents a second daemon on the same endpoint from overwriting the first daemon's secret", async () => {
+    const root = await makeTempDir("irudd-dup-daemon-");
+    const endpoint = resolveLocalIpcEndpoint({
+      profile: `dup${crypto.randomBytes(4).toString("hex")}`,
+      stateDir: path.join(root, "state"),
+    });
+    const firstAuthority = new AuthorityService({
+      stateDir: endpoint.stateDir,
+      enableDiskWatcher: false,
+    });
+    const secondAuthority = new AuthorityService({
+      stateDir: endpoint.stateDir,
+      enableDiskWatcher: false,
+    });
+    const firstServer = await startAuthorityIpcServer(firstAuthority, endpoint);
+    const client = new AuthorityIpcClient({
+      endpoint,
+      clientName: "verify-client",
+      role: "agent",
+    });
+
+    try {
+      await expect(startAuthorityIpcServer(secondAuthority, endpoint)).rejects.toThrow();
+      const state = await client.getEditorState();
+      expect(state.windowAttached).toBe(false);
+    } finally {
+      client.close();
+      await firstServer.close();
+      firstAuthority.close();
+      secondAuthority.close();
+    }
+  });
+
+  it("does not retry mutating RPC calls when the server drops the connection mid-request", async () => {
+    const root = await makeTempDir("irudd-no-retry-");
+    const endpoint = resolveLocalIpcEndpoint({
+      profile: `nr${crypto.randomBytes(4).toString("hex")}`,
+      stateDir: path.join(root, "state"),
+    });
+    const receivedMethods: string[] = [];
+    const fakeServer = net.createServer((socket) => {
+      let buf = "";
+      socket.setEncoding("utf8");
+      socket.on("data", (chunk: string) => {
+        buf += chunk;
+        let idx = buf.indexOf("\n");
+        while (idx >= 0) {
+          const msg = JSON.parse(buf.slice(0, idx)) as {
+            readonly kind: string;
+            readonly method?: string;
+          };
+          buf = buf.slice(idx + 1);
+          if (msg.kind === "hello") {
+            socket.write(
+              `${JSON.stringify({ kind: "welcome", protocolVersion: IPC_PROTOCOL_VERSION, actorId: "a1" })}\n`,
+            );
+          } else if (msg.kind === "request" && msg.method) {
+            receivedMethods.push(msg.method);
+            socket.destroy();
+          }
+          idx = buf.indexOf("\n");
+        }
+      });
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      fakeServer.once("error", reject);
+      fakeServer.listen(endpoint.socketPath, () => resolve());
+    });
+    writeEndpointCredentialsAtomic(endpoint);
+
+    const client = new AuthorityIpcClient({
+      endpoint,
+      clientName: "no-retry",
+      role: "agent",
+    });
+
+    try {
+      await expect(client.undo("untitled:missing")).rejects.toThrow();
+      expect(receivedMethods).toEqual(["undo"]);
+    } finally {
+      client.close();
+      await new Promise<void>((resolve) => fakeServer.close(() => resolve()));
+    }
+  });
+});

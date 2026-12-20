@@ -2,7 +2,7 @@ export type DocumentScheme = "file" | "untitled" | "git";
 
 export type DocumentUri = `${DocumentScheme}:${string}`;
 
-export type LineEnding = "lf" | "crlf" | "mixed";
+export type LineEnding = "lf" | "crlf" | "cr" | "mixed";
 
 export type MapBias = -1 | 1;
 

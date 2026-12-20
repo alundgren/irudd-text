@@ -1,0 +1,39 @@
+import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import { McpProtocol, McpServer } from "effect/ai";
+import type * as Stdio from "effect/Stdio";
+import { AuthorityIpcClient, type LocalIpcEndpoint } from "@irudd-text/authority";
+import { createEditorMcpRegistrations } from "./tools.ts";
+
+const MCP_SERVER_NAME = "irudd-text";
+const MCP_SERVER_VERSION = "0.1.0";
+const MCP_SERVER_INSTRUCTIONS =
+  "Control the running irudd-text editor. buffer_edit edits the in-memory buffer only and never saves automatically; use buffer_save to write to disk.";
+
+export interface StdioBridgeOptions {
+  readonly endpoint: LocalIpcEndpoint;
+  readonly clientName?: string | undefined;
+}
+
+export function createMcpStdioServerLayer(options: StdioBridgeOptions): {
+  readonly client: AuthorityIpcClient;
+  readonly layer: Layer.Layer<McpServer.McpServer, unknown, Stdio.Stdio>;
+} {
+  const client = new AuthorityIpcClient({
+    endpoint: options.endpoint,
+    clientName: options.clientName ?? "mcp-client",
+    role: "agent",
+  });
+
+  const registrations = createEditorMcpRegistrations(client);
+  const layer = McpServer.layerStdio({
+    name: MCP_SERVER_NAME,
+    version: MCP_SERVER_VERSION,
+    instructions: MCP_SERVER_INSTRUCTIONS,
+    protocols: [McpProtocol.v2025_11_25, McpProtocol.v2025_06_18, McpProtocol.v2025_03_26],
+    onStdinEnd: "drain",
+    registrations,
+  }).pipe(Layer.provide(Layer.succeed(Logger.LogToStderr, true)));
+
+  return { client, layer };
+}
