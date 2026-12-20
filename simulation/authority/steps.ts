@@ -5,6 +5,7 @@ export const AUTHORITY_WORLD_FILE_COUNT = 2;
 export const MAX_REVISIONS_BEHIND = 3;
 
 export type StepActor = "human" | "agent";
+export type DiskWritePayload = string | readonly number[];
 
 interface ClockAdvance {
   readonly clockAdvanceMs: number;
@@ -34,7 +35,7 @@ export type AuthorityStep = ClockAdvance &
       } & TextEdit)
     | { readonly kind: "undo" | "redo"; readonly file: number; readonly actor: StepActor }
     | { readonly kind: "save"; readonly file: number; readonly force: boolean }
-    | { readonly kind: "externalWrite"; readonly file: number; readonly content: string }
+    | { readonly kind: "externalWrite"; readonly file: number; readonly content: DiskWritePayload }
     | { readonly kind: "syncFromDisk"; readonly file: number }
     | {
         readonly kind: "resolveConflict";
@@ -61,7 +62,17 @@ const STEP_WEIGHTS: readonly (readonly [StepKind, number])[] = [
 ];
 const TOTAL_STEP_WEIGHT = STEP_WEIGHTS.reduce((total, [, weight]) => total + weight, 0);
 
-const DISK_CONTENTS = ["", "a\n", "b\n", "a\nb\n", "ab", "a\r\nb\r\n"] as const;
+const DISK_CONTENTS: readonly DiskWritePayload[] = [
+  "",
+  "a\n",
+  "b\n",
+  "a\nb\n",
+  "ab",
+  "a\r\nb\r\n",
+  "a\uFFFDb",
+  [0x61, 0x00, 0x62],
+  [0x61, 0xff, 0x62],
+];
 const INSERTED_TEXTS = ["a", "b", "\n", "ab", " ", ""] as const;
 const CLOCK_ADVANCES_MS = [0, 200, 1_500] as const;
 const MAX_DELETE_LENGTH = 2;

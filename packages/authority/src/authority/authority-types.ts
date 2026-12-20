@@ -75,6 +75,7 @@ export type AuthorityEvent =
       readonly clientEditId?: string | undefined;
       readonly changes: readonly TextChange[];
       readonly dirty: boolean;
+      readonly readOnly: boolean;
       readonly hasDiskConflict: boolean;
       readonly humanSelection: SelectionRange;
     }
@@ -82,6 +83,7 @@ export type AuthorityEvent =
       readonly kind: "buffer_status_changed";
       readonly uri: DocumentUri;
       readonly dirty: boolean;
+      readonly readOnly: boolean;
       readonly hasDiskConflict: boolean;
     }
   | {

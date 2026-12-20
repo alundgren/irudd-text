@@ -32,6 +32,7 @@ describe("window replies that arrive after newer events", () => {
       actorId: "agent:test:1",
       changes: [{ from: 0, to: 0, insert: "X" }],
       dirty: true,
+      readOnly: false,
       hasDiskConflict: false,
       humanSelection: { anchor: 0, head: 0 },
     });

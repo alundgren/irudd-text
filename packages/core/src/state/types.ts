@@ -59,6 +59,7 @@ export interface RevisionCommit {
 export interface DiskConflict {
   readonly diskContent: string;
   readonly detectedAtMs: number;
+  readonly readOnly?: boolean | undefined;
 }
 
 export interface DocumentState {

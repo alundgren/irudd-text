@@ -31,7 +31,7 @@ export async function loadInitialFileState(
   let state: DocumentState;
   let recoveredFromStore = false;
 
-  if (recovered && recovered.dirty && !diskFile.readOnly) {
+  if (recovered && recovered.dirty) {
     recoveredFromStore = true;
     state = createDocumentState({
       uri,
@@ -44,6 +44,7 @@ export async function loadInitialFileState(
     });
     state = applyDiskUpdate(state, diskFile.rawContent, Date.now(), {
       hasBom: diskFile.hasBom,
+      readOnly: diskFile.readOnly,
     }).state;
   } else {
     state = createDocumentState({
@@ -92,7 +93,11 @@ export interface SaveExecutionContext {
   readonly filePath: string;
   readonly force: boolean;
   readonly getLatestState: () => DocumentState | undefined;
-  readonly onConflictDetected: (diskContent: string, detectedAtMs: number) => void;
+  readonly onConflictDetected: (
+    diskContent: string,
+    detectedAtMs: number,
+    readOnly: boolean,
+  ) => void;
   readonly onSavedState: (updatedState: DocumentState) => void;
 }
 
@@ -136,7 +141,7 @@ export async function executeSafeBufferSave(
     const currentDisk = await tryReadDiskFile(context.diskFiles, context.filePath);
     if (currentDisk && currentDisk.content !== initial.knownFileText) {
       if (getStateOfThisLoad()) {
-        context.onConflictDetected(currentDisk.content, Date.now());
+        context.onConflictDetected(currentDisk.content, Date.now(), currentDisk.readOnly);
       }
       const afterConflict = getStateOfThisLoad();
       return {

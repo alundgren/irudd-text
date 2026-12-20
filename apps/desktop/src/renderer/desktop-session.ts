@@ -301,6 +301,9 @@ export class DesktopSession {
         }
         this.currentDirty = snapshot.summary.dirty;
         this.currentConflict = snapshot.summary.hasDiskConflict;
+        this.currentController?.setReadOnly(
+          this.authorityDisconnected || snapshot.summary.readOnly,
+        );
         this.currentSurface.resync(snapshot.content, snapshot.summary.rev, snapshot.selection);
         this.emitStatus("");
       } catch (error) {
@@ -399,6 +402,7 @@ export class DesktopSession {
     if (event.kind === "buffer_status_changed" && event.uri === this.currentUri) {
       this.currentDirty = event.dirty;
       this.currentConflict = event.hasDiskConflict;
+      this.currentController?.setReadOnly(this.authorityDisconnected || event.readOnly);
       this.emitStatus("");
       return;
     }
@@ -414,6 +418,7 @@ export class DesktopSession {
   ): void {
     this.currentDirty = event.dirty;
     this.currentConflict = event.hasDiskConflict;
+    this.currentController?.setReadOnly(this.authorityDisconnected || event.readOnly);
     this.currentSurface?.receiveCommit({
       rev: event.rev,
       clientEditId: event.clientEditId,
