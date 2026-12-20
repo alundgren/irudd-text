@@ -1,0 +1,103 @@
+import path from "node:path";
+import type { DiskFiles } from "../../packages/authority/src/index.ts";
+import type { DeliveryScheduler } from "./delivery-scheduler.ts";
+
+const WATCHER_NOTIFICATIONS = "6 file watcher";
+const DISK_OPERATION_LANE_PREFIX = "7 disk operation ";
+const DISK_OPERATION_NUMBER_WIDTH = 6;
+
+export class ScheduledDisk {
+  readonly diskFiles: DiskFiles;
+  private readonly scheduler: DeliveryScheduler;
+  private readonly contents = new Map<string, string>();
+  private readonly watchedFiles = new Map<string, Set<() => void>>();
+  private readonly filesWithPendingNotification = new Set<string>();
+  private nextOperationNumber = 0;
+
+  constructor(scheduler: DeliveryScheduler) {
+    this.scheduler = scheduler;
+    this.diskFiles = {
+      readBytes: (filePath) => this.readLater(filePath),
+      replaceContent: (filePath, serialized) => this.replaceLater(filePath, serialized),
+    };
+  }
+
+  contentOf(filePath: string): string | undefined {
+    return this.contents.get(filePath);
+  }
+
+  writeNow(filePath: string, content: string): void {
+    this.contents.set(filePath, content);
+    this.notifyWatchers(filePath);
+  }
+
+  watchFile(filePath: string, onChange: () => void): () => void {
+    const callbacks = this.watchedFiles.get(filePath) ?? new Set();
+    callbacks.add(onChange);
+    this.watchedFiles.set(filePath, callbacks);
+    return () => {
+      callbacks.delete(onChange);
+    };
+  }
+
+  private readLater(filePath: string): Promise<Buffer> {
+    const lane = this.nextOperationLane();
+    const fileName = path.basename(filePath);
+    return new Promise((resolve, reject) => {
+      this.scheduler.enqueue(lane, {
+        label: `disk reads ${fileName}`,
+        deliver: () => {
+          const content = this.contents.get(filePath);
+          this.scheduler.enqueue(lane, {
+            label: `disk read of ${fileName} returns`,
+            deliver: () => {
+              if (content === undefined) {
+                reject(new Error(`ENOENT: no such file, open '${filePath}'`));
+              } else {
+                resolve(Buffer.from(content, "utf8"));
+              }
+            },
+          });
+        },
+      });
+    });
+  }
+
+  private replaceLater(filePath: string, serialized: string): Promise<void> {
+    const lane = this.nextOperationLane();
+    const fileName = path.basename(filePath);
+    return new Promise((resolve) => {
+      this.scheduler.enqueue(lane, {
+        label: `disk replaces ${fileName}`,
+        deliver: () => {
+          this.writeNow(filePath, serialized);
+          this.scheduler.enqueue(lane, {
+            label: `disk write of ${fileName} returns`,
+            deliver: resolve,
+          });
+        },
+      });
+    });
+  }
+
+  private nextOperationLane(): string {
+    const number = String(this.nextOperationNumber++).padStart(DISK_OPERATION_NUMBER_WIDTH, "0");
+    return `${DISK_OPERATION_LANE_PREFIX}${number}`;
+  }
+
+  private notifyWatchers(filePath: string): void {
+    if (this.filesWithPendingNotification.has(filePath)) {
+      return;
+    }
+    this.filesWithPendingNotification.add(filePath);
+    this.scheduler.enqueue(WATCHER_NOTIFICATIONS, {
+      label: `watcher notices ${path.basename(filePath)}`,
+      deliver: () => {
+        this.filesWithPendingNotification.delete(filePath);
+        for (const onChange of this.watchedFiles.get(filePath) ?? []) {
+          onChange();
+        }
+      },
+    });
+  }
+}
