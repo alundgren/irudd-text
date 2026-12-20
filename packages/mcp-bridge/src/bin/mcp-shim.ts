@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import { resolveLocalIpcEndpoint } from "@irudd-text/authority";
 import { NodeStdioLayer } from "../node-stdio.ts";
 import { createMcpStdioServerLayer } from "../server.ts";
@@ -17,7 +18,12 @@ async function main(): Promise<void> {
     clientName: process.env["IRUDD_CLIENT_NAME"] ?? "mcp-stdio",
   });
 
-  const runnable = Layer.launch(layer.pipe(Layer.provide(NodeStdioLayer)));
+  const runnable = Layer.launch(
+    layer.pipe(
+      Layer.provide(NodeStdioLayer),
+      Layer.provide(Layer.succeed(Logger.LogToStderr, true)),
+    ),
+  );
   try {
     await Effect.runPromise(runnable);
   } finally {

@@ -59,6 +59,24 @@ describe("computeMinimalChangeSet", () => {
     const diff = computeMinimalChangeSet(before, "same\ntext");
     expect(diff.empty).toBe(true);
   });
+
+  it("produces surgical hunks for sparse edits on a 3,000-line file and preserves a middle cursor", () => {
+    const lines = Array.from({ length: 3_000 }, (_, index) => `line-${index + 1}-payload`);
+    const before = StringText.of(`${lines.join("\n")}\n`);
+    const updated = [...lines];
+    updated[10] = "line-11-UPDATED";
+    updated[2_990] = "line-2991-UPDATED";
+    const after = `${updated.join("\n")}\n`;
+
+    const diff = computeMinimalChangeSet(before, after);
+    expect(before.apply(diff).toString()).toBe(after);
+    expect(diff.toChanges().length).toBe(2);
+
+    const middleOffset = before.line(1_500).from + 4;
+    const mappedMiddle = diff.mapPos(middleOffset, 1);
+    const afterText = StringText.of(after);
+    expect(afterText.lineAt(mappedMiddle).number).toBe(1_500);
+  });
 });
 
 describe("document state concurrency and per-actor undo", () => {
@@ -125,6 +143,45 @@ describe("document state concurrency and per-actor undo", () => {
     expect(reloaded.state.dirty).toBe(false);
   });
 
+  it("ignores disk updates that still match lastSavedContent while the buffer is dirty", () => {
+    let state = createDocumentState({
+      uri: "file:///workspace/echo.txt",
+      content: "saved\n",
+    });
+    const edited = applyEdit(state, {
+      actorId: HUMAN_ACTOR_ID,
+      baseRev: state.rev,
+      changes: [{ from: 5, to: 5, insert: " + unsaved" }],
+      mode: "rebase",
+    });
+    expect(edited.ok).toBe(true);
+    if (!edited.ok) return;
+    state = edited.state;
+
+    const echo = applyDiskUpdate(state, "saved\n", 9_000);
+    expect(echo.kind).toBe("unchanged");
+    expect(echo.state.diskConflict).toBeUndefined();
+    expect(echo.state.dirty).toBe(true);
+  });
+
+  it("normalizes CRLF inserts in applyEdit", () => {
+    const state = createDocumentState({
+      uri: "file:///workspace/crlf.txt",
+      content: "a\r\nb\r\n",
+    });
+    const edited = applyEdit(state, {
+      actorId: HUMAN_ACTOR_ID,
+      baseRev: state.rev,
+      changes: [{ from: 2, to: 2, insert: "mid\r\n" }],
+      mode: "rebase",
+    });
+    expect(edited.ok).toBe(true);
+    if (!edited.ok) return;
+    expect(edited.state.text.toString()).toBe("a\nmid\nb\n");
+  });
+});
+
+describe("agent edit conflicts and multi-actor undo fuzz", () => {
   it("rebases disjoint agent edits and rejects overlapping edits with conflict context", () => {
     let state = createDocumentState({
       uri: "file:///workspace/agent.ts",

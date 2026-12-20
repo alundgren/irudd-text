@@ -3,7 +3,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { McpServer, Tool, Toolkit } from "effect/ai";
 import type { DocumentUri } from "@irudd-text/core";
-import type { AuthorityIpcClient } from "@irudd-text/authority";
+import { AuthorityUnavailableError, type AuthorityIpcClient } from "@irudd-text/authority";
 
 const SelectionSchema = Schema.Struct({
   anchor: Schema.Number,
@@ -50,9 +50,28 @@ const ConflictRegionSchema = Schema.Struct({
   currentText: Schema.String,
 });
 
+export const McpToolFailureSchema = Schema.Struct({
+  code: Schema.String,
+  message: Schema.String,
+  currentRev: Schema.optionalKey(Schema.Number),
+  conflictRegion: Schema.optionalKey(ConflictRegionSchema),
+});
+
+type McpToolFailure = typeof McpToolFailureSchema.Type;
+
+function toToolFailure(error: unknown): McpToolFailure {
+  if (error instanceof AuthorityUnavailableError) {
+    return { code: error.code, message: error.message };
+  }
+  return {
+    code: "authority_error",
+    message: error instanceof Error ? error.message : String(error),
+  };
+}
+
 const EditorOpenTool = Tool.make("editor_open", {
   description:
-    "Open a local folder (or git worktree) and/or a file in irudd-text, optionally jumping to a 1-based line and column.",
+    "Open a local folder (or git worktree) and/or a file in irudd-text using absolute paths, optionally jumping to a 1-based line and column.",
   parameters: Schema.Struct({
     folderPath: Schema.optionalKey(Schema.String),
     filePath: Schema.optionalKey(Schema.String),
@@ -60,8 +79,6 @@ const EditorOpenTool = Tool.make("editor_open", {
     column: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
   }),
   success: Schema.Struct({
-    ok: Schema.Boolean,
-    error: Schema.optionalKey(Schema.String),
     folder: Schema.optionalKey(FolderRecordSchema),
     file: Schema.optionalKey(
       Schema.Struct({
@@ -69,10 +86,12 @@ const EditorOpenTool = Tool.make("editor_open", {
         rev: Schema.Number,
         lineCount: Schema.Number,
         dirty: Schema.Boolean,
+        readOnly: Schema.Boolean,
         recoveredFromStore: Schema.Boolean,
       }),
     ),
   }),
+  failure: McpToolFailureSchema,
 });
 
 const BufferReadTool = Tool.make("buffer_read", {
@@ -85,19 +104,18 @@ const BufferReadTool = Tool.make("buffer_read", {
     maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1_024))),
   }),
   success: Schema.Struct({
-    ok: Schema.Boolean,
-    error: Schema.optionalKey(Schema.String),
-    uri: Schema.optionalKey(Schema.String),
-    rev: Schema.optionalKey(Schema.Number),
-    dirty: Schema.optionalKey(Schema.Boolean),
-    readOnly: Schema.optionalKey(Schema.Boolean),
-    hasDiskConflict: Schema.optionalKey(Schema.Boolean),
-    totalLines: Schema.optionalKey(Schema.Number),
-    startLine: Schema.optionalKey(Schema.Number),
-    endLine: Schema.optionalKey(Schema.Number),
-    truncated: Schema.optionalKey(Schema.Boolean),
-    lines: Schema.optionalKey(Schema.Array(ViewportLineSchema)),
+    uri: Schema.String,
+    rev: Schema.Number,
+    dirty: Schema.Boolean,
+    readOnly: Schema.Boolean,
+    hasDiskConflict: Schema.Boolean,
+    totalLines: Schema.Number,
+    startLine: Schema.Number,
+    endLine: Schema.Number,
+    truncated: Schema.Boolean,
+    lines: Schema.Array(ViewportLineSchema),
   }),
+  failure: McpToolFailureSchema,
 }).annotate(Tool.Readonly, true);
 
 const LineEditInputSchema = Schema.Struct({
@@ -116,36 +134,35 @@ const MatchEditInputSchema = Schema.Struct({
 
 const BufferEditTool = Tool.make("buffer_edit", {
   description:
-    "Edit an open irudd-text buffer in memory (always buffer-only, never writes to disk automatically). Supply baseRev from buffer_read; disjoint concurrent edits rebase while overlapping edits return a conflict with current text.",
+    "Edit an open irudd-text buffer in memory (always buffer-only, never writes to disk automatically). Line edits replace the text of lines startLine..endLine inclusive (without removing trailing line breaks); use match edits to delete whole lines including newlines. Supply baseRev from buffer_read; disjoint concurrent edits rebase while overlapping edits fail with a conflict and current region text.",
   parameters: Schema.Struct({
     uri: Schema.String,
     baseRev: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
     edits: Schema.Array(Schema.Union([LineEditInputSchema, MatchEditInputSchema])),
   }),
   success: Schema.Struct({
-    applied: Schema.Boolean,
-    saved: Schema.Boolean,
-    conflict: Schema.Boolean,
+    applied: Schema.Literal(true),
+    saved: Schema.Literal(false),
     rebased: Schema.Boolean,
-    rev: Schema.optionalKey(Schema.Number),
-    dirty: Schema.optionalKey(Schema.Boolean),
-    error: Schema.optionalKey(Schema.String),
-    conflictRegion: Schema.optionalKey(ConflictRegionSchema),
+    rev: Schema.Number,
+    dirty: Schema.Boolean,
   }),
+  failure: McpToolFailureSchema,
 });
 
 const BufferSaveTool = Tool.make("buffer_save", {
-  description: "Explicitly write an open irudd-text buffer to disk.",
+  description:
+    "Explicitly write an open irudd-text buffer to disk. Fails with disk_conflict if the file changed externally unless force is true.",
   parameters: Schema.Struct({
     uri: Schema.String,
+    force: Schema.optionalKey(Schema.Boolean),
   }),
   success: Schema.Struct({
-    ok: Schema.Boolean,
-    uri: Schema.optionalKey(Schema.String),
-    rev: Schema.optionalKey(Schema.Number),
-    saved: Schema.Boolean,
-    error: Schema.optionalKey(Schema.String),
+    uri: Schema.String,
+    rev: Schema.Number,
+    saved: Schema.Literal(true),
   }),
+  failure: McpToolFailureSchema,
 });
 
 const EditorStateTool = Tool.make("editor_state", {
@@ -153,14 +170,13 @@ const EditorStateTool = Tool.make("editor_state", {
     "Inspect open folders, open buffers, active buffer URI, and the attached window viewport snapshot (what the human currently sees on screen).",
   parameters: Tool.EmptyParams,
   success: Schema.Struct({
-    ok: Schema.Boolean,
-    error: Schema.optionalKey(Schema.String),
-    folders: Schema.optionalKey(Schema.Array(FolderRecordSchema)),
-    buffers: Schema.optionalKey(Schema.Array(BufferSummarySchema)),
+    folders: Schema.Array(FolderRecordSchema),
+    buffers: Schema.Array(BufferSummarySchema),
     activeUri: Schema.optionalKey(Schema.String),
-    windowAttached: Schema.optionalKey(Schema.Boolean),
+    windowAttached: Schema.Boolean,
     viewport: Schema.optionalKey(ViewportSnapshotSchema),
   }),
+  failure: McpToolFailureSchema,
 }).annotate(Tool.Readonly, true);
 
 export const EditorMcpToolkit = Toolkit.make(
@@ -171,50 +187,52 @@ export const EditorMcpToolkit = Toolkit.make(
   EditorStateTool,
 );
 
-function formatError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 export function createEditorMcpRegistrations(
   client: AuthorityIpcClient,
 ): Layer.Layer<never, never, McpServer.McpServer> {
   const handlers = EditorMcpToolkit.toLayer({
     editor_open: (params) =>
-      Effect.promise(async () => {
+      Effect.gen(function* () {
         if (!params.folderPath && !params.filePath) {
-          return { ok: false, error: "Provide folderPath, filePath, or both." };
+          return yield* Effect.fail({
+            code: "invalid_params",
+            message: "Provide folderPath, filePath, or both.",
+          });
         }
-        try {
-          const folder = params.folderPath ? await client.openFolder(params.folderPath) : undefined;
-          const file = params.filePath
-            ? await client.openFile(params.filePath, {
-                line: params.line,
-                column: params.column,
-              })
-            : undefined;
-          return {
-            ok: true,
-            ...(folder ? { folder } : {}),
-            ...(file
-              ? {
-                  file: {
-                    uri: file.uri,
-                    rev: file.rev,
-                    lineCount: file.lineCount,
-                    dirty: file.dirty,
-                    recoveredFromStore: file.recoveredFromStore,
-                  },
-                }
-              : {}),
-          };
-        } catch (error) {
-          return { ok: false, error: formatError(error) };
-        }
+        return yield* Effect.tryPromise({
+          try: async () => {
+            const folder = params.folderPath
+              ? await client.openFolder(params.folderPath)
+              : undefined;
+            const file = params.filePath
+              ? await client.openFile(params.filePath, {
+                  line: params.line,
+                  column: params.column,
+                })
+              : undefined;
+            return {
+              ...(folder ? { folder } : {}),
+              ...(file
+                ? {
+                    file: {
+                      uri: file.uri,
+                      rev: file.rev,
+                      lineCount: file.lineCount,
+                      dirty: file.dirty,
+                      readOnly: file.readOnly,
+                      recoveredFromStore: file.recoveredFromStore,
+                    },
+                  }
+                : {}),
+            };
+          },
+          catch: toToolFailure,
+        });
       }),
 
     buffer_read: (params) =>
-      Effect.promise(async () => {
-        try {
+      Effect.tryPromise({
+        try: async () => {
           const result = await client.readBuffer({
             uri: params.uri as DocumentUri,
             startLine: params.startLine,
@@ -222,7 +240,6 @@ export function createEditorMcpRegistrations(
             maxBytes: params.maxBytes,
           });
           return {
-            ok: true,
             uri: result.uri,
             rev: result.rev,
             dirty: result.dirty,
@@ -234,61 +251,66 @@ export function createEditorMcpRegistrations(
             truncated: result.truncated,
             lines: [...result.lines],
           };
-        } catch (error) {
-          return { ok: false, error: formatError(error) };
-        }
+        },
+        catch: toToolFailure,
       }),
 
     buffer_edit: (params) =>
-      Effect.promise(async () => {
-        try {
-          const outcome = await client.editBuffer({
-            uri: params.uri as DocumentUri,
-            baseRev: params.baseRev,
-            edits: params.edits,
-          });
-          return {
-            applied: outcome.applied,
-            saved: outcome.saved,
-            conflict: outcome.conflict,
-            rebased: outcome.rebased,
-            rev: outcome.rev,
-            dirty: outcome.dirty,
-            ...(outcome.error ? { error: outcome.error } : {}),
+      Effect.gen(function* () {
+        const outcome = yield* Effect.tryPromise({
+          try: () =>
+            client.editBuffer({
+              uri: params.uri as DocumentUri,
+              baseRev: params.baseRev,
+              edits: params.edits,
+            }),
+          catch: toToolFailure,
+        });
+        if (!outcome.applied) {
+          return yield* Effect.fail({
+            code: outcome.conflict ? "edit_conflict" : "edit_rejected",
+            message: outcome.error ?? "Edit rejected.",
+            currentRev: outcome.rev,
             ...(outcome.conflictRegion ? { conflictRegion: outcome.conflictRegion } : {}),
-          };
-        } catch (error) {
-          return {
-            applied: false,
-            saved: false,
-            conflict: false,
-            rebased: false,
-            error: formatError(error),
-          };
+          });
         }
+        return {
+          applied: true as const,
+          saved: false as const,
+          rebased: outcome.rebased,
+          rev: outcome.rev,
+          dirty: outcome.dirty,
+        };
       }),
 
     buffer_save: (params) =>
-      Effect.promise(async () => {
-        try {
-          const result = await client.saveBuffer(params.uri as DocumentUri);
-          return {
-            ok: true,
-            uri: result.uri,
-            rev: result.rev,
-            saved: result.saved,
-          };
-        } catch (error) {
-          return { ok: false, saved: false, error: formatError(error) };
+      Effect.gen(function* () {
+        const result = yield* Effect.tryPromise({
+          try: () =>
+            client.saveBuffer(params.uri as DocumentUri, {
+              force: params.force,
+            }),
+          catch: toToolFailure,
+        });
+        if (!result.saved) {
+          return yield* Effect.fail({
+            code: result.conflict ? "disk_conflict" : "save_rejected",
+            message: result.error ?? "Buffer could not be saved.",
+            currentRev: result.rev,
+          });
         }
+        return {
+          uri: result.uri,
+          rev: result.rev,
+          saved: true as const,
+        };
       }),
 
     editor_state: () =>
-      Effect.promise(async () => {
-        try {
+      Effect.tryPromise({
+        try: async () => {
           const snapshot = await client.getEditorState();
           return {
-            ok: true,
             folders: [...snapshot.folders],
             buffers: [...snapshot.buffers],
             ...(snapshot.activeUri ? { activeUri: snapshot.activeUri } : {}),
@@ -302,9 +324,8 @@ export function createEditorMcpRegistrations(
                 }
               : {}),
           };
-        } catch (error) {
-          return { ok: false, error: formatError(error) };
-        }
+        },
+        catch: toToolFailure,
       }),
   });
 

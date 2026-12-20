@@ -234,14 +234,19 @@ export function applyEdit(state: DocumentState, request: EditRequest): EditResul
     };
   }
 
-  const rawChangeSet = createChangeSet(baseLength, request.changes);
+  const normalizedChanges: TextChange[] = request.changes.map((change) => ({
+    from: change.from,
+    to: change.to,
+    insert: change.insert.includes("\r\n") ? change.insert.replace(/\r\n/g, "\n") : change.insert,
+  }));
+  const rawChangeSet = createChangeSet(baseLength, normalizedChanges);
   let appliedChangeSet = rawChangeSet;
   let rebased = false;
 
   if (interveningCommits.length > 0) {
     const intervening = composeCommitChanges(interveningCommits);
     if (request.mode === "reject-on-overlap") {
-      const hasOverlap = request.changes.some((change) =>
+      const hasOverlap = normalizedChanges.some((change) =>
         intervening.touchesRange(change.from, change.to),
       );
       if (hasOverlap) {
@@ -250,7 +255,7 @@ export function applyEdit(state: DocumentState, request: EditRequest): EditResul
           reason: "conflict",
           currentRev: state.rev,
           message: `Edit against revision ${request.baseRev} overlaps changes made up to revision ${state.rev}.`,
-          conflictRegion: buildConflictRegion(state.text, intervening, request.changes),
+          conflictRegion: buildConflictRegion(state.text, intervening, normalizedChanges),
         };
       }
     }
@@ -311,21 +316,38 @@ export function applyDiskUpdate(
   state: DocumentState,
   rawDiskContent: string,
   timestampMs: number = Date.now(),
+  options?: { readonly hasBom?: boolean | undefined },
 ): DiskUpdateOutcome {
   const normalizedDisk = rawDiskContent.replace(/\r\n/g, "\n");
   const currentContent = state.text.toString();
+  const nextHasBom = options?.hasBom ?? state.hasBom;
 
   if (normalizedDisk === currentContent) {
-    if (!state.dirty && state.diskConflict === undefined) {
+    if (!state.dirty && state.diskConflict === undefined && nextHasBom === state.hasBom) {
       return { kind: "unchanged", state };
     }
     return {
       kind: "unchanged",
       state: {
         ...state,
+        hasBom: nextHasBom,
         dirty: false,
         lastSavedRev: state.rev,
         lastSavedContent: normalizedDisk,
+        diskConflict: undefined,
+      },
+    };
+  }
+
+  if (normalizedDisk === state.lastSavedContent) {
+    if (state.diskConflict === undefined && nextHasBom === state.hasBom) {
+      return { kind: "unchanged", state };
+    }
+    return {
+      kind: "unchanged",
+      state: {
+        ...state,
+        hasBom: nextHasBom,
         diskConflict: undefined,
       },
     };
@@ -361,6 +383,7 @@ export function applyDiskUpdate(
   const nextState: DocumentState = {
     ...editResult.state,
     lineEnding: detectLineEnding(rawDiskContent),
+    hasBom: nextHasBom,
     dirty: false,
     lastSavedRev: editResult.state.rev,
     lastSavedContent: normalizedDisk,
@@ -495,12 +518,20 @@ export function updateActorSelection(
 }
 
 export function markDocumentSaved(state: DocumentState): DocumentState {
-  const savedContent = state.text.toString();
+  return markDocumentSavedAt(state, state.text.toString(), state.rev);
+}
+
+export function markDocumentSavedAt(
+  state: DocumentState,
+  savedContent: string,
+  savedRev: number,
+): DocumentState {
+  const normalizedSaved = savedContent.replace(/\r\n/g, "\n");
   return {
     ...state,
-    dirty: false,
-    lastSavedRev: state.rev,
-    lastSavedContent: savedContent,
+    dirty: state.text.toString() !== normalizedSaved,
+    lastSavedRev: savedRev,
+    lastSavedContent: normalizedSaved,
     diskConflict: undefined,
   };
 }

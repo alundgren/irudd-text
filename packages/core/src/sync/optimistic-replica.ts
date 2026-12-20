@@ -102,6 +102,11 @@ export function reconcileAuthorityCommit(
   if (commit.rev <= replica.baseRev) {
     return replica;
   }
+  if (commit.rev !== replica.baseRev + 1) {
+    throw new RangeError(
+      `Authority revision gap: expected ${replica.baseRev + 1}, received ${commit.rev}.`,
+    );
+  }
 
   const nextBaseText = replica.baseText.apply(commit.changeSet);
   if (
@@ -152,6 +157,14 @@ export function reconcileAuthorityCommit(
     buffered: nextBuffered,
     selection: mapSelection(replica.selection, incoming),
   };
+}
+
+export function resyncReplica(
+  content: string,
+  rev: number,
+  selection: SelectionRange = createSelection(0, 0),
+): OptimisticReplica {
+  return createOptimisticReplica(content, rev, selection);
 }
 
 export function setReplicaSelection(

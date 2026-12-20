@@ -22,6 +22,7 @@ export interface OpenFileResult {
   readonly rev: number;
   readonly lineCount: number;
   readonly dirty: boolean;
+  readonly readOnly: boolean;
   readonly recoveredFromStore: boolean;
   readonly selection: SelectionRange;
 }
@@ -41,6 +42,8 @@ export interface SaveBufferResult {
   readonly uri: DocumentUri;
   readonly rev: number;
   readonly saved: boolean;
+  readonly conflict: boolean;
+  readonly error?: string | undefined;
 }
 
 export interface EditorStateSnapshot {

@@ -231,7 +231,7 @@ describe("authority persistence, disk sync, and folder discovery", () => {
       );
       expect(authority.getBufferSnapshot(opened.uri)?.content).toBe("ONE\ntwo\nthree\n");
 
-      const reloaded = authority.resolveDiskConflict(opened.uri, "reload_disk");
+      const reloaded = await authority.resolveDiskConflict(opened.uri, "reload_disk");
       expect(reloaded.hasDiskConflict).toBe(false);
       expect(reloaded.dirty).toBe(false);
       expect(authority.getBufferSnapshot(opened.uri)?.content).toBe("CONFLICTING_DISK\n");
@@ -303,6 +303,11 @@ describe("local IPC security", () => {
   });
 });
 
+function firstTextBlock(message: JsonRpcMessage): string {
+  const blocks = message.result?.["content"] as readonly { readonly text?: string }[] | undefined;
+  return blocks?.[0]?.text ?? "";
+}
+
 describe("MCP stdio bridge lifecycle", () => {
   it("stays alive before authority starts, handles buffer-only MCP edits/conflicts, and reconnects after restart", async () => {
     const root = await makeTempDir("irudd-mcp-e2e-");
@@ -337,12 +342,8 @@ describe("MCP stdio bridge lifecycle", () => {
         name: "editor_state",
         arguments: {},
       });
-      const offlineStructured = offlineState.result?.["structuredContent"] as {
-        readonly ok: boolean;
-        readonly error?: string;
-      };
-      expect(offlineStructured.ok).toBe(false);
-      expect(offlineStructured.error).toContain("not running");
+      expect(offlineState.result?.["isError"]).toBe(true);
+      expect(firstTextBlock(offlineState)).toContain("not running");
 
       let authority = new AuthorityService({ stateDir, enableDiskWatcher: false });
       let server = await startAuthorityIpcServer(authority, endpoint);
@@ -358,11 +359,10 @@ describe("MCP stdio bridge lifecycle", () => {
           name: "editor_open",
           arguments: { folderPath: workspaceDir, filePath, line: 2, column: 1 },
         });
+        expect(opened.result?.["isError"]).not.toBe(true);
         const openResult = opened.result?.["structuredContent"] as {
-          readonly ok: boolean;
           readonly file: { readonly uri: string; readonly rev: number };
         };
-        expect(openResult.ok).toBe(true);
         const uri = openResult.file.uri;
         const baseRev = openResult.file.rev;
 
@@ -372,11 +372,11 @@ describe("MCP stdio bridge lifecycle", () => {
             arguments: { uri, startLine: 1, endLine: 4 },
           })
         ).result?.["structuredContent"] as {
-          readonly ok: boolean;
           readonly rev: number;
+          readonly truncated: boolean;
           readonly lines: readonly { readonly number: number; readonly text: string }[];
         };
-        expect(readResult.ok).toBe(true);
+        expect(readResult.truncated).toBe(false);
         expect(readResult.lines[1]?.text).toBe("line2");
 
         await rendererClient.applyRawChanges({
@@ -408,31 +408,24 @@ describe("MCP stdio bridge lifecycle", () => {
         const diskWhileUnsaved = await fs.readFile(filePath, "utf8");
         expect(diskWhileUnsaved).toBe("line1\nline2\nline3\nline4\n");
 
-        const conflictEdit = (
-          await mcp.request("tools/call", {
-            name: "buffer_edit",
-            arguments: {
-              uri,
-              baseRev,
-              edits: [{ kind: "lines", startLine: 1, endLine: 1, text: "STALE" }],
-            },
-          })
-        ).result?.["structuredContent"] as {
-          readonly applied: boolean;
-          readonly conflict: boolean;
-          readonly conflictRegion?: { readonly currentText: string };
-        };
-        expect(conflictEdit.applied).toBe(false);
-        expect(conflictEdit.conflict).toBe(true);
-        expect(conflictEdit.conflictRegion?.currentText).toContain("LINE_ONE");
+        const conflictResponse = await mcp.request("tools/call", {
+          name: "buffer_edit",
+          arguments: {
+            uri,
+            baseRev,
+            edits: [{ kind: "lines", startLine: 1, endLine: 1, text: "STALE" }],
+          },
+        });
+        expect(conflictResponse.result?.["isError"]).toBe(true);
+        expect(firstTextBlock(conflictResponse)).toContain("edit_conflict");
+        expect(firstTextBlock(conflictResponse)).toContain("LINE_ONE");
 
         const saved = (
           await mcp.request("tools/call", {
             name: "buffer_save",
             arguments: { uri },
           })
-        ).result?.["structuredContent"] as { readonly ok: boolean; readonly saved: boolean };
-        expect(saved.ok).toBe(true);
+        ).result?.["structuredContent"] as { readonly saved: boolean };
         expect(saved.saved).toBe(true);
         expect(await fs.readFile(filePath, "utf8")).toBe("LINE_ONE\nline2\nline3\nLINE_FOUR\n");
       } finally {
@@ -444,16 +437,14 @@ describe("MCP stdio bridge lifecycle", () => {
       authority = new AuthorityService({ stateDir, enableDiskWatcher: false });
       server = await startAuthorityIpcServer(authority, endpoint);
       try {
-        const afterRestart = (
-          await mcp.request("tools/call", {
-            name: "editor_state",
-            arguments: {},
-          })
-        ).result?.["structuredContent"] as {
-          readonly ok: boolean;
+        const afterRestartResponse = await mcp.request("tools/call", {
+          name: "editor_state",
+          arguments: {},
+        });
+        expect(afterRestartResponse.result?.["isError"]).not.toBe(true);
+        const afterRestart = afterRestartResponse.result?.["structuredContent"] as {
           readonly folders: readonly unknown[];
         };
-        expect(afterRestart.ok).toBe(true);
         expect(afterRestart.folders.length).toBe(1);
       } finally {
         await server.close();
@@ -540,16 +531,23 @@ describe("Node subprocess binaries", () => {
       await waitForCondition(() => received.some((msg) => msg.id === 2), 5_000);
 
       const stateResponse = received.find((msg) => msg.id === 2);
+      expect(stateResponse?.result?.["isError"]).not.toBe(true);
       const structured = stateResponse?.result?.["structuredContent"] as {
-        readonly ok?: boolean;
         readonly windowAttached?: boolean;
       };
-      expect(structured?.ok).toBe(true);
       expect(structured?.windowAttached).toBe(false);
     } finally {
       shim.stdin.end();
-      shim.kill();
-      daemon.kill();
+      const waitExit = (child: ReturnType<typeof spawn>): Promise<void> =>
+        new Promise((resolve) => {
+          if (child.exitCode !== null || child.signalCode !== null) {
+            resolve();
+            return;
+          }
+          child.once("exit", () => resolve());
+          child.kill();
+        });
+      await Promise.all([waitExit(shim), waitExit(daemon)]);
     }
   });
 });

@@ -91,6 +91,11 @@ export const ApplyRawChangesParamsSchema = Schema.Struct({
 
 export const SaveBufferParamsSchema = Schema.Struct({
   uri: Schema.String,
+  force: Schema.optionalKey(Schema.Boolean),
+});
+
+export const CloseBufferParamsSchema = Schema.Struct({
+  uri: Schema.String,
 });
 
 export const UndoRedoParamsSchema = Schema.Struct({

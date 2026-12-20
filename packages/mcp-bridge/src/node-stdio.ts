@@ -7,6 +7,16 @@ import * as Sink from "effect/Sink";
 import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
 
+let stdoutErrorGuardInstalled = false;
+
+function ensureStdoutErrorGuard(): void {
+  if (stdoutErrorGuardInstalled) {
+    return;
+  }
+  stdoutErrorGuardInstalled = true;
+  process.stdout.on("error", () => undefined);
+}
+
 function writeChunkToStream(
   target: NodeJS.WriteStream,
   chunk: string | Uint8Array,
@@ -54,7 +64,7 @@ function writeChunkToStream(
 
 function makeStdinStream(): Stream.Stream<Uint8Array, PlatformError.PlatformError> {
   return Stream.callback<Uint8Array, PlatformError.PlatformError>((queue) =>
-    Effect.sync(() => {
+    Effect.gen(function* () {
       const onData = (chunk: Buffer | string): void => {
         const bytes =
           typeof chunk === "string" ? Buffer.from(chunk, "utf8") : new Uint8Array(chunk);
@@ -81,19 +91,21 @@ function makeStdinStream(): Stream.Stream<Uint8Array, PlatformError.PlatformErro
       process.stdin.once("error", onError);
       process.stdin.resume();
 
-      return Effect.sync(() => {
-        process.stdin.removeListener("data", onData);
-        process.stdin.removeListener("end", onEnd);
-        process.stdin.removeListener("error", onError);
-        process.stdin.pause();
-      });
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          process.stdin.removeListener("data", onData);
+          process.stdin.removeListener("end", onEnd);
+          process.stdin.removeListener("error", onError);
+          process.stdin.pause();
+        }),
+      );
     }),
   );
 }
 
-export const NodeStdioLayer: Layer.Layer<Stdio.Stdio> = Layer.succeed(
-  Stdio.Stdio,
-  Stdio.make({
+export const NodeStdioLayer: Layer.Layer<Stdio.Stdio> = Layer.sync(Stdio.Stdio, () => {
+  ensureStdoutErrorGuard();
+  return Stdio.make({
     args: Effect.sync(() => process.argv.slice(2)),
     stdinIsTerminal: Effect.sync(() => Boolean(process.stdin.isTTY)),
     stdoutIsTerminal: Effect.sync(() => Boolean(process.stdout.isTTY)),
@@ -101,5 +113,5 @@ export const NodeStdioLayer: Layer.Layer<Stdio.Stdio> = Layer.succeed(
     stdin: makeStdinStream(),
     stdout: () => Sink.forEach((chunk) => writeChunkToStream(process.stdout, chunk)),
     stderr: () => Sink.forEach((chunk) => writeChunkToStream(process.stderr, chunk)),
-  }),
-);
+  });
+});

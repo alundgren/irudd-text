@@ -7,11 +7,12 @@ import {
   clearStaleUnixSocket,
   ensureSocketDirectory,
   verifyHandshakeSecret,
-  writeHandshakeSecret,
+  writeEndpointCredentialsAtomic,
   type LocalIpcEndpoint,
 } from "./endpoint.ts";
 import {
   ApplyRawChangesParamsSchema,
+  CloseBufferParamsSchema,
   CreateUntitledParamsSchema,
   EditBufferParamsSchema,
   GetBufferSnapshotParamsSchema,
@@ -29,7 +30,9 @@ import {
   UpdateViewportParamsSchema,
 } from "./protocol.ts";
 
+const MAX_HELLO_BYTES = 4 * 1024;
 const MAX_FRAME_BYTES = 16 * 1024 * 1024;
+const HANDSHAKE_TIMEOUT_MS = 2_000;
 
 interface ConnectionContext {
   readonly actorId: ActorId;
@@ -77,6 +80,11 @@ const METHOD_HANDLERS: Readonly<Record<string, MethodHandler>> = {
     const parsed = decodeParams(CreateUntitledParamsSchema, params);
     return authority.createUntitled(parsed.content);
   },
+  closeBuffer: (authority, _actorId, params) => {
+    const parsed = decodeParams(CloseBufferParamsSchema, params);
+    authority.closeBuffer(parsed.uri as DocumentUri);
+    return { ok: true };
+  },
   getBufferSnapshot: (authority, _actorId, params) => {
     const parsed = decodeParams(GetBufferSnapshotParamsSchema, params);
     return authority.getBufferSnapshot(parsed.uri as DocumentUri) ?? null;
@@ -113,7 +121,7 @@ const METHOD_HANDLERS: Readonly<Record<string, MethodHandler>> = {
   },
   saveBuffer: (authority, _actorId, params) => {
     const parsed = decodeParams(SaveBufferParamsSchema, params);
-    return authority.saveBuffer(parsed.uri as DocumentUri);
+    return authority.saveBuffer(parsed.uri as DocumentUri, { force: parsed.force });
   },
   undo: (authority, actorId, params) => {
     const parsed = decodeParams(UndoRedoParamsSchema, params);
@@ -210,18 +218,37 @@ function handleAuthenticatedLine(
 function attachSocketConnection(options: {
   readonly authority: AuthorityService;
   readonly socket: net.Socket;
-  readonly handshakeSecret: string;
+  readonly getHandshakeSecret: () => string | undefined;
   readonly allocateConnectionId: () => number;
   readonly sockets: Set<net.Socket>;
+  readonly rendererSockets: Set<net.Socket>;
   readonly eventCleanups: Map<net.Socket, () => void>;
 }): void {
-  const { authority, socket, handshakeSecret, allocateConnectionId, sockets, eventCleanups } =
-    options;
+  const {
+    authority,
+    socket,
+    getHandshakeSecret,
+    allocateConnectionId,
+    sockets,
+    rendererSockets,
+    eventCleanups,
+  } = options;
   sockets.add(socket);
   let buffer = "";
   let context: ConnectionContext | undefined;
 
+  const handshakeTimer = setTimeout(() => {
+    if (!context) {
+      socket.destroy();
+    }
+  }, HANDSHAKE_TIMEOUT_MS);
+
   const handleHandshake = (parsedJson: unknown): void => {
+    const expectedSecret = getHandshakeSecret();
+    if (!expectedSecret) {
+      socket.destroy();
+      return;
+    }
     let hello;
     try {
       hello = decodeParams(HelloFrameSchema, parsedJson);
@@ -236,7 +263,7 @@ function attachSocketConnection(options: {
     }
     if (
       hello.protocolVersion !== IPC_PROTOCOL_VERSION ||
-      !verifyHandshakeSecret(handshakeSecret, hello.secret)
+      !verifyHandshakeSecret(expectedSecret, hello.secret)
     ) {
       sendJsonLine(socket, {
         kind: "error",
@@ -246,11 +273,15 @@ function attachSocketConnection(options: {
       socket.destroy();
       return;
     }
+    clearTimeout(handshakeTimer);
     const actorId =
       hello.role === "renderer"
         ? HUMAN_ACTOR_ID
         : `agent:${sanitizeClientLabel(hello.clientName)}:${allocateConnectionId()}`;
     context = { actorId, role: hello.role, socket };
+    if (hello.role === "renderer") {
+      rendererSockets.add(socket);
+    }
     if (hello.subscribeEvents) {
       const unsubscribe = authority.subscribe((event: AuthorityEvent) => {
         sendJsonLine(socket, { kind: "event", event });
@@ -285,27 +316,36 @@ function attachSocketConnection(options: {
   socket.setEncoding("utf8");
   socket.on("data", (chunk: string) => {
     buffer += chunk;
-    if (Buffer.byteLength(buffer, "utf8") > MAX_FRAME_BYTES) {
-      socket.destroy();
-      return;
-    }
     let newlineIndex = buffer.indexOf("\n");
     while (newlineIndex >= 0) {
+      const lineLimit = context ? MAX_FRAME_BYTES : MAX_HELLO_BYTES;
+      if (newlineIndex > lineLimit) {
+        socket.destroy();
+        return;
+      }
       const line = buffer.slice(0, newlineIndex);
       buffer = buffer.slice(newlineIndex + 1);
       handleLine(line);
+      if (socket.destroyed) {
+        return;
+      }
       newlineIndex = buffer.indexOf("\n");
+    }
+    const pendingLimit = context ? MAX_FRAME_BYTES : MAX_HELLO_BYTES;
+    if (buffer.length > pendingLimit) {
+      socket.destroy();
     }
   });
 
   socket.on("close", () => {
+    clearTimeout(handshakeTimer);
     sockets.delete(socket);
     const cleanup = eventCleanups.get(socket);
     if (cleanup) {
       cleanup();
       eventCleanups.delete(socket);
     }
-    if (context?.role === "renderer") {
+    if (rendererSockets.delete(socket) && rendererSockets.size === 0) {
       authority.detachWindow();
     }
   });
@@ -321,19 +361,21 @@ export async function startAuthorityIpcServer(
 ): Promise<AuthorityIpcServer> {
   ensureSocketDirectory(endpoint);
   await clearStaleUnixSocket(endpoint.socketPath);
-  const handshakeSecret = writeHandshakeSecret(endpoint.secretPath);
 
   const sockets = new Set<net.Socket>();
+  const rendererSockets = new Set<net.Socket>();
   const eventCleanups = new Map<net.Socket, () => void>();
+  let handshakeSecret: string | undefined;
   let nextConnectionNumber = 1;
 
   const server = net.createServer((socket) => {
     attachSocketConnection({
       authority,
       socket,
-      handshakeSecret,
+      getHandshakeSecret: () => handshakeSecret,
       allocateConnectionId: () => nextConnectionNumber++,
       sockets,
+      rendererSockets,
       eventCleanups,
     });
   });
@@ -346,6 +388,15 @@ export async function startAuthorityIpcServer(
     });
   });
 
+  try {
+    handshakeSecret = writeEndpointCredentialsAtomic(endpoint);
+  } catch (error) {
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+    });
+    throw error;
+  }
+
   return {
     endpoint,
     close: async () => {
@@ -357,6 +408,7 @@ export async function startAuthorityIpcServer(
         socket.destroy();
       }
       sockets.clear();
+      rendererSockets.clear();
       await new Promise<void>((resolve) => {
         server.close(() => resolve());
       });

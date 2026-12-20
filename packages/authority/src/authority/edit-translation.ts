@@ -157,6 +157,33 @@ export interface BufferReadResult {
   readonly lines: readonly { readonly number: number; readonly text: string }[];
 }
 
+function resolveReadBounds(
+  totalLines: number,
+  options?: {
+    readonly startLine?: number | undefined;
+    readonly endLine?: number | undefined;
+    readonly maxBytes?: number | undefined;
+  },
+): { readonly startLine: number; readonly endLine: number; readonly maxBytes: number } {
+  const requestedStart = options?.startLine ?? 1;
+  if (!Number.isInteger(requestedStart) || requestedStart < 1 || requestedStart > totalLines) {
+    throw new RangeError(`startLine ${requestedStart} is out of bounds (1..${totalLines}).`);
+  }
+  const rawEnd = options?.endLine ?? totalLines;
+  if (!Number.isInteger(rawEnd) || rawEnd < requestedStart) {
+    throw new RangeError(`endLine ${rawEnd} must be an integer >= startLine (${requestedStart}).`);
+  }
+  const maxBytes = Math.max(
+    1_024,
+    Math.min(MAX_ALLOWED_READ_BYTES, Math.trunc(options?.maxBytes ?? DEFAULT_READ_MAX_BYTES)),
+  );
+  return {
+    startLine: requestedStart,
+    endLine: Math.min(totalLines, rawEnd),
+    maxBytes,
+  };
+}
+
 export function formatBufferRead(
   state: DocumentState,
   options?: {
@@ -166,25 +193,24 @@ export function formatBufferRead(
   },
 ): BufferReadResult {
   const totalLines = state.text.lines;
-  const startLine = Math.max(1, Math.min(totalLines, Math.trunc(options?.startLine ?? 1)));
-  const requestedEndLine = Math.max(
-    startLine,
-    Math.min(totalLines, Math.trunc(options?.endLine ?? totalLines)),
-  );
-  const maxBytes = Math.max(
-    1_024,
-    Math.min(MAX_ALLOWED_READ_BYTES, Math.trunc(options?.maxBytes ?? DEFAULT_READ_MAX_BYTES)),
-  );
+  const bounds = resolveReadBounds(totalLines, options);
 
   const lines: { readonly number: number; readonly text: string }[] = [];
   let bytesUsed = 0;
   let truncated = false;
-  let lastIncludedLine = startLine - 1;
+  let lastIncludedLine = bounds.startLine - 1;
 
-  for (let lineNumber = startLine; lineNumber <= requestedEndLine; lineNumber++) {
+  for (let lineNumber = bounds.startLine; lineNumber <= bounds.endLine; lineNumber++) {
     const info = state.text.line(lineNumber);
     const lineBytes = Buffer.byteLength(info.text, "utf8") + 1;
-    if (lines.length > 0 && bytesUsed + lineBytes > maxBytes) {
+    if (lines.length > 0 && bytesUsed + lineBytes > bounds.maxBytes) {
+      truncated = true;
+      break;
+    }
+    if (lines.length === 0 && lineBytes > bounds.maxBytes) {
+      const sliced = Buffer.from(info.text, "utf8").subarray(0, bounds.maxBytes).toString("utf8");
+      lines.push({ number: info.number, text: sliced });
+      lastIncludedLine = info.number;
       truncated = true;
       break;
     }
@@ -200,9 +226,9 @@ export function formatBufferRead(
     readOnly: state.readOnly,
     hasDiskConflict: state.diskConflict !== undefined,
     totalLines,
-    startLine,
-    endLine: Math.max(startLine, lastIncludedLine),
-    truncated: truncated || lastIncludedLine < totalLines,
+    startLine: bounds.startLine,
+    endLine: Math.max(bounds.startLine, lastIncludedLine),
+    truncated,
     lines,
   };
 }

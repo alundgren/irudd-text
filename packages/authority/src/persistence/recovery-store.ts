@@ -73,6 +73,7 @@ export class RecoveryStore {
     this.database = new DatabaseSync(databasePath);
     this.database.exec("PRAGMA journal_mode = WAL;");
     this.database.exec("PRAGMA synchronous = NORMAL;");
+    this.database.exec("PRAGMA busy_timeout = 5000;");
     this.database.exec(SCHEMA_SQL);
   }
 

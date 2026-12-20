@@ -1,4 +1,5 @@
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import { McpProtocol, McpServer } from "effect/ai";
 import type * as Stdio from "effect/Stdio";
 import { AuthorityIpcClient, type LocalIpcEndpoint } from "@irudd-text/authority";
@@ -29,10 +30,10 @@ export function createMcpStdioServerLayer(options: StdioBridgeOptions): {
     name: MCP_SERVER_NAME,
     version: MCP_SERVER_VERSION,
     instructions: MCP_SERVER_INSTRUCTIONS,
-    protocols: [McpProtocol.v2025_11_25, McpProtocol.v2025_06_18],
+    protocols: [McpProtocol.v2025_11_25, McpProtocol.v2025_06_18, McpProtocol.v2025_03_26],
     onStdinEnd: "drain",
     registrations,
-  });
+  }).pipe(Layer.provide(Layer.succeed(Logger.LogToStderr, true)));
 
   return { client, layer };
 }

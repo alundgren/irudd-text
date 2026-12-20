@@ -7,14 +7,22 @@ import type {
   OpenBufferSummary,
   OpenFileResult,
   SaveBufferResult,
-} from "../authority/authority-service.ts";
+} from "../authority/authority-types.ts";
 import type { BufferReadResult, StructuredBufferEdit } from "../authority/edit-translation.ts";
 import type { PersistedFolderRecord } from "../persistence/recovery-store.ts";
-import { readHandshakeSecret, type LocalIpcEndpoint } from "./endpoint.ts";
+import { readEndpointCredentials, type LocalIpcEndpoint } from "./endpoint.ts";
 import { IPC_PROTOCOL_VERSION } from "./protocol.ts";
 
 const CONNECT_TIMEOUT_MS = 1_500;
 const REQUEST_TIMEOUT_MS = 10_000;
+const MAX_CLIENT_FRAME_BYTES = 16 * 1024 * 1024;
+
+const RETRYABLE_READ_METHODS = new Set<string>([
+  "getBufferSnapshot",
+  "readBuffer",
+  "getEditorState",
+  "listFolderFiles",
+]);
 
 export class AuthorityUnavailableError extends Error {
   readonly code = "authority_unavailable";
@@ -46,7 +54,6 @@ export class AuthorityIpcClient {
   private connectPromise: Promise<void> | undefined;
   private actorId: string | undefined;
   private nextRequestId = 1;
-  private buffer = "";
 
   constructor(options: AuthorityClientOptions) {
     this.options = options;
@@ -77,11 +84,7 @@ export class AuthorityIpcClient {
 
   close(): void {
     this.failAllPending(new AuthorityUnavailableError("Authority client closed."));
-    this.actorId = undefined;
-    if (this.socket) {
-      this.socket.destroy();
-      this.socket = undefined;
-    }
+    this.resetSocket();
   }
 
   async openFolder(folderPath: string): Promise<PersistedFolderRecord> {
@@ -116,6 +119,10 @@ export class AuthorityIpcClient {
       "createUntitled",
       content === undefined ? {} : { content },
     )) as OpenFileResult;
+  }
+
+  async closeBuffer(uri: DocumentUri): Promise<void> {
+    await this.call("closeBuffer", { uri });
   }
 
   async getBufferSnapshot(uri: DocumentUri): Promise<{
@@ -172,8 +179,14 @@ export class AuthorityIpcClient {
     })) as BufferEditOutcome;
   }
 
-  async saveBuffer(uri: DocumentUri): Promise<SaveBufferResult> {
-    return (await this.call("saveBuffer", { uri })) as SaveBufferResult;
+  async saveBuffer(
+    uri: DocumentUri,
+    options?: { readonly force?: boolean | undefined },
+  ): Promise<SaveBufferResult> {
+    return (await this.call("saveBuffer", {
+      uri,
+      ...(options?.force === undefined ? {} : { force: options.force }),
+    })) as SaveBufferResult;
   }
 
   async undo(uri: DocumentUri): Promise<BufferEditOutcome> {
@@ -212,7 +225,11 @@ export class AuthorityIpcClient {
     try {
       return await this.sendRequest(method, params);
     } catch (error) {
-      if (hadExistingConnection && error instanceof AuthorityUnavailableError) {
+      if (
+        hadExistingConnection &&
+        RETRYABLE_READ_METHODS.has(method) &&
+        error instanceof AuthorityUnavailableError
+      ) {
         this.resetSocket();
         return this.sendRequest(method, params);
       }
@@ -247,15 +264,15 @@ export class AuthorityIpcClient {
   }
 
   private openConnection(): Promise<void> {
-    const secret = readHandshakeSecret(this.options.endpoint.secretPath);
-    if (!secret) {
+    const credentials = readEndpointCredentials(this.options.endpoint.secretPath);
+    if (!credentials) {
       return Promise.reject(new AuthorityUnavailableError());
     }
 
     return new Promise<void>((resolve, reject) => {
       let settled = false;
-      const socket = net.createConnection(this.options.endpoint.socketPath);
-      this.buffer = "";
+      let lineBuffer = "";
+      const socket = net.createConnection(credentials.socketPath);
 
       const finishError = (error: Error): void => {
         if (settled) return;
@@ -306,7 +323,7 @@ export class AuthorityIpcClient {
           `${JSON.stringify({
             kind: "hello",
             protocolVersion: IPC_PROTOCOL_VERSION,
-            secret,
+            secret: credentials.secret,
             clientName: this.options.clientName,
             role: this.options.role,
             ...(this.options.subscribeEvents ? { subscribeEvents: true } : {}),
@@ -315,13 +332,20 @@ export class AuthorityIpcClient {
       });
 
       socket.on("data", (chunk: string) => {
-        this.buffer += chunk;
-        let newlineIndex = this.buffer.indexOf("\n");
+        lineBuffer += chunk;
+        let newlineIndex = lineBuffer.indexOf("\n");
         while (newlineIndex >= 0) {
-          const line = this.buffer.slice(0, newlineIndex);
-          this.buffer = this.buffer.slice(newlineIndex + 1);
+          if (newlineIndex > MAX_CLIENT_FRAME_BYTES) {
+            socket.destroy();
+            return;
+          }
+          const line = lineBuffer.slice(0, newlineIndex);
+          lineBuffer = lineBuffer.slice(newlineIndex + 1);
           handleIncomingLine(line);
-          newlineIndex = this.buffer.indexOf("\n");
+          newlineIndex = lineBuffer.indexOf("\n");
+        }
+        if (lineBuffer.length > MAX_CLIENT_FRAME_BYTES) {
+          socket.destroy();
         }
       });
 
@@ -330,7 +354,7 @@ export class AuthorityIpcClient {
           finishError(new AuthorityUnavailableError());
           return;
         }
-        this.handleDisconnect();
+        this.handleDisconnect(socket);
       });
 
       socket.on("close", () => {
@@ -338,7 +362,7 @@ export class AuthorityIpcClient {
           finishError(new AuthorityUnavailableError());
           return;
         }
-        this.handleDisconnect();
+        this.handleDisconnect(socket);
       });
     });
   }
@@ -368,7 +392,10 @@ export class AuthorityIpcClient {
     }
   }
 
-  private handleDisconnect(): void {
+  private handleDisconnect(closedSocket: net.Socket): void {
+    if (this.socket !== closedSocket) {
+      return;
+    }
     this.socket = undefined;
     this.actorId = undefined;
     this.failAllPending(new AuthorityUnavailableError("Lost connection to irudd-text."));

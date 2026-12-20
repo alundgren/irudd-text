@@ -16,9 +16,20 @@ export interface LocalIpcEndpoint {
   readonly stateDir: string;
 }
 
+export interface EndpointCredentials {
+  readonly socketPath: string;
+  readonly secret: string;
+}
+
 function sanitizeSegment(value: string): string {
   const cleaned = value.toLowerCase().replace(/[^a-z0-9_-]/g, "");
   return cleaned.length > 0 ? cleaned.slice(0, 24) : "user";
+}
+
+function stableUserTag(): string {
+  const rawName = os.userInfo().username;
+  const hash = crypto.createHash("sha256").update(rawName).digest("hex").slice(0, 8);
+  return `${sanitizeSegment(rawName)}-${hash}`;
 }
 
 export function resolveDefaultStateDir(profile: string = DEFAULT_PROFILE_NAME): string {
@@ -38,26 +49,23 @@ export function resolveLocalIpcEndpoint(options?: {
 }): LocalIpcEndpoint {
   const profile = sanitizeSegment(options?.profile ?? DEFAULT_PROFILE_NAME);
   const stateDir = options?.stateDir ?? resolveDefaultStateDir(profile);
-  const secretPath = options?.secretPath ?? path.join(stateDir, `${profile}.secret`);
+  const secretPath = options?.secretPath ?? path.join(stateDir, `${profile}.endpoint.json`);
 
   if (options?.socketPath) {
     return { profile, socketPath: options.socketPath, secretPath, stateDir };
   }
 
   if (process.platform === "win32") {
-    const userSegment = sanitizeSegment(os.userInfo().username);
     return {
       profile,
-      socketPath: `\\\\.\\pipe\\irudd-text-${userSegment}-${profile}`,
+      socketPath: `\\\\.\\pipe\\irudd-text-${stableUserTag()}-${profile}`,
       secretPath,
       stateDir,
     };
   }
 
   const uidSegment =
-    typeof process.getuid === "function"
-      ? String(process.getuid())
-      : sanitizeSegment(os.userInfo().username);
+    typeof process.getuid === "function" ? String(process.getuid()) : stableUserTag();
   const shortSocketDir = path.join(os.tmpdir(), `irudd-text-${uidSegment}`);
   return {
     profile,
@@ -72,24 +80,55 @@ export function ensureSocketDirectory(endpoint: LocalIpcEndpoint): void {
   if (process.platform !== "win32") {
     const socketDir = path.dirname(endpoint.socketPath);
     fs.mkdirSync(socketDir, { recursive: true, mode: SOCKET_DIR_MODE });
+    const stats = fs.lstatSync(socketDir);
+    if (stats.isSymbolicLink() || !stats.isDirectory()) {
+      throw new Error(`Unsafe socket directory: ${socketDir}`);
+    }
+    if (typeof process.getuid === "function" && stats.uid !== process.getuid()) {
+      throw new Error(`Socket directory is not owned by current user: ${socketDir}`);
+    }
     fs.chmodSync(socketDir, SOCKET_DIR_MODE);
   }
 }
 
-export function writeHandshakeSecret(secretPath: string): string {
+export function writeEndpointCredentialsAtomic(endpoint: LocalIpcEndpoint): string {
   const secret = crypto.randomBytes(32).toString("hex");
-  fs.mkdirSync(path.dirname(secretPath), { recursive: true, mode: SOCKET_DIR_MODE });
-  fs.writeFileSync(secretPath, secret, { encoding: "utf8", mode: SECRET_FILE_MODE });
-  if (process.platform !== "win32") {
-    fs.chmodSync(secretPath, SECRET_FILE_MODE);
+  const payload = JSON.stringify({ socketPath: endpoint.socketPath, secret });
+  const dir = path.dirname(endpoint.secretPath);
+  fs.mkdirSync(dir, { recursive: true, mode: SOCKET_DIR_MODE });
+  const tempPath = path.join(
+    dir,
+    `.endpoint-${process.pid}-${crypto.randomBytes(6).toString("hex")}.tmp`,
+  );
+  try {
+    fs.writeFileSync(tempPath, payload, { encoding: "utf8", mode: SECRET_FILE_MODE, flag: "wx" });
+    if (process.platform !== "win32") {
+      fs.chmodSync(tempPath, SECRET_FILE_MODE);
+    }
+    fs.renameSync(tempPath, endpoint.secretPath);
+  } catch (error) {
+    fs.rmSync(tempPath, { force: true });
+    throw error;
   }
   return secret;
 }
 
-export function readHandshakeSecret(secretPath: string): string | undefined {
+export function readEndpointCredentials(secretPath: string): EndpointCredentials | undefined {
   try {
-    const value = fs.readFileSync(secretPath, "utf8").trim();
-    return value.length > 0 ? value : undefined;
+    const raw = fs.readFileSync(secretPath, "utf8").trim();
+    if (raw.length === 0) {
+      return undefined;
+    }
+    const parsed = JSON.parse(raw) as { readonly socketPath?: unknown; readonly secret?: unknown };
+    if (
+      typeof parsed.socketPath !== "string" ||
+      parsed.socketPath.length === 0 ||
+      typeof parsed.secret !== "string" ||
+      parsed.secret.length === 0
+    ) {
+      return undefined;
+    }
+    return { socketPath: parsed.socketPath, secret: parsed.secret };
   } catch {
     return undefined;
   }

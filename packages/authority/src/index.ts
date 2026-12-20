@@ -24,6 +24,7 @@ export {
 } from "./fs/file-io.ts";
 export { inspectFolder, listFolderFiles, type InspectedFolder } from "./fs/folder-discovery.ts";
 export {
+  canonicalizeFilePath,
   documentUriToFilePath,
   filePathToDocumentUri,
   isDocumentUri,
@@ -32,11 +33,12 @@ export {
 export {
   clearStaleUnixSocket,
   ensureSocketDirectory,
-  readHandshakeSecret,
+  readEndpointCredentials,
   resolveDefaultStateDir,
   resolveLocalIpcEndpoint,
   verifyHandshakeSecret,
-  writeHandshakeSecret,
+  writeEndpointCredentialsAtomic,
+  type EndpointCredentials,
   type LocalIpcEndpoint,
 } from "./ipc/endpoint.ts";
 export { IPC_PROTOCOL_VERSION } from "./ipc/protocol.ts";

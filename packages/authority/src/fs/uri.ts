@@ -1,12 +1,30 @@
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { DocumentScheme, DocumentUri } from "@irudd-text/core";
 
 const VALID_SCHEMES = new Set<DocumentScheme>(["file", "untitled", "git"]);
 
+export function canonicalizeFilePath(absolutePath: string): string {
+  try {
+    return fs.realpathSync.native(absolutePath);
+  } catch {
+    const parent = path.dirname(absolutePath);
+    if (parent === absolutePath) {
+      return path.resolve(absolutePath);
+    }
+    const baseName = path.basename(absolutePath);
+    try {
+      return path.join(fs.realpathSync.native(parent), baseName);
+    } catch {
+      return path.resolve(absolutePath);
+    }
+  }
+}
+
 export function filePathToDocumentUri(filePath: string): DocumentUri {
-  const resolved = path.resolve(filePath);
-  return pathToFileURL(resolved).href as DocumentUri;
+  const canonical = canonicalizeFilePath(filePath);
+  return pathToFileURL(canonical).href as DocumentUri;
 }
 
 export function documentUriToFilePath(uri: DocumentUri): string | undefined {
@@ -31,10 +49,14 @@ export function isDocumentUri(value: string): value is DocumentUri {
 
 export function normalizeTargetToFilePath(pathOrUri: string): string | undefined {
   if (pathOrUri.startsWith("file:")) {
-    return documentUriToFilePath(pathOrUri as DocumentUri);
+    const fromUri = documentUriToFilePath(pathOrUri as DocumentUri);
+    return fromUri ? canonicalizeFilePath(fromUri) : undefined;
   }
   if (isDocumentUri(pathOrUri)) {
     return undefined;
   }
-  return path.resolve(pathOrUri);
+  if (!path.isAbsolute(pathOrUri)) {
+    throw new Error(`Path must be absolute: ${pathOrUri}`);
+  }
+  return canonicalizeFilePath(pathOrUri);
 }
