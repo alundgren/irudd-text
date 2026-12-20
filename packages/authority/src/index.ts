@@ -1,0 +1,53 @@
+export {
+  AuthorityService,
+  type AuthorityEvent,
+  type AuthorityOptions,
+  type BufferEditOutcome,
+  type EditorStateSnapshot,
+  type OpenBufferSummary,
+  type OpenFileResult,
+  type SaveBufferResult,
+} from "./authority/authority-service.ts";
+export {
+  formatBufferRead,
+  translateStructuredEdits,
+  type BufferReadResult,
+  type EditTranslationResult,
+  type StructuredBufferEdit,
+} from "./authority/edit-translation.ts";
+export { DiskWatcher } from "./fs/disk-watcher.ts";
+export {
+  readDiskFile,
+  serializeForDisk,
+  writeDiskFileAtomic,
+  type DiskFileRead,
+} from "./fs/file-io.ts";
+export { inspectFolder, listFolderFiles, type InspectedFolder } from "./fs/folder-discovery.ts";
+export {
+  documentUriToFilePath,
+  filePathToDocumentUri,
+  isDocumentUri,
+  normalizeTargetToFilePath,
+} from "./fs/uri.ts";
+export {
+  clearStaleUnixSocket,
+  ensureSocketDirectory,
+  readHandshakeSecret,
+  resolveDefaultStateDir,
+  resolveLocalIpcEndpoint,
+  verifyHandshakeSecret,
+  writeHandshakeSecret,
+  type LocalIpcEndpoint,
+} from "./ipc/endpoint.ts";
+export { IPC_PROTOCOL_VERSION } from "./ipc/protocol.ts";
+export {
+  AuthorityIpcClient,
+  AuthorityUnavailableError,
+  type AuthorityClientOptions,
+} from "./ipc/rpc-client.ts";
+export { startAuthorityIpcServer, type AuthorityIpcServer } from "./ipc/rpc-server.ts";
+export {
+  RecoveryStore,
+  type PersistedFolderRecord,
+  type PersistedRecoveryBuffer,
+} from "./persistence/recovery-store.ts";

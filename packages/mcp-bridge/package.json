@@ -1,0 +1,17 @@
+{
+  "name": "@irudd-text/mcp-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@irudd-text/authority": "workspace:*",
+    "@irudd-text/core": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:"
+  }
+}
