@@ -5,6 +5,7 @@ import {
   applyDiskUpdate,
   createDocumentState,
   createSelection,
+  replaceTextWithDiskContent,
   resolveDiskConflictKeepBuffer,
   resolveDiskConflictReload,
   updateActorSelection,
@@ -358,30 +359,22 @@ export class AuthorityService {
 
     const filePath = documentUriToFilePath(state.uri);
     const freshDisk = filePath ? await tryReadDiskFile(filePath) : undefined;
+    const latest = this.requireBuffer(state.uri);
     if (freshDisk) {
       this.preferredSaveEndings.set(state.uri, freshDisk.preferredSaveLineEnding);
-      const latest = this.requireBuffer(state.uri);
-      const cleanLatest: DocumentState = { ...latest, dirty: false, diskConflict: undefined };
-      const outcome = applyDiskUpdate(cleanLatest, freshDisk.rawContent, Date.now(), {
-        hasBom: freshDisk.hasBom,
-      });
-      if (outcome.kind === "applied") {
-        this.commitState(outcome.state, outcome.commit);
-      } else {
-        this.buffers.set(state.uri, outcome.state);
-        persistDocumentRecovery(this.store, outcome.state);
-      }
-      return summarizeBuffer(outcome.state);
     }
-
-    const fallback = resolveDiskConflictReload(state);
-    if (fallback.kind === "applied") {
-      this.commitState(fallback.state, fallback.commit);
+    const outcome = freshDisk
+      ? replaceTextWithDiskContent(latest, freshDisk.rawContent, Date.now(), {
+          hasBom: freshDisk.hasBom,
+        })
+      : resolveDiskConflictReload(latest);
+    if (outcome.kind === "applied") {
+      this.commitState(outcome.state, outcome.commit);
     } else {
-      this.buffers.set(state.uri, fallback.state);
-      persistDocumentRecovery(this.store, fallback.state);
+      this.buffers.set(state.uri, outcome.state);
+      persistDocumentRecovery(this.store, outcome.state);
     }
-    return summarizeBuffer(fallback.state);
+    return summarizeBuffer(outcome.state);
   }
 
   updateSelection(uri: DocumentUri, actorId: ActorId, selection: SelectionRange): void {

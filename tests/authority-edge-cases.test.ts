@@ -420,3 +420,33 @@ describe("IPC single-instance safety and non-retry of mutations", () => {
     }
   });
 });
+
+describe("reload from disk", () => {
+  it("replaces unsaved text with the file, even when the file still matches the last save", async () => {
+    const root = await makeTempDir("irudd-reload-");
+    const filePath = path.join(root, "reload.txt");
+    await fs.writeFile(filePath, "on disk\n", "utf8");
+
+    const authority = new AuthorityService({
+      stateDir: path.join(root, "state"),
+      enableDiskWatcher: false,
+    });
+    try {
+      const opened = await authority.openFile(filePath);
+      authority.applyRawChanges({
+        uri: opened.uri,
+        actorId: HUMAN_ACTOR_ID,
+        baseRev: opened.rev,
+        changes: [{ from: 0, to: 0, insert: "typed " }],
+      });
+
+      const reloaded = await authority.resolveDiskConflict(opened.uri, "reload_disk");
+
+      expect(authority.getBufferSnapshot(opened.uri)?.content).toBe("on disk\n");
+      expect(reloaded.dirty).toBe(false);
+      expect(reloaded.hasDiskConflict).toBe(false);
+    } finally {
+      authority.close();
+    }
+  });
+});

@@ -554,6 +554,22 @@ export function markDocumentSavedAt(
   };
 }
 
+export function replaceTextWithDiskContent(
+  state: DocumentState,
+  rawDiskContent: string,
+  timestampMs: number = Date.now(),
+  options?: { readonly hasBom?: boolean | undefined },
+): DiskUpdateOutcome {
+  const asIfCurrentTextWereSaved: DocumentState = {
+    ...state,
+    dirty: false,
+    lastSavedRev: state.rev,
+    lastSavedContent: state.text.toString(),
+    diskConflict: undefined,
+  };
+  return applyDiskUpdate(asIfCurrentTextWereSaved, rawDiskContent, timestampMs, options);
+}
+
 export function resolveDiskConflictReload(
   state: DocumentState,
   timestampMs: number = Date.now(),
@@ -561,12 +577,7 @@ export function resolveDiskConflictReload(
   if (!state.diskConflict) {
     return { kind: "unchanged", state };
   }
-  const cleanState: DocumentState = {
-    ...state,
-    dirty: false,
-    diskConflict: undefined,
-  };
-  return applyDiskUpdate(cleanState, state.diskConflict.diskContent, timestampMs);
+  return replaceTextWithDiskContent(state, state.diskConflict.diskContent, timestampMs);
 }
 
 export function reconstructTextAtRev(state: DocumentState, targetRev: number): Text | undefined {
