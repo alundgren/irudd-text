@@ -245,3 +245,39 @@ describe("EditorController IME gating, settlement, and surrogate safety", () => 
     expect(resyncCalls).toBe(1);
   });
 });
+
+describe("EditorController ordered actions", () => {
+  it("holds ordered actions until composition ends and drops unstarted actions on resync", async () => {
+    const outbound: OutboundLocalEdit[] = [];
+    const ran: string[] = [];
+    const controller = new EditorController({
+      uri: "file:///workspace/barrier.txt",
+      content: "",
+      rev: 0,
+      sessionPrefix: "win-barrier",
+      onSendEdit: (edit) => outbound.push(edit),
+      onRequestResync: () => undefined,
+    });
+
+    controller.beginComposition();
+    controller.replaceSelection("a");
+    const firstAction = controller.enqueueOrderedAction(async () => {
+      ran.push("first");
+    });
+    controller.replaceSelection("b");
+    expect(outbound.length).toBe(0);
+    expect(ran).toEqual([]);
+
+    controller.endComposition();
+    expect(outbound.length).toBe(1);
+    expect(outbound[0]!.changes).toEqual([{ from: 0, to: 0, insert: "a" }]);
+    expect(ran).toEqual([]);
+
+    controller.resync("server", 5);
+    await firstAction;
+    await controller.whenSettled();
+    expect(ran).toEqual([]);
+    expect(controller.hasPendingEdits).toBe(false);
+    expect(controller.text.toString()).toBe("server");
+  });
+});

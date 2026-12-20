@@ -268,19 +268,21 @@ export class DesktopSession {
       return;
     }
     const targetUri = this.currentUri;
-    await this.currentController.whenSettled();
-    if (this.currentUri !== targetUri) {
-      return;
-    }
-    try {
-      if (direction === "undo") {
-        await this.bridge.undo(targetUri);
-      } else {
-        await this.bridge.redo(targetUri);
+    const controller = this.currentController;
+    await controller.enqueueOrderedAction(async () => {
+      if (this.currentUri !== targetUri || this.authorityDisconnected) {
+        return;
       }
-    } catch (error) {
-      this.emitStatus(formatError(error));
-    }
+      try {
+        if (direction === "undo") {
+          await this.bridge.undo(targetUri);
+        } else {
+          await this.bridge.redo(targetUri);
+        }
+      } catch (error) {
+        this.emitStatus(formatError(error));
+      }
+    });
   }
 
   private async resyncCurrentBuffer(): Promise<void> {
@@ -421,7 +423,13 @@ export class DesktopSession {
       event.actorId === HUMAN_ACTOR_ID &&
       (event.clientEditId === undefined ||
         !event.clientEditId.startsWith(`${this.sessionPrefix}-`));
-    if (isAuthorityHumanAction && this.currentController && this.currentSurface) {
+    if (
+      isAuthorityHumanAction &&
+      this.currentController &&
+      this.currentSurface &&
+      !this.currentController.hasUnconfirmedLocalEdits &&
+      !this.currentController.isComposing
+    ) {
       this.currentController.setSelection(event.humanSelection);
       this.currentSurface.revealSelection("nearest");
     }

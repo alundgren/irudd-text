@@ -68,11 +68,15 @@ export {
 export {
   applyLocalReplicaEdit,
   createOptimisticReplica,
+  hasPendingReplicaEdits,
+  queueReplicaBarrier,
   reconcileAuthorityCommit,
   resyncReplica,
   setReplicaSelection,
   takeOutboundReplicaEdit,
+  takeReplicaBarrier,
   type InFlightLocalEdit,
   type OptimisticReplica,
   type OutboundLocalEdit,
+  type PendingReplicaItem,
 } from "./sync/optimistic-replica.ts";
