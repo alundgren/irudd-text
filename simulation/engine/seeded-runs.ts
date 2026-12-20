@@ -1,17 +1,9 @@
-const SEED_VARIABLE = "IRUDD_FUZZ_SEED";
-const RUN_COUNT_VARIABLE = "IRUDD_FUZZ_RUNS";
+const SEED_VARIABLE = "IRUDD_SIMULATION_SEED";
+const RUN_COUNT_VARIABLE = "IRUDD_SIMULATION_RUNS";
 const FIRST_DEFAULT_SEED = 1;
 const MAX_SHRINK_ATTEMPTS = 400;
 const MINIMUM_TIMEOUT_MS = 30_000;
 const TIMEOUT_PER_SEED_MS = 100;
-
-export class InvariantViolation extends Error {}
-
-export function requireInvariant(holds: boolean, describe: () => string): asserts holds {
-  if (!holds) {
-    throw new InvariantViolation(describe());
-  }
-}
 
 function readWholeNumber(variableName: string): number | undefined {
   const raw = process.env[variableName];
@@ -25,7 +17,7 @@ function readWholeNumber(variableName: string): number | undefined {
   return parsed;
 }
 
-export function fuzzSeeds(defaultRunCount: number): readonly number[] {
+export function seedsToRun(defaultRunCount: number): readonly number[] {
   const replaySeed = readWholeNumber(SEED_VARIABLE);
   if (replaySeed !== undefined) {
     return [replaySeed];
@@ -34,17 +26,17 @@ export function fuzzSeeds(defaultRunCount: number): readonly number[] {
   return Array.from({ length: runCount }, (_, index) => FIRST_DEFAULT_SEED + index);
 }
 
-export function fuzzTimeoutMs(seeds: readonly number[]): number {
+export function timeoutForSeeds(seeds: readonly number[]): number {
   return Math.max(MINIMUM_TIMEOUT_MS, seeds.length * TIMEOUT_PER_SEED_MS);
 }
 
-export type ScenarioRun<Action> = (actions: readonly Action[]) => Promise<string | undefined>;
+export type ScenarioRun<Step> = (steps: readonly Step[]) => Promise<string | undefined>;
 
-export async function findSmallestFailingActions<Action>(
-  failingActions: readonly Action[],
-  run: ScenarioRun<Action>,
-): Promise<{ readonly actions: readonly Action[]; readonly failure: string }> {
-  let smallest = failingActions;
+export async function findSmallestFailingSteps<Step>(
+  failingSteps: readonly Step[],
+  run: ScenarioRun<Step>,
+): Promise<{ readonly steps: readonly Step[]; readonly failure: string }> {
+  let smallest = failingSteps;
   let failure =
     (await run(smallest)) ?? "The failure did not repeat when the scenario was replayed.";
   let attempts = 0;
@@ -68,30 +60,30 @@ export async function findSmallestFailingActions<Action>(
       chunkLength = Math.floor(chunkLength / 2);
     }
   }
-  return { actions: smallest, failure };
+  return { steps: smallest, failure };
 }
 
-export async function expectNoFailingSeed<Action>(options: {
+export async function expectNoFailingSeed<Step>(options: {
   readonly testFile: string;
   readonly seeds: readonly number[];
-  readonly generate: (seed: number) => readonly Action[];
-  readonly run: ScenarioRun<Action>;
+  readonly generate: (seed: number) => readonly Step[];
+  readonly run: ScenarioRun<Step>;
 }): Promise<void> {
   for (const seed of options.seeds) {
-    const actions = options.generate(seed);
-    const failure = await options.run(actions);
+    const steps = options.generate(seed);
+    const failure = await options.run(steps);
     if (failure === undefined) {
       continue;
     }
-    const shrunk = await findSmallestFailingActions(actions, options.run);
+    const shrunk = await findSmallestFailingSteps(steps, options.run);
     throw new Error(
       [
-        `Seed ${seed} broke a rule after shrinking ${actions.length} steps to ${shrunk.actions.length}.`,
+        `Seed ${seed} broke a rule after shrinking ${steps.length} steps to ${shrunk.steps.length}.`,
         "",
         shrunk.failure,
         "",
         "Steps that reproduce it:",
-        ...shrunk.actions.map((action, index) => `  ${index + 1}. ${JSON.stringify(action)}`),
+        ...shrunk.steps.map((step, index) => `  ${index + 1}. ${JSON.stringify(step)}`),
         "",
         `Replay: ${SEED_VARIABLE}=${seed} vp test run ${options.testFile}`,
         `More seeds: ${RUN_COUNT_VARIABLE}=5000 vp test run ${options.testFile}`,

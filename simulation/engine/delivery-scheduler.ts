@@ -8,6 +8,12 @@ interface QueuedDelivery extends PendingDelivery {
   readonly queuedOrder: number;
 }
 
+export function waitForPendingWork(): Promise<void> {
+  return new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+}
+
 export class DeliveryScheduler {
   private readonly lanes = new Map<string, QueuedDelivery[]>();
   private nextQueuedOrder = 0;

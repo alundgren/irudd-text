@@ -1,25 +1,25 @@
 import fs from "node:fs/promises";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import {
-  startDesktopSessionHarness,
+  startWindowOverRealIpc,
   waitUntil,
-  type DesktopSessionHarness,
-} from "./support/desktop-session-harness.ts";
+  type WindowOverRealIpc,
+} from "../simulation/window/window-over-real-ipc.ts";
 
 const THREE_LINES = "alpha\nbeta\ngamma\n";
 
-let harness: DesktopSessionHarness | undefined;
+let openWindow: WindowOverRealIpc | undefined;
 
 async function openEditor(
   files: Readonly<Record<string, string>> = { "notes.txt": THREE_LINES },
-): Promise<DesktopSessionHarness> {
-  harness = await startDesktopSessionHarness({ files, open: Object.keys(files)[0]! });
-  return harness;
+): Promise<WindowOverRealIpc> {
+  openWindow = await startWindowOverRealIpc({ files, open: Object.keys(files)[0]! });
+  return openWindow;
 }
 
 afterEach(async () => {
-  await harness?.close();
-  harness = undefined;
+  await openWindow?.close();
+  openWindow = undefined;
 });
 
 describe("desktop session against a real in-process authority", () => {

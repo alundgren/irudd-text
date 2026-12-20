@@ -1,6 +1,6 @@
 import path from "node:path";
-import type { DiskFiles } from "../../packages/authority/src/index.ts";
-import type { DeliveryScheduler } from "./delivery-scheduler.ts";
+import type { DiskFiles } from "@irudd-text/authority";
+import type { DeliveryScheduler } from "../engine/delivery-scheduler.ts";
 
 const WATCHER_NOTIFICATIONS = "6 file watcher";
 const DISK_OPERATION_LANE_PREFIX = "7 disk operation ";

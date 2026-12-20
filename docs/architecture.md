@@ -12,6 +12,9 @@
   from the filesystem.
 - **Local agent bridge:** Presents the authority to local coding agents as an
   MCP server, connecting over local IPC.
+- **Simulation:** A host for tests. Runs the authority, the editor view, and
+  the renderer's window logic in one process and stands in for the disk, the
+  IPC connection, and the clock. Nothing in the product depends on it.
 
 ## Boundaries
 
@@ -39,6 +42,18 @@ state, layouts, and caches survive path changes.
 - **One file operation at a time:** Saving, following a file change, and
   reloading run one after another per file, so none of them acts on an old
   read of that file.
+
+### Simulation
+
+- **Real parts, stand-in surroundings:** The parts under test are the ones the
+  app ships. Only what surrounds them is replaced, so a passing run says
+  something about the product and not about a copy of it.
+- **Order is an input:** A test can hold back every disk read and write,
+  message, and event and release them in the order it chooses, so a timing
+  failure replays the same way every time.
+- **Models do not reuse product logic:** A model states what must be true, such
+  as which text counts as saved, in its own terms. A model that asked the
+  product would agree with the product's bugs.
 
 ### View ownership
 

@@ -165,11 +165,34 @@ const contractOnlyRule = defineRule({
   },
 });
 
+const testFilesOnlyRule = defineRule({
+  meta: {
+    type: "problem",
+    docs: {
+      description: "Require every file under tests/ to be a *.test.ts file.",
+    },
+  },
+  create(context) {
+    return {
+      Program(rawNode) {
+        if (!context.filename.endsWith(".test.ts")) {
+          context.report({
+            node: rawNode as never,
+            message:
+              "tests/ holds *.test.ts files only. Keep a helper used by one test inside that test, and put anything shared by several tests in simulation/.",
+          });
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: "guardrails" },
   rules: {
     "no-comments": noCommentsRule,
     "barrel-only": barrelOnlyRule,
     "contract-only": contractOnlyRule,
+    "test-files-only": testFilesOnlyRule,
   },
 });

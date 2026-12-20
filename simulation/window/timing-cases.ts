@@ -1,11 +1,11 @@
-import type { SessionFuzzAction } from "./session-fuzz-actions.ts";
+import type { WindowStep } from "./steps.ts";
 
-export interface SessionTimingCase {
+export interface WindowTimingCase {
   readonly name: string;
-  readonly steps: readonly SessionFuzzAction[];
+  readonly steps: readonly WindowStep[];
 }
 
-export const SESSION_TIMING_CASES: readonly SessionTimingCase[] = [
+export const WINDOW_TIMING_CASES: readonly WindowTimingCase[] = [
   {
     name: "keeps text typed while the next buffer is still loading",
     steps: [

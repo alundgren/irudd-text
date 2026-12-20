@@ -1,11 +1,15 @@
 import { describe, it } from "vite-plus/test";
-import { generateAuthorityActions } from "./support/authority-fuzz-actions.ts";
-import { runAuthorityScenario } from "./support/authority-fuzz-world.ts";
-import { expectNoFailingSeed, fuzzSeeds, fuzzTimeoutMs } from "./support/fuzz-runner.ts";
+import { generateAuthoritySteps } from "../simulation/authority/steps.ts";
+import { runAuthorityScenario } from "../simulation/authority/world.ts";
+import {
+  expectNoFailingSeed,
+  seedsToRun,
+  timeoutForSeeds,
+} from "../simulation/engine/seeded-runs.ts";
 
 const DEFAULT_SEED_COUNT = 100;
 const STEPS_PER_SEED = 40;
-const seeds = fuzzSeeds(DEFAULT_SEED_COUNT);
+const seeds = seedsToRun(DEFAULT_SEED_COUNT);
 
 describe("authority rules under random orders of editing, saving, disk changes and restarts", () => {
   it(
@@ -14,10 +18,10 @@ describe("authority rules under random orders of editing, saving, disk changes a
       await expectNoFailingSeed({
         testFile: "tests/authority-state-machine.test.ts",
         seeds,
-        generate: (seed) => generateAuthorityActions(seed, STEPS_PER_SEED),
+        generate: (seed) => generateAuthoritySteps(seed, STEPS_PER_SEED),
         run: runAuthorityScenario,
       });
     },
-    fuzzTimeoutMs(seeds),
+    timeoutForSeeds(seeds),
   );
 });

@@ -30,10 +30,40 @@ const CROSS_PACKAGE_RELATIVE_PATHS: RestrictedImportPattern = {
     "Import another workspace package by its package name so the layer rules can see the dependency.",
 };
 
-function layerImportRule(
-  forbidden: readonly RestrictedImportPattern[],
-): ["error", { patterns: RestrictedImportPattern[] }] {
-  return ["error", { patterns: [...forbidden, CROSS_PACKAGE_RELATIVE_PATHS] }];
+const SIMULATION_IMPORTS: RestrictedImportPattern = {
+  group: ["@irudd-text/simulation", "@irudd-text/simulation/*", "**/simulation/**"],
+  message:
+    "Product code must not import the simulation. The simulation hosts the product for tests, never the other way round.",
+};
+
+const RELATIVE_PATHS_INTO_PRODUCT: RestrictedImportPattern = {
+  group: ["**/packages/**", "**/apps/**"],
+  message:
+    "Import a workspace package by its package name so the layer rules can see the dependency.",
+};
+
+const PARTS_THE_SIMULATION_DOES_NOT_HOST: RestrictedImportPattern = {
+  group: [
+    "electron",
+    "@irudd-text/desktop/src/main/**",
+    "@irudd-text/desktop/src/preload/**",
+    "**/tests/**",
+  ],
+  message:
+    "The simulation hosts the authority, the editor view and the renderer's window logic in one Node process. Electron, the desktop main and preload processes, and test files stay out.",
+};
+
+type ImportRule = ["error", { patterns: RestrictedImportPattern[] }];
+
+function layerImportRule(forbidden: readonly RestrictedImportPattern[]): ImportRule {
+  return ["error", { patterns: [...forbidden, CROSS_PACKAGE_RELATIVE_PATHS, SIMULATION_IMPORTS] }];
+}
+
+function simulationImportRule(forbidden: readonly RestrictedImportPattern[]): ImportRule {
+  return [
+    "error",
+    { patterns: [...forbidden, PARTS_THE_SIMULATION_DOES_NOT_HOST, RELATIVE_PATHS_INTO_PRODUCT] },
+  ];
 }
 
 export default defineConfig({
@@ -163,6 +193,48 @@ export default defineConfig({
                 "The Electron main and preload processes have no DOM; the editor view belongs to the renderer.",
             },
           ]),
+        },
+      },
+      {
+        files: ["simulation/**"],
+        rules: {
+          "no-restricted-imports": simulationImportRule([]),
+        },
+      },
+      {
+        files: ["simulation/engine/**"],
+        rules: {
+          "no-restricted-imports": simulationImportRule([
+            {
+              group: ["@irudd-text/*", "../**", "vite-plus/*"],
+              message:
+                "The simulation engine knows nothing about irudd-text or the test runner: it only picks seeds, shrinks failing runs and decides what is delivered next.",
+            },
+          ]),
+        },
+      },
+      {
+        files: ["simulation/**/model.ts"],
+        rules: {
+          "no-restricted-imports": simulationImportRule([
+            {
+              group: ["@irudd-text/*"],
+              allowTypeImports: true,
+              message:
+                "A model says what must be true without running the product's own logic, so it may import product types only.",
+            },
+            {
+              group: ["node:*", "vite-plus/*", "../fakes/**"],
+              message:
+                "A model is plain bookkeeping: no disk, no clock, no test runner and no stand-ins.",
+            },
+          ]),
+        },
+      },
+      {
+        files: ["tests/**"],
+        rules: {
+          "guardrails/test-files-only": "error",
         },
       },
       {

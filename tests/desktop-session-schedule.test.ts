@@ -1,11 +1,15 @@
 import { describe, it } from "vite-plus/test";
-import { expectNoFailingSeed, fuzzSeeds, fuzzTimeoutMs } from "./support/fuzz-runner.ts";
-import { generateSessionActions } from "./support/session-fuzz-actions.ts";
-import { runSessionScenario } from "./support/session-fuzz-scenario.ts";
+import {
+  expectNoFailingSeed,
+  seedsToRun,
+  timeoutForSeeds,
+} from "../simulation/engine/seeded-runs.ts";
+import { runWindowScenario } from "../simulation/window/scenario.ts";
+import { generateWindowSteps } from "../simulation/window/steps.ts";
 
 const DEFAULT_SEED_COUNT = 100;
 const STEPS_PER_SEED = 80;
-const seeds = fuzzSeeds(DEFAULT_SEED_COUNT);
+const seeds = seedsToRun(DEFAULT_SEED_COUNT);
 
 describe("window, authority and agent under random message and disk timing", () => {
   it(
@@ -14,10 +18,10 @@ describe("window, authority and agent under random message and disk timing", () 
       await expectNoFailingSeed({
         testFile: "tests/desktop-session-schedule.test.ts",
         seeds,
-        generate: (seed) => generateSessionActions(seed, STEPS_PER_SEED),
-        run: runSessionScenario,
+        generate: (seed) => generateWindowSteps(seed, STEPS_PER_SEED),
+        run: runWindowScenario,
       });
     },
-    fuzzTimeoutMs(seeds),
+    timeoutForSeeds(seeds),
   );
 });

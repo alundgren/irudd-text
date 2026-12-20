@@ -1,10 +1,10 @@
-import type { StructuredBufferEdit } from "../../packages/authority/src/index.ts";
-import { createSeededRandom, type SeededRandom } from "./seeded-random.ts";
+import type { StructuredBufferEdit } from "@irudd-text/authority";
+import { createSeededRandom, type SeededRandom } from "../engine/seeded-random.ts";
 
-export const FUZZ_FILE_COUNT = 2;
+export const AUTHORITY_WORLD_FILE_COUNT = 2;
 export const MAX_REVISIONS_BEHIND = 3;
 
-export type FuzzActor = "human" | "agent";
+export type StepActor = "human" | "agent";
 
 interface ClockAdvance {
   readonly clockAdvanceMs: number;
@@ -18,7 +18,7 @@ interface TextEdit {
   readonly revisionsBehind: number;
 }
 
-export type AuthorityFuzzAction = ClockAdvance &
+export type AuthorityStep = ClockAdvance &
   (
     | { readonly kind: "open"; readonly file: number }
     | { readonly kind: "close"; readonly file: number }
@@ -32,7 +32,7 @@ export type AuthorityFuzzAction = ClockAdvance &
         readonly useStaleLoadId: boolean;
         readonly asLineMatch: boolean;
       } & TextEdit)
-    | { readonly kind: "undo" | "redo"; readonly file: number; readonly actor: FuzzActor }
+    | { readonly kind: "undo" | "redo"; readonly file: number; readonly actor: StepActor }
     | { readonly kind: "save"; readonly file: number; readonly force: boolean }
     | { readonly kind: "externalWrite"; readonly file: number; readonly content: string }
     | { readonly kind: "syncFromDisk"; readonly file: number }
@@ -44,9 +44,9 @@ export type AuthorityFuzzAction = ClockAdvance &
     | { readonly kind: "restart" }
   );
 
-type ActionKind = AuthorityFuzzAction["kind"];
+type StepKind = AuthorityStep["kind"];
 
-const ACTION_WEIGHTS: readonly (readonly [ActionKind, number])[] = [
+const STEP_WEIGHTS: readonly (readonly [StepKind, number])[] = [
   ["open", 12],
   ["close", 3],
   ["humanEdit", 22],
@@ -59,7 +59,7 @@ const ACTION_WEIGHTS: readonly (readonly [ActionKind, number])[] = [
   ["resolveConflict", 8],
   ["restart", 3],
 ];
-const TOTAL_ACTION_WEIGHT = ACTION_WEIGHTS.reduce((total, [, weight]) => total + weight, 0);
+const TOTAL_STEP_WEIGHT = STEP_WEIGHTS.reduce((total, [, weight]) => total + weight, 0);
 
 const DISK_CONTENTS = ["", "a\n", "b\n", "a\nb\n", "ab", "a\r\nb\r\n"] as const;
 const INSERTED_TEXTS = ["a", "b", "\n", "ab", " ", ""] as const;
@@ -74,9 +74,9 @@ const TYPING_AT_CARET_CHANCE = 0.5;
 const AGENT_ACTS_CHANCE = 0.4;
 const FIRST_FILE_CHANCE = 0.75;
 
-function pickActionKind(random: SeededRandom): ActionKind {
-  let remaining = random.fraction() * TOTAL_ACTION_WEIGHT;
-  for (const [kind, weight] of ACTION_WEIGHTS) {
+function pickStepKind(random: SeededRandom): StepKind {
+  let remaining = random.fraction() * TOTAL_STEP_WEIGHT;
+  for (const [kind, weight] of STEP_WEIGHTS) {
     remaining -= weight;
     if (remaining < 0) {
       return kind;
@@ -97,9 +97,11 @@ function generateTextEdit(random: SeededRandom, file: number): TextEdit {
   };
 }
 
-function generateAction(random: SeededRandom): AuthorityFuzzAction {
-  const kind = pickActionKind(random);
-  const file = random.chance(FIRST_FILE_CHANCE) ? 0 : 1 + random.integerBelow(FUZZ_FILE_COUNT - 1);
+function generateStep(random: SeededRandom): AuthorityStep {
+  const kind = pickStepKind(random);
+  const file = random.chance(FIRST_FILE_CHANCE)
+    ? 0
+    : 1 + random.integerBelow(AUTHORITY_WORLD_FILE_COUNT - 1);
   const clockAdvanceMs = random.pick(CLOCK_ADVANCES_MS);
   switch (kind) {
     case "humanEdit":
@@ -144,30 +146,27 @@ function generateAction(random: SeededRandom): AuthorityFuzzAction {
   }
 }
 
-export function generateAuthorityActions(
-  seed: number,
-  stepCount: number,
-): readonly AuthorityFuzzAction[] {
+export function generateAuthoritySteps(seed: number, stepCount: number): readonly AuthorityStep[] {
   const random = createSeededRandom(seed);
-  return Array.from({ length: stepCount }, () => generateAction(random));
+  return Array.from({ length: stepCount }, () => generateStep(random));
 }
 
 export function buildAgentEdit(
   baseText: string,
   from: number,
   to: number,
-  action: { readonly asLineMatch: boolean; readonly insert: string },
+  step: { readonly asLineMatch: boolean; readonly insert: string },
 ): { readonly edit: StructuredBufferEdit; readonly editedText: string } {
   const lineOccurringOnce = baseText
     .split("\n")
     .find((line) => line.length > 0 && baseText.split(line).length === 2);
-  if (action.asLineMatch && lineOccurringOnce !== undefined) {
-    const newText = `${lineOccurringOnce}${action.insert}`;
+  if (step.asLineMatch && lineOccurringOnce !== undefined) {
+    const newText = `${lineOccurringOnce}${step.insert}`;
     return {
       edit: { kind: "match", oldText: lineOccurringOnce, newText },
       editedText: baseText.replace(lineOccurringOnce, () => newText),
     };
   }
-  const editedText = baseText.slice(0, from) + action.insert + baseText.slice(to);
+  const editedText = baseText.slice(0, from) + step.insert + baseText.slice(to);
   return { edit: { kind: "replace", text: editedText }, editedText };
 }

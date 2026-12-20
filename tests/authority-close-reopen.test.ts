@@ -1,76 +1,28 @@
-import fs from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { AuthorityService, filePathToDocumentUri } from "../packages/authority/src/index.ts";
-import { HUMAN_ACTOR_ID, type DocumentUri } from "../packages/core/src/index.ts";
-import { DeliveryScheduler } from "./support/delivery-scheduler.ts";
-import { ScheduledDisk } from "./support/scheduled-disk.ts";
+import { filePathToDocumentUri } from "../packages/authority/src/index.ts";
+import { HUMAN_ACTOR_ID } from "../packages/core/src/index.ts";
+import {
+  startAuthorityOnScheduledDisk,
+  type AuthorityOnScheduledDisk,
+} from "../simulation/authority/authority-on-scheduled-disk.ts";
 
 const FILE_NAME = "notes.txt";
 const WATCHER_NOTICE = `watcher notices ${FILE_NAME}`;
 
-interface AuthorityWithTimedDisk {
-  readonly authority: AuthorityService;
-  readonly disk: ScheduledDisk;
-  readonly filePath: string;
-  readonly uri: DocumentUri;
-  readonly deliver: (...labels: readonly string[]) => Promise<void>;
-  readonly deliverEverything: () => Promise<void>;
-  readonly bufferText: () => string | undefined;
-}
-
-const cleanups: (() => Promise<void>)[] = [];
+let host: AuthorityOnScheduledDisk | undefined;
 
 afterEach(async () => {
-  while (cleanups.length > 0) {
-    await cleanups.pop()!();
-  }
+  await host?.dispose();
+  host = undefined;
 });
 
-function waitForPendingWork(): Promise<void> {
-  return new Promise((resolve) => {
-    setImmediate(resolve);
-  });
-}
-
-async function openFileWithTimedDisk(initialFileText: string): Promise<AuthorityWithTimedDisk> {
-  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "irudd-close-reopen-")));
-  const scheduler = new DeliveryScheduler();
-  const disk = new ScheduledDisk(scheduler);
-  const filePath = path.join(root, FILE_NAME);
-  const authority = new AuthorityService({
-    stateDir: path.join(root, "state"),
-    diskFiles: disk.diskFiles,
-    watchFile: (watchedPath, onChange) => disk.watchFile(watchedPath, onChange),
-  });
-  cleanups.push(async () => {
-    authority.close();
-    await fs.rm(root, { recursive: true, force: true });
-  });
+async function openFileWithTimedDisk(initialFileText: string) {
+  const started = await startAuthorityOnScheduledDisk({ [FILE_NAME]: initialFileText });
+  host = started;
+  const { authority, disk, deliver, deliverEverything } = started;
+  const filePath = started.pathOf(FILE_NAME);
   const uri = filePathToDocumentUri(filePath);
 
-  const deliverEverything = async (): Promise<void> => {
-    for (;;) {
-      await waitForPendingWork();
-      if (scheduler.deliverOldestReady() === undefined) {
-        return;
-      }
-    }
-  };
-  const deliver = async (...labels: readonly string[]): Promise<void> => {
-    for (const label of labels) {
-      await waitForPendingWork();
-      if (scheduler.deliverOldestReadyLabelled(label) === undefined) {
-        throw new Error(
-          `"${label}" is not waiting. Waiting now: ${scheduler.readyLabels().join(", ")}`,
-        );
-      }
-    }
-    await waitForPendingWork();
-  };
-
-  disk.writeNow(filePath, initialFileText);
   await deliverEverything();
   const opening = authority.openFile(filePath);
   await deliverEverything();

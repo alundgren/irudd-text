@@ -1,12 +1,12 @@
-import { createSeededRandom, type SeededRandom } from "./seeded-random.ts";
+import { createSeededRandom, type SeededRandom } from "../engine/seeded-random.ts";
 
-export const SESSION_FUZZ_FILE_COUNT = 2;
+export const WINDOW_WORLD_FILE_COUNT = 2;
 
 interface ClockAdvance {
   readonly clockAdvanceMs: number;
 }
 
-export type SessionFuzzAction = ClockAdvance &
+export type WindowStep = ClockAdvance &
   (
     | { readonly kind: "deliver"; readonly laneFraction: number }
     | {
@@ -33,9 +33,9 @@ export type SessionFuzzAction = ClockAdvance &
     | { readonly kind: "externalWrite"; readonly file: number; readonly content: string }
   );
 
-type ActionKind = Exclude<SessionFuzzAction["kind"], "deliverNamed">;
+type StepKind = Exclude<WindowStep["kind"], "deliverNamed">;
 
-const ACTION_WEIGHTS: readonly (readonly [ActionKind, number])[] = [
+const STEP_WEIGHTS: readonly (readonly [StepKind, number])[] = [
   ["deliver", 90],
   ["settleEverything", 3],
   ["humanType", 30],
@@ -49,7 +49,7 @@ const ACTION_WEIGHTS: readonly (readonly [ActionKind, number])[] = [
   ["agentSave", 4],
   ["externalWrite", 5],
 ];
-const TOTAL_ACTION_WEIGHT = ACTION_WEIGHTS.reduce((total, [, weight]) => total + weight, 0);
+const TOTAL_STEP_WEIGHT = STEP_WEIGHTS.reduce((total, [, weight]) => total + weight, 0);
 
 const MENU_CHOICES = ["save", "save", "save", "undo", "undo", "redo", "new"] as const;
 const DISK_CONTENTS = ["", "one\ntwo\nthree\n", "alpha\nbeta\n", "one\r\ntwo\r\n"] as const;
@@ -58,9 +58,9 @@ const NEWLINE_CHANCE = 0.15;
 const LINE_MATCH_CHANCE = 0.5;
 const MAX_JUMP_LINE = 4;
 
-function pickActionKind(random: SeededRandom): ActionKind {
-  let remaining = random.fraction() * TOTAL_ACTION_WEIGHT;
-  for (const [kind, weight] of ACTION_WEIGHTS) {
+function pickStepKind(random: SeededRandom): StepKind {
+  let remaining = random.fraction() * TOTAL_STEP_WEIGHT;
+  for (const [kind, weight] of STEP_WEIGHTS) {
     remaining -= weight;
     if (remaining < 0) {
       return kind;
@@ -69,10 +69,10 @@ function pickActionKind(random: SeededRandom): ActionKind {
   return "deliver";
 }
 
-function generateAction(random: SeededRandom): SessionFuzzAction {
-  const kind = pickActionKind(random);
+function generateStep(random: SeededRandom): WindowStep {
+  const kind = pickStepKind(random);
   const clockAdvanceMs = random.pick(CLOCK_ADVANCES_MS);
-  const file = random.integerBelow(SESSION_FUZZ_FILE_COUNT);
+  const file = random.integerBelow(WINDOW_WORLD_FILE_COUNT);
   switch (kind) {
     case "deliver":
       return { kind, clockAdvanceMs, laneFraction: random.fraction() };
@@ -110,10 +110,7 @@ function generateAction(random: SeededRandom): SessionFuzzAction {
   }
 }
 
-export function generateSessionActions(
-  seed: number,
-  stepCount: number,
-): readonly SessionFuzzAction[] {
+export function generateWindowSteps(seed: number, stepCount: number): readonly WindowStep[] {
   const random = createSeededRandom(seed);
-  return Array.from({ length: stepCount }, () => generateAction(random));
+  return Array.from({ length: stepCount }, () => generateStep(random));
 }

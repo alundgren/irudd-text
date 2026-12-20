@@ -1,6 +1,7 @@
 packages:
   - apps/*
   - packages/*
+  - simulation
 
 catalogMode: prefer
 catalog:
