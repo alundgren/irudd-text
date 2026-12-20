@@ -339,15 +339,18 @@ export function applyDiskUpdate(
   const normalizedDisk = normalizeLineEndings(rawDiskContent);
   const currentContent = state.text.toString();
   const nextHasBom = options?.hasBom ?? state.hasBom;
+  const nextLineEnding = detectLineEnding(rawDiskContent);
+  const fileFormatIsUnchanged = nextHasBom === state.hasBom && nextLineEnding === state.lineEnding;
 
   if (normalizedDisk === currentContent) {
-    if (!state.dirty && state.diskConflict === undefined && nextHasBom === state.hasBom) {
+    if (!state.dirty && state.diskConflict === undefined && fileFormatIsUnchanged) {
       return { kind: "unchanged", state };
     }
     return {
       kind: "unchanged",
       state: {
         ...state,
+        lineEnding: nextLineEnding,
         hasBom: nextHasBom,
         dirty: false,
         lastSavedRev: state.rev,
@@ -358,13 +361,14 @@ export function applyDiskUpdate(
   }
 
   if (normalizedDisk === state.lastSavedContent) {
-    if (state.diskConflict === undefined && nextHasBom === state.hasBom) {
+    if (state.diskConflict === undefined && fileFormatIsUnchanged) {
       return { kind: "unchanged", state };
     }
     return {
       kind: "unchanged",
       state: {
         ...state,
+        lineEnding: nextLineEnding,
         hasBom: nextHasBom,
         diskConflict: undefined,
       },
@@ -400,7 +404,7 @@ export function applyDiskUpdate(
 
   const nextState: DocumentState = {
     ...editResult.state,
-    lineEnding: detectLineEnding(rawDiskContent),
+    lineEnding: nextLineEnding,
     hasBom: nextHasBom,
     dirty: false,
     lastSavedRev: editResult.state.rev,

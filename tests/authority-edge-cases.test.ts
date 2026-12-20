@@ -450,3 +450,43 @@ describe("reload from disk", () => {
     }
   });
 });
+
+describe("line endings changed by another program", () => {
+  it("keeps the file's new line endings on the next save, with or without unsaved text", async () => {
+    const root = await makeTempDir("irudd-line-endings-");
+    const authority = new AuthorityService({
+      stateDir: path.join(root, "state"),
+      enableDiskWatcher: false,
+    });
+    try {
+      for (const typeBeforeTheFileChanges of [false, true]) {
+        const filePath = path.join(root, `endings-${typeBeforeTheFileChanges}.txt`);
+        await fs.writeFile(filePath, "a\nb\n", "utf8");
+        const opened = await authority.openFile(filePath);
+        const typeAtStart = (): void => {
+          authority.applyRawChanges({
+            uri: opened.uri,
+            actorId: HUMAN_ACTOR_ID,
+            baseRev: opened.rev,
+            changes: [{ from: 0, to: 0, insert: "x" }],
+          });
+        };
+        if (typeBeforeTheFileChanges) {
+          typeAtStart();
+        }
+        await fs.writeFile(filePath, "a\r\nb\r\n", "utf8");
+        await authority.syncFileFromDisk(opened.uri);
+        if (!typeBeforeTheFileChanges) {
+          typeAtStart();
+        }
+
+        const saved = await authority.saveBuffer(opened.uri);
+
+        expect(saved.saved).toBe(true);
+        expect(await fs.readFile(filePath, "utf8")).toBe("xa\r\nb\r\n");
+      }
+    } finally {
+      authority.close();
+    }
+  });
+});
