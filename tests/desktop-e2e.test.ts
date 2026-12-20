@@ -48,6 +48,29 @@ afterEach(async () => {
   }
 });
 
+async function launchDesktopE2e(filePath: string, stateDir: string) {
+  const profile = `e2e${crypto.randomBytes(4).toString("hex")}`;
+  const endpoint = resolveLocalIpcEndpoint({ profile, stateDir });
+  const app = await electron.launch({
+    args: [DESKTOP_MAIN_ENTRY],
+    cwd: REPO_ROOT,
+    env: buildCleanElectronEnv({
+      IRUDD_HEADLESS_TEST: "1",
+      IRUDD_PROFILE: endpoint.profile,
+      IRUDD_STATE_DIR: endpoint.stateDir,
+      IRUDD_SOCKET_PATH: endpoint.socketPath,
+      IRUDD_SECRET_PATH: endpoint.secretPath,
+      IRUDD_OPEN_FILE: filePath,
+    }),
+  });
+  const agentClient = new AuthorityIpcClient({
+    endpoint,
+    clientName: "e2e-agent",
+    role: "agent",
+  });
+  return { app, agentClient };
+}
+
 describe("Electron 46 desktop shell E2E", () => {
   it("handles rapid edit+save, hit-test padding, Enter, undo after agent edit, IME queueing, disk conflict, and 5k-line virtualization", async () => {
     const root = await makeTempDir("irudd-desktop-e2e-");
@@ -61,26 +84,7 @@ describe("Electron 46 desktop shell E2E", () => {
     ).join("\n");
     await fs.writeFile(bigFilePath, `${fiveThousandLines}\n`, "utf8");
 
-    const profile = `e2e${crypto.randomBytes(4).toString("hex")}`;
-    const endpoint = resolveLocalIpcEndpoint({ profile, stateDir });
-    const app = await electron.launch({
-      args: [DESKTOP_MAIN_ENTRY],
-      cwd: REPO_ROOT,
-      env: buildCleanElectronEnv({
-        IRUDD_HEADLESS_TEST: "1",
-        IRUDD_PROFILE: endpoint.profile,
-        IRUDD_STATE_DIR: endpoint.stateDir,
-        IRUDD_SOCKET_PATH: endpoint.socketPath,
-        IRUDD_SECRET_PATH: endpoint.secretPath,
-        IRUDD_OPEN_FILE: filePath,
-      }),
-    });
-
-    const agentClient = new AuthorityIpcClient({
-      endpoint,
-      clientName: "e2e-agent",
-      role: "agent",
-    });
+    const { app, agentClient } = await launchDesktopE2e(filePath, stateDir);
 
     try {
       const page = await app.firstWindow();
@@ -111,9 +115,11 @@ describe("Electron 46 desktop shell E2E", () => {
       expect(state.viewport?.visibleLines[0]?.text).toBe("HELLO ");
       const activeUri = state.activeUri!;
 
+      const activeBuffer = state.buffers[0]!;
       const agentEdit = await agentClient.editBuffer({
         uri: activeUri,
-        baseRev: state.buffers[0]!.rev,
+        loadId: activeBuffer.loadId,
+        baseRev: activeBuffer.rev,
         edits: [{ kind: "match", oldText: "gamma", newText: "GAMMA_LIVE" }],
       });
       expect(agentEdit.applied).toBe(true);
@@ -136,10 +142,11 @@ describe("Electron 46 desktop shell E2E", () => {
         selectionStart: 1,
         selectionEnd: 1,
       });
-      const revBeforeRemote = (await agentClient.getEditorState()).buffers[0]!.rev;
+      const beforeRemote = (await agentClient.getEditorState()).buffers[0]!;
       await agentClient.editBuffer({
         uri: activeUri,
-        baseRev: revBeforeRemote,
+        loadId: beforeRemote.loadId,
+        baseRev: beforeRemote.rev,
         edits: [{ kind: "match", oldText: "GAMMA_LIVE", newText: "GAMMA_REMOTE" }],
       });
       const linesDuringIme = await page.locator(".irudd-editor-line-text").allTextContents();
