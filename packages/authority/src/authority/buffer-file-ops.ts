@@ -6,12 +6,18 @@ import {
   type DocumentState,
   type DocumentUri,
 } from "@irudd-text/core";
-import { readDiskFile, writeDiskFileAtomic, type DiskFileRead } from "../fs/file-io.ts";
+import {
+  readDiskFile,
+  writeDiskFileAtomic,
+  type DiskFileRead,
+  type DiskFiles,
+} from "../fs/file-io.ts";
 import type { RecoveryStore } from "../persistence/recovery-store.ts";
 import type { SaveBufferResult } from "./authority-types.ts";
 
 export async function loadInitialFileState(
   store: RecoveryStore,
+  diskFiles: DiskFiles,
   uri: DocumentUri,
   filePath: string,
 ): Promise<{
@@ -19,7 +25,7 @@ export async function loadInitialFileState(
   readonly diskFile: DiskFileRead;
   readonly recoveredFromStore: boolean;
 }> {
-  const diskFile = await readDiskFile(filePath);
+  const diskFile = await readDiskFile(filePath, diskFiles);
   const recovered = store.getRecoveryBuffer(uri);
   const loadId = crypto.randomUUID();
   let state: DocumentState;
@@ -37,11 +43,9 @@ export async function loadInitialFileState(
       lastSavedContent: recovered.lastSavedContent,
       initialRev: recovered.rev,
     });
-    if (recovered.lastSavedContent !== diskFile.content) {
-      state = applyDiskUpdate(state, diskFile.rawContent, Date.now(), {
-        hasBom: diskFile.hasBom,
-      }).state;
-    }
+    state = applyDiskUpdate(state, diskFile.rawContent, Date.now(), {
+      hasBom: diskFile.hasBom,
+    }).state;
   } else {
     state = createDocumentState({
       uri,
@@ -56,9 +60,12 @@ export async function loadInitialFileState(
   return { state, diskFile, recoveredFromStore };
 }
 
-export async function tryReadDiskFile(filePath: string): Promise<DiskFileRead | undefined> {
+export async function tryReadDiskFile(
+  diskFiles: DiskFiles,
+  filePath: string,
+): Promise<DiskFileRead | undefined> {
   try {
-    return await readDiskFile(filePath);
+    return await readDiskFile(filePath, diskFiles);
   } catch {
     return undefined;
   }
@@ -82,6 +89,7 @@ export function persistDocumentRecovery(store: RecoveryStore, state: DocumentSta
 }
 
 export interface SaveExecutionContext {
+  readonly diskFiles: DiskFiles;
   readonly uri: DocumentUri;
   readonly filePath: string;
   readonly force: boolean;
@@ -123,12 +131,18 @@ export async function executeSafeBufferSave(
   const lineEnding = initial.lineEnding;
   const hasBom = initial.hasBom;
   const preferredSaveLineEnding = context.getPreferredSaveEnding();
+  const getStateOfThisLoad = (): DocumentState | undefined => {
+    const latest = context.getLatestState();
+    return latest?.loadId === initial.loadId ? latest : undefined;
+  };
 
   if (!context.force) {
-    const currentDisk = await tryReadDiskFile(context.filePath);
+    const currentDisk = await tryReadDiskFile(context.diskFiles, context.filePath);
     if (currentDisk && currentDisk.content !== initial.lastSavedContent) {
-      context.onConflictDetected(currentDisk.content, Date.now());
-      const afterConflict = context.getLatestState();
+      if (getStateOfThisLoad()) {
+        context.onConflictDetected(currentDisk.content, Date.now());
+      }
+      const afterConflict = getStateOfThisLoad();
       return {
         uri: context.uri,
         loadId: afterConflict?.loadId ?? initial.loadId,
@@ -140,13 +154,14 @@ export async function executeSafeBufferSave(
     }
   }
 
-  await writeDiskFileAtomic(context.filePath, writtenContent, {
-    lineEnding,
-    preferredSaveLineEnding,
-    hasBom,
-  });
+  await writeDiskFileAtomic(
+    context.filePath,
+    writtenContent,
+    { lineEnding, preferredSaveLineEnding, hasBom },
+    context.diskFiles,
+  );
 
-  const latestAfterWrite = context.getLatestState();
+  const latestAfterWrite = getStateOfThisLoad();
   if (!latestAfterWrite) {
     return {
       uri: context.uri,

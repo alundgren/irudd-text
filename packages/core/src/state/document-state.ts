@@ -339,15 +339,19 @@ export function applyDiskUpdate(
   const normalizedDisk = normalizeLineEndings(rawDiskContent);
   const currentContent = state.text.toString();
   const nextHasBom = options?.hasBom ?? state.hasBom;
+  const fileHasLineBreaks = /[\r\n]/.test(rawDiskContent);
+  const nextLineEnding = fileHasLineBreaks ? detectLineEnding(rawDiskContent) : state.lineEnding;
+  const fileFormatIsUnchanged = nextHasBom === state.hasBom && nextLineEnding === state.lineEnding;
 
   if (normalizedDisk === currentContent) {
-    if (!state.dirty && state.diskConflict === undefined && nextHasBom === state.hasBom) {
+    if (!state.dirty && state.diskConflict === undefined && fileFormatIsUnchanged) {
       return { kind: "unchanged", state };
     }
     return {
       kind: "unchanged",
       state: {
         ...state,
+        lineEnding: nextLineEnding,
         hasBom: nextHasBom,
         dirty: false,
         lastSavedRev: state.rev,
@@ -358,13 +362,14 @@ export function applyDiskUpdate(
   }
 
   if (normalizedDisk === state.lastSavedContent) {
-    if (state.diskConflict === undefined && nextHasBom === state.hasBom) {
+    if (state.diskConflict === undefined && fileFormatIsUnchanged) {
       return { kind: "unchanged", state };
     }
     return {
       kind: "unchanged",
       state: {
         ...state,
+        lineEnding: nextLineEnding,
         hasBom: nextHasBom,
         diskConflict: undefined,
       },
@@ -400,7 +405,7 @@ export function applyDiskUpdate(
 
   const nextState: DocumentState = {
     ...editResult.state,
-    lineEnding: detectLineEnding(rawDiskContent),
+    lineEnding: nextLineEnding,
     hasBom: nextHasBom,
     dirty: false,
     lastSavedRev: editResult.state.rev,
@@ -554,6 +559,22 @@ export function markDocumentSavedAt(
   };
 }
 
+export function replaceTextWithDiskContent(
+  state: DocumentState,
+  rawDiskContent: string,
+  timestampMs: number = Date.now(),
+  options?: { readonly hasBom?: boolean | undefined },
+): DiskUpdateOutcome {
+  const asIfCurrentTextWereSaved: DocumentState = {
+    ...state,
+    dirty: false,
+    lastSavedRev: state.rev,
+    lastSavedContent: state.text.toString(),
+    diskConflict: undefined,
+  };
+  return applyDiskUpdate(asIfCurrentTextWereSaved, rawDiskContent, timestampMs, options);
+}
+
 export function resolveDiskConflictReload(
   state: DocumentState,
   timestampMs: number = Date.now(),
@@ -561,12 +582,7 @@ export function resolveDiskConflictReload(
   if (!state.diskConflict) {
     return { kind: "unchanged", state };
   }
-  const cleanState: DocumentState = {
-    ...state,
-    dirty: false,
-    diskConflict: undefined,
-  };
-  return applyDiskUpdate(cleanState, state.diskConflict.diskContent, timestampMs);
+  return replaceTextWithDiskContent(state, state.diskConflict.diskContent, timestampMs);
 }
 
 export function reconstructTextAtRev(state: DocumentState, targetRev: number): Text | undefined {

@@ -7,25 +7,26 @@ import {
   type DesktopBridge,
   type ForwardedAuthorityCalls,
   type MenuAction,
-} from "../../apps/desktop/src/ipc.contract.ts";
-import {
+} from "@irudd-text/desktop/src/ipc.contract.ts";
+import type {
   DesktopSession,
-  type DesktopSessionStatus,
-} from "../../apps/desktop/src/renderer/desktop-session.ts";
+  DesktopSessionStatus,
+} from "@irudd-text/desktop/src/renderer/desktop-session.ts";
 import {
   AuthorityIpcClient,
   AuthorityService,
   resolveLocalIpcEndpoint,
   startAuthorityIpcServer,
   type OpenBufferSummary,
-} from "../../packages/authority/src/index.ts";
-import type { EditorController } from "../../packages/editor-view/src/index.ts";
+} from "@irudd-text/authority";
+import type { EditorController } from "@irudd-text/editor-view";
+import { HeadlessWindow } from "./headless-window.ts";
 
 const WAIT_TIMEOUT_MS = 2_000;
 const WAIT_POLL_INTERVAL_MS = 5;
 const DISK_WATCHER_DEBOUNCE_MS = 20;
 
-export interface DesktopSessionHarness {
+export interface WindowOverRealIpc {
   readonly session: DesktopSession;
   readonly agent: AuthorityIpcClient;
   readonly status: () => DesktopSessionStatus;
@@ -85,10 +86,10 @@ function createListenerSet<Payload>(): {
   };
 }
 
-export async function startDesktopSessionHarness(options: {
+export async function startWindowOverRealIpc(options: {
   readonly files: Readonly<Record<string, string>>;
   readonly open: string;
-}): Promise<DesktopSessionHarness> {
+}): Promise<WindowOverRealIpc> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "irudd-session-"));
   const filePath = (fileName: string): string => path.join(root, fileName);
   for (const [fileName, content] of Object.entries(options.files)) {
@@ -119,8 +120,6 @@ export async function startDesktopSessionHarness(options: {
   const authorityLosses = createListenerSet<string>();
   let nextDialogFileName: string | undefined;
   let nextEditFailure: Error | undefined;
-  let mountedController: EditorController | undefined;
-  let latestStatus: DesktopSessionStatus | undefined;
 
   const forwardedCalls = forwardAuthorityCalls(shellClient);
   const bridge: DesktopBridge = {
@@ -146,47 +145,18 @@ export async function startDesktopSessionHarness(options: {
     onAuthorityLost: authorityLosses.subscribe,
   };
 
-  const session = new DesktopSession({
-    bridge,
-    mountSurface: ({ controller }) => {
-      mountedController = controller;
-      return {
-        focus: () => undefined,
-        receiveCommit: (commit) => {
-          controller.receiveAuthorityCommit(commit);
-        },
-        resync: (content, rev, selection) => {
-          controller.resync(content, rev, selection);
-        },
-        revealSelection: () => undefined,
-        refresh: () => undefined,
-        destroy: () => undefined,
-      };
-    },
-    onStatusChange: (status) => {
-      latestStatus = status;
-    },
-  });
+  const window = new HeadlessWindow({ bridge });
+  const { session } = window;
   await session.init();
 
-  const controller = (): EditorController => {
-    if (!mountedController) {
-      throw new Error("No editor is mounted.");
-    }
-    return mountedController;
-  };
+  const controller = (): EditorController => window.requireController();
 
   return {
     session,
     agent,
     controller,
     filePath,
-    status: () => {
-      if (!latestStatus) {
-        throw new Error("The session has not reported a status yet.");
-      }
-      return latestStatus;
-    },
+    status: () => window.requireStatus(),
     editorText: () => controller().text.toString(),
     typeText: (text) => controller().replaceSelection(text),
     activeBuffer: async () => {

@@ -75,7 +75,8 @@ export class DesktopSession {
   private currentController: EditorController | undefined;
   private mountSequence = 0;
   private pendingMountUri: DocumentUri | undefined;
-  private pendingMountSawCommit = false;
+  private pendingMountSawChange = false;
+  private latestMount: Promise<void> = Promise.resolve();
   private resyncInFlight: Promise<void> | undefined;
 
   constructor(options: DesktopSessionOptions) {
@@ -99,14 +100,21 @@ export class DesktopSession {
   }
 
   async init(): Promise<void> {
+    const mountsBeforeInit = this.mountSequence;
     const state = await this.bridge.getEditorState();
     const initialUri = state.activeUri ?? state.buffers[0]?.uri;
-    if (initialUri) {
+    if (this.mountSequence === mountsBeforeInit && initialUri) {
       await this.mountBuffer(initialUri);
       return;
     }
-    const created = await this.bridge.createUntitled("");
-    await this.mountBuffer(created.uri);
+    if (this.mountSequence === mountsBeforeInit) {
+      const created = await this.bridge.createUntitled("");
+      if (this.mountSequence === mountsBeforeInit) {
+        await this.mountBuffer(created.uri);
+        return;
+      }
+    }
+    await this.latestMount;
   }
 
   dispose(): void {
@@ -135,8 +143,7 @@ export class DesktopSession {
       return;
     }
     try {
-      const created = await this.bridge.createUntitled("");
-      await this.mountBuffer(created.uri);
+      await this.bridge.createUntitled("");
     } catch (error) {
       this.emitStatus(formatError(error));
     }
@@ -154,11 +161,8 @@ export class DesktopSession {
     try {
       const result = await this.bridge.saveBuffer(targetUri);
       if (result.saved) {
-        this.currentDirty = false;
-        this.currentConflict = false;
         this.emitStatus("Saved");
       } else if (result.conflict) {
-        this.currentConflict = true;
         this.emitStatus("Disk conflict");
       } else {
         this.emitStatus(result.error ?? "Save failed");
@@ -180,16 +184,8 @@ export class DesktopSession {
     if (!this.currentUri || this.authorityDisconnected) {
       return;
     }
-    const targetUri = this.currentUri;
     try {
-      const summary = await this.bridge.resolveDiskConflict(targetUri, resolution);
-      if (resolution === "reload_disk") {
-        await this.resyncCurrentBuffer();
-        return;
-      }
-      this.currentConflict = summary.hasDiskConflict;
-      this.currentDirty = summary.dirty;
-      this.emitStatus("");
+      await this.bridge.resolveDiskConflict(this.currentUri, resolution);
     } catch (error) {
       this.emitStatus(formatError(error));
     }
@@ -203,39 +199,54 @@ export class DesktopSession {
     this.currentSurface.refresh();
   }
 
-  async mountBuffer(uri: DocumentUri, jumpTarget?: JumpTarget): Promise<void> {
+  mountBuffer(uri: DocumentUri, jumpTarget?: JumpTarget): Promise<void> {
+    this.latestMount = this.showBuffer(uri, jumpTarget);
+    return this.latestMount;
+  }
+
+  private async showBuffer(uri: DocumentUri, jumpTarget?: JumpTarget): Promise<void> {
     if (this.authorityDisconnected) {
       return;
     }
     if (uri === this.currentUri && this.currentController && this.currentSurface) {
+      this.mountSequence++;
+      this.pendingMountUri = undefined;
       applyJumpIfPresent(this.currentController, this.currentSurface, jumpTarget);
       this.currentSurface.focus();
       return;
     }
 
     const token = ++this.mountSequence;
-    if (this.currentController) {
-      await this.currentController.whenSettled();
-    }
-    if (token !== this.mountSequence) {
-      return;
-    }
+    this.pendingMountUri = undefined;
+    for (;;) {
+      if (this.currentController) {
+        await this.currentController.whenSettled();
+      }
+      if (token !== this.mountSequence) {
+        return;
+      }
 
-    this.pendingMountUri = uri;
-    this.pendingMountSawCommit = false;
-    const snapshot = await this.bridge.getBufferSnapshot(uri);
-    const missedCommitDuringMount = this.pendingMountUri === uri && this.pendingMountSawCommit;
-    if (this.pendingMountUri === uri) {
+      this.pendingMountUri = uri;
+      this.pendingMountSawChange = false;
+      const snapshot = await this.bridge.getBufferSnapshot(uri);
+      if (token !== this.mountSequence) {
+        return;
+      }
+      const bufferChangedWhileLoading = this.pendingMountSawChange;
       this.pendingMountUri = undefined;
-      this.pendingMountSawCommit = false;
-    }
-    if (!snapshot || token !== this.mountSequence) {
-      return;
-    }
+      if (!snapshot) {
+        return;
+      }
+      const typedWhileSnapshotWasLoading = this.currentController?.hasPendingEdits === true;
+      if (typedWhileSnapshotWasLoading) {
+        continue;
+      }
 
-    this.installMountedBuffer(uri, snapshot, jumpTarget);
-    if (missedCommitDuringMount) {
-      void this.resyncCurrentBuffer();
+      this.installMountedBuffer(uri, snapshot, jumpTarget);
+      if (bufferChangedWhileLoading) {
+        void this.resyncCurrentBuffer();
+      }
+      return;
     }
   }
 
@@ -370,8 +381,8 @@ export class DesktopSession {
       void this.mountBuffer(event.uri, { line: event.line, column: event.column });
       return;
     }
-    if (event.kind === "buffer_committed" && event.uri === this.pendingMountUri) {
-      this.pendingMountSawCommit = true;
+    if ("uri" in event && event.uri === this.pendingMountUri) {
+      this.pendingMountSawChange = true;
       return;
     }
     if (event.kind === "buffer_committed" && event.uri === this.currentUri && this.currentSurface) {
@@ -383,8 +394,14 @@ export class DesktopSession {
       this.emitStatus("Disk conflict");
       return;
     }
+    if (event.kind === "buffer_status_changed" && event.uri === this.currentUri) {
+      this.currentDirty = event.dirty;
+      this.currentConflict = event.hasDiskConflict;
+      this.emitStatus("");
+      return;
+    }
     if (event.kind === "buffer_saved" && event.uri === this.currentUri) {
-      this.currentDirty = false;
+      this.currentDirty = event.dirty;
       this.currentConflict = false;
       this.emitStatus("Saved");
     }
@@ -394,6 +411,7 @@ export class DesktopSession {
     event: Extract<AuthorityEvent, { readonly kind: "buffer_committed" }>,
   ): void {
     this.currentDirty = event.dirty;
+    this.currentConflict = event.hasDiskConflict;
     this.currentSurface?.receiveCommit({
       rev: event.rev,
       clientEditId: event.clientEditId,

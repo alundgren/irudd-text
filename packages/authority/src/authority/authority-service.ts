@@ -5,6 +5,7 @@ import {
   applyDiskUpdate,
   createDocumentState,
   createSelection,
+  replaceTextWithDiskContent,
   resolveDiskConflictKeepBuffer,
   resolveDiskConflictReload,
   updateActorSelection,
@@ -17,6 +18,7 @@ import {
   type ViewportSnapshot,
 } from "@irudd-text/core";
 import { DiskWatcher } from "../fs/disk-watcher.ts";
+import { nodeDiskFiles, type DiskFiles, type WatchFile } from "../fs/file-io.ts";
 import { inspectFolder, listFolderFiles } from "../fs/folder-discovery.ts";
 import {
   documentUriToFilePath,
@@ -86,7 +88,9 @@ function computePositionOffset(
 
 export class AuthorityService {
   private readonly store: RecoveryStore;
+  private readonly diskFiles: DiskFiles;
   private readonly watcher: DiskWatcher | undefined;
+  private readonly watchFile: WatchFile | undefined;
   private readonly watchCleanups = new Map<DocumentUri, () => void>();
   private readonly buffers = new Map<DocumentUri, DocumentState>();
   private readonly preferredSaveEndings = new Map<DocumentUri, "lf" | "crlf">();
@@ -96,8 +100,7 @@ export class AuthorityService {
     DocumentUri,
     Promise<{ readonly state: DocumentState; readonly recoveredFromStore: boolean }>
   >();
-  private readonly saveQueues = new Map<DocumentUri, Promise<unknown>>();
-  private readonly syncQueues = new Map<DocumentUri, Promise<void>>();
+  private readonly fileOperationQueues = new Map<DocumentUri, Promise<unknown>>();
   private activeUri: DocumentUri | undefined;
   private windowAttached = false;
   private viewport: ViewportSnapshot | undefined;
@@ -105,10 +108,15 @@ export class AuthorityService {
   constructor(options: AuthorityOptions) {
     const dbPath = path.join(options.stateDir, "authority.sqlite");
     this.store = new RecoveryStore(dbPath);
-    this.watcher =
-      options.enableDiskWatcher === false
+    this.diskFiles = options.diskFiles ?? nodeDiskFiles;
+    const watcher =
+      options.enableDiskWatcher === false || options.watchFile
         ? undefined
         : new DiskWatcher({ debounceMs: options.watcherDebounceMs });
+    this.watcher = watcher;
+    this.watchFile =
+      options.watchFile ??
+      (watcher ? (filePath, onChange) => watcher.watchFile(filePath, onChange) : undefined);
     for (const folder of this.store.listFolders()) {
       this.folders.set(folder.folderId, folder);
     }
@@ -216,6 +224,7 @@ export class AuthorityService {
       content: state.text.toString(),
       selection,
     });
+    this.emit({ kind: "active_buffer_changed", uri });
     return {
       uri,
       loadId: state.loadId,
@@ -230,11 +239,7 @@ export class AuthorityService {
 
   closeBuffer(uri: DocumentUri): void {
     const canonicalUri = this.resolveBufferUri(uri);
-    const stopWatch = this.watchCleanups.get(canonicalUri);
-    if (stopWatch) {
-      stopWatch();
-      this.watchCleanups.delete(canonicalUri);
-    }
+    this.stopWatchingFile(canonicalUri);
     this.buffers.delete(canonicalUri);
     this.preferredSaveEndings.delete(canonicalUri);
     this.store.deleteRecoveryBuffer(canonicalUri);
@@ -310,20 +315,9 @@ export class AuthorityService {
     options?: { readonly force?: boolean | undefined },
   ): Promise<SaveBufferResult> {
     const canonicalUri = this.resolveBufferUri(uri);
-    const previous = this.saveQueues.get(canonicalUri);
-    const current = previous
-      ? previous
-          .catch(() => undefined)
-          .then(() => this.performSaveBuffer(canonicalUri, options?.force === true))
-      : this.performSaveBuffer(canonicalUri, options?.force === true);
-    this.saveQueues.set(canonicalUri, current);
-    try {
-      return await current;
-    } finally {
-      if (this.saveQueues.get(canonicalUri) === current) {
-        this.saveQueues.delete(canonicalUri);
-      }
-    }
+    return this.runFileOperationInTurn(canonicalUri, () =>
+      this.performSaveBuffer(canonicalUri, options?.force === true),
+    );
   }
 
   undo(uri: DocumentUri, actorId: ActorId = HUMAN_ACTOR_ID): BufferEditOutcome {
@@ -351,37 +345,34 @@ export class AuthorityService {
     const state = this.requireBuffer(uri);
     if (resolution === "keep_buffer") {
       const nextState = resolveDiskConflictKeepBuffer(state);
-      this.buffers.set(state.uri, nextState);
-      this.persistBuffer(nextState);
+      this.storeStateWithoutCommit(state, nextState);
       return summarizeBuffer(nextState);
     }
+    return this.runFileOperationInTurn(state.uri, () => this.performReloadFromDisk(state.uri));
+  }
 
-    const filePath = documentUriToFilePath(state.uri);
-    const freshDisk = filePath ? await tryReadDiskFile(filePath) : undefined;
+  private async performReloadFromDisk(uri: DocumentUri): Promise<OpenBufferSummary> {
+    const loadIdWhenAsked = this.buffers.get(uri)?.loadId;
+    const filePath = documentUriToFilePath(uri);
+    const freshDisk = filePath ? await tryReadDiskFile(this.diskFiles, filePath) : undefined;
+    const latest = this.requireBuffer(uri);
+    if (latest.loadId !== loadIdWhenAsked) {
+      return summarizeBuffer(latest);
+    }
     if (freshDisk) {
-      this.preferredSaveEndings.set(state.uri, freshDisk.preferredSaveLineEnding);
-      const latest = this.requireBuffer(state.uri);
-      const cleanLatest: DocumentState = { ...latest, dirty: false, diskConflict: undefined };
-      const outcome = applyDiskUpdate(cleanLatest, freshDisk.rawContent, Date.now(), {
-        hasBom: freshDisk.hasBom,
-      });
-      if (outcome.kind === "applied") {
-        this.commitState(outcome.state, outcome.commit);
-      } else {
-        this.buffers.set(state.uri, outcome.state);
-        persistDocumentRecovery(this.store, outcome.state);
-      }
-      return summarizeBuffer(outcome.state);
+      this.preferredSaveEndings.set(uri, freshDisk.preferredSaveLineEnding);
     }
-
-    const fallback = resolveDiskConflictReload(state);
-    if (fallback.kind === "applied") {
-      this.commitState(fallback.state, fallback.commit);
+    const outcome = freshDisk
+      ? replaceTextWithDiskContent(latest, freshDisk.rawContent, Date.now(), {
+          hasBom: freshDisk.hasBom,
+        })
+      : resolveDiskConflictReload(latest);
+    if (outcome.kind === "applied") {
+      this.commitState(outcome.state, outcome.commit);
     } else {
-      this.buffers.set(state.uri, fallback.state);
-      persistDocumentRecovery(this.store, fallback.state);
+      this.storeStateWithoutCommit(latest, outcome.state);
     }
-    return summarizeBuffer(fallback.state);
+    return summarizeBuffer(outcome.state);
   }
 
   updateSelection(uri: DocumentUri, actorId: ActorId, selection: SelectionRange): void {
@@ -413,16 +404,23 @@ export class AuthorityService {
 
   async syncFileFromDisk(uri: DocumentUri): Promise<void> {
     const canonicalUri = this.resolveBufferUri(uri);
-    const previous = this.syncQueues.get(canonicalUri) ?? Promise.resolve();
-    const current = previous.catch(() => undefined).then(() => this.performDiskSync(canonicalUri));
-    this.syncQueues.set(canonicalUri, current);
-    try {
-      await current;
-    } finally {
-      if (this.syncQueues.get(canonicalUri) === current) {
-        this.syncQueues.delete(canonicalUri);
+    return this.runFileOperationInTurn(canonicalUri, () => this.performDiskSync(canonicalUri));
+  }
+
+  private runFileOperationInTurn<Result>(
+    uri: DocumentUri,
+    operation: () => Promise<Result>,
+  ): Promise<Result> {
+    const previous = this.fileOperationQueues.get(uri);
+    const current = previous ? previous.catch(() => undefined).then(operation) : operation();
+    this.fileOperationQueues.set(uri, current);
+    const forgetWhenLast = (): void => {
+      if (this.fileOperationQueues.get(uri) === current) {
+        this.fileOperationQueues.delete(uri);
       }
-    }
+    };
+    current.then(forgetWhenLast, forgetWhenLast);
+    return current;
   }
 
   close(): void {
@@ -493,10 +491,15 @@ export class AuthorityService {
     uri: DocumentUri,
     filePath: string,
   ): Promise<{ readonly state: DocumentState; readonly recoveredFromStore: boolean }> {
-    const loaded = await loadInitialFileState(this.store, uri, filePath);
+    this.startWatchingFile(uri, filePath);
+    const loaded = await loadInitialFileState(this.store, this.diskFiles, uri, filePath).catch(
+      (error: unknown) => {
+        this.stopWatchingFile(uri);
+        throw error;
+      },
+    );
     this.preferredSaveEndings.set(uri, loaded.diskFile.preferredSaveLineEnding);
     this.buffers.set(uri, loaded.state);
-    this.startWatchingFile(uri, filePath);
     persistDocumentRecovery(this.store, loaded.state);
     return { state: loaded.state, recoveredFromStore: loaded.recoveredFromStore };
   }
@@ -507,6 +510,7 @@ export class AuthorityService {
       throw new Error(`Cannot save non-file buffer ${uri} without a path.`);
     }
     return executeSafeBufferSave({
+      diskFiles: this.diskFiles,
       uri,
       filePath,
       force,
@@ -526,23 +530,31 @@ export class AuthorityService {
       onSavedState: (updatedState) => {
         this.buffers.set(uri, updatedState);
         persistDocumentRecovery(this.store, updatedState);
-        this.emit({ kind: "buffer_saved", uri, rev: updatedState.rev });
+        this.emit({
+          kind: "buffer_saved",
+          uri,
+          rev: updatedState.rev,
+          dirty: updatedState.dirty,
+        });
       },
     });
   }
 
   private async performDiskSync(uri: DocumentUri): Promise<void> {
+    await this.inFlightOpens.get(uri)?.catch(() => undefined);
     const state = this.buffers.get(uri);
     const filePath = state ? documentUriToFilePath(uri) : undefined;
-    const diskFile = filePath ? await tryReadDiskFile(filePath) : undefined;
+    const diskFile = filePath ? await tryReadDiskFile(this.diskFiles, filePath) : undefined;
     const latestState = diskFile ? this.buffers.get(uri) : undefined;
-    if (!diskFile || !latestState) {
+    if (!diskFile || !latestState || latestState.loadId !== state?.loadId) {
       return;
     }
-    this.preferredSaveEndings.set(uri, diskFile.preferredSaveLineEnding);
     const outcome = applyDiskUpdate(latestState, diskFile.rawContent, Date.now(), {
       hasBom: diskFile.hasBom,
     });
+    if (outcome.kind !== "conflict") {
+      this.preferredSaveEndings.set(uri, diskFile.preferredSaveLineEnding);
+    }
     if (outcome.kind === "applied") {
       this.commitState(outcome.state, outcome.commit);
     } else if (outcome.kind === "conflict") {
@@ -554,8 +566,7 @@ export class AuthorityService {
         detectedAtMs: outcome.state.diskConflict?.detectedAtMs ?? Date.now(),
       });
     } else if (outcome.state !== latestState) {
-      this.buffers.set(uri, outcome.state);
-      persistDocumentRecovery(this.store, outcome.state);
+      this.storeStateWithoutCommit(latestState, outcome.state);
     }
   }
 
@@ -570,8 +581,24 @@ export class AuthorityService {
       clientEditId: commit.clientEditId,
       changes: commit.changes,
       dirty: state.dirty,
+      hasDiskConflict: state.diskConflict !== undefined,
       humanSelection: state.sessions[HUMAN_ACTOR_ID]?.selection ?? createSelection(0, 0),
     });
+  }
+
+  private storeStateWithoutCommit(previous: DocumentState, next: DocumentState): void {
+    this.buffers.set(next.uri, next);
+    persistDocumentRecovery(this.store, next);
+    const hadDiskConflict = previous.diskConflict !== undefined;
+    const hasDiskConflict = next.diskConflict !== undefined;
+    if (previous.dirty !== next.dirty || hadDiskConflict !== hasDiskConflict) {
+      this.emit({
+        kind: "buffer_status_changed",
+        uri: next.uri,
+        dirty: next.dirty,
+        hasDiskConflict,
+      });
+    }
   }
 
   private persistBuffer(state: DocumentState): void {
@@ -579,13 +606,18 @@ export class AuthorityService {
   }
 
   private startWatchingFile(uri: DocumentUri, filePath: string): void {
-    if (!this.watcher || this.watchCleanups.has(uri)) {
+    if (!this.watchFile || this.watchCleanups.has(uri)) {
       return;
     }
-    const stop = this.watcher.watchFile(filePath, () => {
+    const stop = this.watchFile(filePath, () => {
       void this.syncFileFromDisk(uri).catch(() => undefined);
     });
     this.watchCleanups.set(uri, stop);
+  }
+
+  private stopWatchingFile(uri: DocumentUri): void {
+    this.watchCleanups.get(uri)?.();
+    this.watchCleanups.delete(uri);
   }
 
   private emit(event: AuthorityEvent): void {

@@ -57,6 +57,7 @@ export {
   reconstructTextAtRev,
   redoActor,
   resolveDiskConflictKeepBuffer,
+  replaceTextWithDiskContent,
   resolveDiskConflictReload,
   undoActor,
   updateActorSelection,

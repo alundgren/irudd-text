@@ -420,3 +420,136 @@ describe("IPC single-instance safety and non-retry of mutations", () => {
     }
   });
 });
+
+describe("reload from disk", () => {
+  it("replaces unsaved text with the file, even when the file still matches the last save", async () => {
+    const root = await makeTempDir("irudd-reload-");
+    const filePath = path.join(root, "reload.txt");
+    await fs.writeFile(filePath, "on disk\n", "utf8");
+
+    const authority = new AuthorityService({
+      stateDir: path.join(root, "state"),
+      enableDiskWatcher: false,
+    });
+    try {
+      const opened = await authority.openFile(filePath);
+      authority.applyRawChanges({
+        uri: opened.uri,
+        actorId: HUMAN_ACTOR_ID,
+        baseRev: opened.rev,
+        changes: [{ from: 0, to: 0, insert: "typed " }],
+      });
+
+      const reloaded = await authority.resolveDiskConflict(opened.uri, "reload_disk");
+
+      expect(authority.getBufferSnapshot(opened.uri)?.content).toBe("on disk\n");
+      expect(reloaded.dirty).toBe(false);
+      expect(reloaded.hasDiskConflict).toBe(false);
+    } finally {
+      authority.close();
+    }
+  });
+});
+
+describe("line endings changed by another program", () => {
+  it("keeps the file's new line endings on the next save, with or without unsaved text", async () => {
+    const root = await makeTempDir("irudd-line-endings-");
+    const authority = new AuthorityService({
+      stateDir: path.join(root, "state"),
+      enableDiskWatcher: false,
+    });
+    try {
+      for (const typeBeforeTheFileChanges of [false, true]) {
+        const filePath = path.join(root, `endings-${typeBeforeTheFileChanges}.txt`);
+        await fs.writeFile(filePath, "a\nb\n", "utf8");
+        const opened = await authority.openFile(filePath);
+        const typeAtStart = (): void => {
+          authority.applyRawChanges({
+            uri: opened.uri,
+            actorId: HUMAN_ACTOR_ID,
+            baseRev: opened.rev,
+            changes: [{ from: 0, to: 0, insert: "x" }],
+          });
+        };
+        if (typeBeforeTheFileChanges) {
+          typeAtStart();
+        }
+        await fs.writeFile(filePath, "a\r\nb\r\n", "utf8");
+        await authority.syncFileFromDisk(opened.uri);
+        if (!typeBeforeTheFileChanges) {
+          typeAtStart();
+        }
+
+        const saved = await authority.saveBuffer(opened.uri);
+
+        expect(saved.saved).toBe(true);
+        expect(await fs.readFile(filePath, "utf8")).toBe("xa\r\nb\r\n");
+      }
+    } finally {
+      authority.close();
+    }
+  });
+
+  it("keeps CRLF after the file was saved with a single line and no line break", async () => {
+    const root = await makeTempDir("irudd-one-line-");
+    const filePath = path.join(root, "one-line.txt");
+    await fs.writeFile(filePath, "a\r\nb\r\n", "utf8");
+    const authority = new AuthorityService({
+      stateDir: path.join(root, "state"),
+      enableDiskWatcher: false,
+    });
+    try {
+      const opened = await authority.openFile(filePath);
+      authority.applyRawChanges({
+        uri: opened.uri,
+        actorId: HUMAN_ACTOR_ID,
+        baseRev: 0,
+        changes: [{ from: 1, to: 4, insert: "" }],
+      });
+      await authority.saveBuffer(opened.uri);
+      expect(await fs.readFile(filePath, "utf8")).toBe("a");
+      await authority.syncFileFromDisk(opened.uri);
+
+      authority.applyRawChanges({
+        uri: opened.uri,
+        actorId: HUMAN_ACTOR_ID,
+        baseRev: 1,
+        changes: [{ from: 1, to: 1, insert: "\nb" }],
+      });
+      await authority.saveBuffer(opened.uri);
+
+      expect(await fs.readFile(filePath, "utf8")).toBe("a\r\nb");
+    } finally {
+      authority.close();
+    }
+  });
+
+  it("keeps a conversion made while the editor was closed with unsaved text", async () => {
+    const root = await makeTempDir("irudd-recovered-endings-");
+    const filePath = path.join(root, "recovered.txt");
+    const stateDir = path.join(root, "state");
+    await fs.writeFile(filePath, "a\nb\n", "utf8");
+    const beforeRestart = new AuthorityService({ stateDir, enableDiskWatcher: false });
+    const opened = await beforeRestart.openFile(filePath);
+    beforeRestart.applyRawChanges({
+      uri: opened.uri,
+      actorId: HUMAN_ACTOR_ID,
+      baseRev: 0,
+      changes: [{ from: 0, to: 0, insert: "x" }],
+    });
+    beforeRestart.close();
+    await fs.writeFile(filePath, "a\r\nb\r\n", "utf8");
+
+    const afterRestart = new AuthorityService({ stateDir, enableDiskWatcher: false });
+    try {
+      const reopened = await afterRestart.openFile(filePath);
+      expect(reopened.recoveredFromStore).toBe(true);
+      const saved = await afterRestart.saveBuffer(reopened.uri);
+
+      expect(saved.saved).toBe(true);
+      expect(await fs.readFile(filePath, "utf8")).toBe("xa\r\nb\r\n");
+    } finally {
+      afterRestart.close();
+    }
+  });
+});

@@ -141,6 +141,7 @@ export class EditorController {
     let hadPendingWork = false;
     if (this.pendingResync) {
       const target = this.pendingResync;
+      const commitsAfterResync = this.queuedCommits.filter((commit) => commit.rev > target.rev);
       this.pendingResync = undefined;
       this.queuedCommits = [];
       this.replica = resyncReplica(
@@ -148,6 +149,9 @@ export class EditorController {
         target.rev,
         target.selection ?? this.replica.selection,
       );
+      for (const commit of commitsAfterResync) {
+        this.applyCommitNow(commit);
+      }
       this.notifySettledIfIdle();
       return true;
     }

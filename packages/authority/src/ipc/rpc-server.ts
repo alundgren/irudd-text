@@ -156,7 +156,7 @@ const METHOD_HANDLERS: Readonly<Record<string, MethodHandler>> = {
   getEditorState: (authority) => authority.getEditorState(),
 };
 
-async function dispatchAuthorityMethod(
+export async function dispatchAuthorityMethod(
   authority: AuthorityService,
   actorId: ActorId,
   method: string,
