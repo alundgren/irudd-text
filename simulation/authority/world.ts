@@ -6,8 +6,11 @@ import { createSelection, HUMAN_ACTOR_ID, type DocumentUri } from "@irudd-text/c
 import { describeFailure, quote, requireRule } from "../engine/rules.ts";
 import { startSimulatedClock, type SimulatedClock } from "../fakes/simulated-clock.ts";
 import {
+  checkUserDiskSyncRules,
   createFileModel,
+  expectationForAgentEdit,
   expectationForHistoryAction,
+  expectedTextAfterHumanEdit,
   followCommit,
   mustBeDirty,
   mustShowConflict,
@@ -22,8 +25,8 @@ import {
   saveMustRefuse,
   withUnixLineEndings,
   type BufferModel,
+  type CommitContext,
   type FileModel,
-  type HistoryActionInProgress,
 } from "./model.ts";
 import { AUTHORITY_WORLD_FILE_COUNT, buildAgentEdit, type AuthorityStep } from "./steps.ts";
 
@@ -41,7 +44,7 @@ type StepOf<Kind extends AuthorityStep["kind"]> = Extract<AuthorityStep, { reado
 class AuthorityWorld {
   private authority: AuthorityService;
   private nextClientEditNumber = 1;
-  private historyActionInProgress: HistoryActionInProgress | undefined;
+  private commitContext: CommitContext;
   private failureInsideEvent: unknown;
   private readonly openedContentByUri = new Map<
     DocumentUri,
@@ -167,7 +170,7 @@ class AuthorityWorld {
       model !== undefined,
       () => `A commit was announced for ${event.uri}, which is not open.`,
     );
-    followCommit(model, event, this.historyActionInProgress);
+    followCommit(model, event, this.commitContext);
   }
 
   private snapshotOf(model: BufferModel) {
@@ -248,6 +251,8 @@ class AuthorityWorld {
       opened !== undefined && opened.loadId === result.loadId,
       () => `Opening ${result.uri} did not announce the buffer.`,
     );
+    const savedTextBefore = file.savedText;
+    const recoveredBefore = file.unsavedTextKeptForRecovery;
     recordOpened(
       file,
       {
@@ -259,6 +264,17 @@ class AuthorityWorld {
       },
       disk,
     );
+    if (recoveredBefore !== undefined && file.buffer) {
+      const snapshot = this.snapshotOf(file.buffer);
+      checkUserDiskSyncRules({
+        textBefore: recoveredBefore,
+        savedTextBefore,
+        diskText: disk,
+        textAfter: snapshot.content,
+        dirtyAfter: snapshot.summary.dirty,
+        hasConflictAfter: snapshot.summary.hasDiskConflict,
+      });
+    }
   }
 
   private baseOf(
@@ -287,31 +303,41 @@ class AuthorityWorld {
 
   private humanEdit(model: BufferModel, step: StepOf<"humanEdit">): void {
     const caret = this.snapshotOf(model).selection.head;
-    const { baseRev, baseText, from, to }: EditBase = step.atCaret
+    const { baseRev, from, to }: EditBase = step.atCaret
       ? { baseRev: model.rev, baseText: model.text, from: caret, to: caret }
       : this.baseOf(model, step);
     if (from === to && step.insert === "") {
       return;
     }
     const madeAgainstCurrentText = baseRev === model.rev;
-    const caretAfter = from + step.insert.length;
-    const outcome = this.authority.applyRawChanges({
-      uri: model.uri,
-      actorId: HUMAN_ACTOR_ID,
-      baseRev,
-      changes: [{ from, to, insert: step.insert }],
-      clientEditId: `simulated-${this.nextClientEditNumber++}`,
-      selectionAfter: madeAgainstCurrentText ? createSelection(caretAfter, caretAfter) : undefined,
-      groupable: step.groupable,
+    const expectedText = expectedTextAfterHumanEdit(model, baseRev, {
+      from,
+      to,
+      insert: step.insert,
     });
+    const caretAfter = from + step.insert.length;
+    this.commitContext = { kind: "edit", groupable: step.groupable, timestampMs: Date.now() };
+    let outcome;
+    try {
+      outcome = this.authority.applyRawChanges({
+        uri: model.uri,
+        actorId: HUMAN_ACTOR_ID,
+        baseRev,
+        changes: [{ from, to, insert: step.insert }],
+        clientEditId: `simulated-${this.nextClientEditNumber++}`,
+        selectionAfter: madeAgainstCurrentText
+          ? createSelection(caretAfter, caretAfter)
+          : undefined,
+        groupable: step.groupable,
+      });
+    } finally {
+      this.commitContext = undefined;
+    }
     requireRule(
       outcome.applied,
       () => `Human typing against rev ${baseRev} was refused: ${outcome.error}`,
     );
-    if (madeAgainstCurrentText) {
-      const expectedText = baseText.slice(0, from) + step.insert + baseText.slice(to);
-      this.requireTextAfterEdit(model, "Human typing", expectedText);
-    }
+    this.requireTextAfterEdit(model, "Human typing", expectedText);
   }
 
   private requireTextAfterEdit(model: BufferModel, editName: string, expectedText: string): void {
@@ -329,14 +355,21 @@ class AuthorityWorld {
       return;
     }
     const staleLoadId = step.useStaleLoadId ? file.earlierLoadIds.at(-1) : undefined;
-    const madeAgainstCurrentText = baseRev === model.rev;
-    const outcome = this.authority.editBuffer({
-      uri: model.uri,
-      actorId: AGENT_ACTOR_ID,
-      loadId: staleLoadId ?? model.loadId,
-      baseRev,
-      edits: [edit],
-    });
+    const expectation =
+      staleLoadId === undefined ? expectationForAgentEdit(model, baseRev, edit) : undefined;
+    this.commitContext = { kind: "edit", groupable: false, timestampMs: Date.now() };
+    let outcome;
+    try {
+      outcome = this.authority.editBuffer({
+        uri: model.uri,
+        actorId: AGENT_ACTOR_ID,
+        loadId: staleLoadId ?? model.loadId,
+        baseRev,
+        edits: [edit],
+      });
+    } finally {
+      this.commitContext = undefined;
+    }
     if (staleLoadId !== undefined) {
       requireRule(
         !outcome.applied && outcome.reloaded === true,
@@ -344,25 +377,26 @@ class AuthorityWorld {
       );
       return;
     }
-    if (madeAgainstCurrentText) {
+    if (expectation!.mustConflict) {
       requireRule(
-        outcome.applied,
-        () => `An agent edit against the current rev ${baseRev} was refused: ${outcome.error}`,
+        !outcome.applied && outcome.conflict,
+        () =>
+          `An overlapping agent edit against rev ${baseRev} (current ${model.rev}) had to conflict, got ${JSON.stringify(outcome)}.`,
       );
-      this.requireTextAfterEdit(model, "The agent edit", editedText);
       return;
     }
     requireRule(
-      outcome.applied || outcome.conflict,
+      outcome.applied,
       () =>
-        `An agent edit against rev ${baseRev} (current ${model.rev}) was refused without a conflict: ${outcome.error}`,
+        `A non-overlapping agent edit against rev ${baseRev} (current ${model.rev}) was refused: ${outcome.error}`,
     );
+    this.requireTextAfterEdit(model, "The agent edit", expectation!.expectedText!);
   }
 
   private undoOrRedo(model: BufferModel, step: StepOf<"undo" | "redo">): void {
     const actorId = step.actor === "human" ? HUMAN_ACTOR_ID : AGENT_ACTOR_ID;
     const expectation = expectationForHistoryAction(model, actorId, step.kind);
-    this.historyActionInProgress = { actorId, direction: step.kind };
+    this.commitContext = { kind: "history", actorId, direction: step.kind };
     const revBefore = model.rev;
     let applied: boolean;
     try {
@@ -371,26 +405,22 @@ class AuthorityWorld {
           ? this.authority.undo(model.uri, actorId).applied
           : this.authority.redo(model.uri, actorId).applied;
     } finally {
-      this.historyActionInProgress = undefined;
-    }
-    if (expectation === undefined) {
-      return;
+      this.commitContext = undefined;
     }
     requireRule(
       !expectation.mustApply || (applied && model.rev === revBefore + 1),
-      () =>
-        `${actorId} pressed ${step.kind} right after their own ${expectation.cause} and nothing happened.`,
+      () => `${actorId} pressed ${step.kind} with an entry to apply and nothing happened.`,
     );
     requireRule(
       !expectation.mustNotApply || !applied,
-      () => `${actorId} pressed redo right after a fresh edit of their own and something changed.`,
+      () => `${actorId} pressed ${step.kind} with nothing on that stack and something changed.`,
     );
     if (applied && expectation.textOnceApplied !== undefined) {
       const content = this.snapshotOf(model).content;
       requireRule(
         content === expectation.textOnceApplied,
         () =>
-          `${step.kind} right after ${expectation.cause} should bring back ${quote(expectation.textOnceApplied)}, got ${quote(content)}.`,
+          `${actorId}'s ${step.kind} should bring back ${quote(expectation.textOnceApplied)}, got ${quote(content)}.`,
       );
     }
   }
@@ -423,16 +453,26 @@ class AuthorityWorld {
 
   private async syncFromDisk(file: FileModel, model: BufferModel): Promise<void> {
     const textBefore = model.text;
+    const savedTextBefore = file.savedText;
     const disk = withUnixLineEndings(await this.readDisk(file));
     const expectedText = recordFileRead(file, textBefore, disk);
 
     await this.authority.syncFileFromDisk(model.uri);
-    const content = this.snapshotOf(model).content;
+    const snapshot = this.snapshotOf(model);
+    const content = snapshot.content;
     requireRule(content === expectedText, () =>
       expectedText === textBefore
         ? `A file change to ${quote(disk)} replaced the buffer text ${quote(textBefore)} with ${quote(content)}.`
         : `A saved buffer must follow the file to ${quote(disk)}, got ${quote(content)}.`,
     );
+    checkUserDiskSyncRules({
+      textBefore,
+      savedTextBefore,
+      diskText: disk,
+      textAfter: content,
+      dirtyAfter: snapshot.summary.dirty,
+      hasConflictAfter: snapshot.summary.hasDiskConflict,
+    });
   }
 
   private async resolveConflict(
