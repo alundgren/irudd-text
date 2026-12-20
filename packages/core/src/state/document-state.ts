@@ -1,6 +1,6 @@
 import { computeMinimalChangeSet } from "../diff/minimal-diff.ts";
 import { createChangeSet } from "../text/change-set.ts";
-import { StringText, detectLineEnding } from "../text/string-text.ts";
+import { StringText, detectLineEnding, normalizeLineEndings } from "../text/string-text.ts";
 import type { ChangeSet, DocumentUri, LineEnding, Text, TextChange } from "../text/types.ts";
 import { clampSelection, createSelection, mapSelection } from "./selection.ts";
 import {
@@ -27,10 +27,6 @@ const MAX_CONFLICT_LINES = 40;
 const MAX_CONFLICT_CHARS = 4_096;
 const MAX_STORED_COMMITS = 500;
 
-function normalizeLineEndings(value: string): string {
-  return value.includes("\r") ? value.replace(/\r\n?/g, "\n") : value;
-}
-
 function clampConflictText(text: string): string {
   if (text.length <= MAX_CONFLICT_CHARS) return text;
   let end = MAX_CONFLICT_CHARS;
@@ -41,7 +37,7 @@ function clampConflictText(text: string): string {
 
 export interface CreateDocumentOptions {
   readonly uri: DocumentUri;
-  readonly loadId?: string | undefined;
+  readonly loadId: string;
   readonly content: string;
   readonly readOnly?: boolean | undefined;
   readonly lineEnding?: LineEnding | undefined;
@@ -64,7 +60,7 @@ export function createDocumentState(options: CreateDocumentOptions): DocumentSta
 
   return {
     uri: options.uri,
-    loadId: options.loadId ?? "load-0",
+    loadId: options.loadId,
     readOnly: options.readOnly ?? false,
     text,
     rev,
@@ -154,17 +150,22 @@ function buildConflictRegion(
     if (mappedTo > maxOffset) maxOffset = mappedTo;
   }
   const startLine = Math.max(1, currentText.lineAt(minOffset).number - CONFLICT_CONTEXT_LINES);
-  const rawEndLine = Math.min(
+  const fullEndLine = Math.min(
     currentText.lines,
     currentText.lineAt(Math.max(minOffset, maxOffset)).number + CONFLICT_CONTEXT_LINES,
   );
-  const endLine = Math.min(rawEndLine, startLine + MAX_CONFLICT_LINES - 1);
+  const lineCappedEndLine = Math.min(fullEndLine, startLine + MAX_CONFLICT_LINES - 1);
   const fromOffset = currentText.line(startLine).from;
-  const toOffset = currentText.line(endLine).to;
+  const toOffset = currentText.line(lineCappedEndLine).to;
+  const rawSlice = currentText.slice(fromOffset, toOffset);
+  const clamped = clampConflictText(rawSlice);
+  const truncated = lineCappedEndLine < fullEndLine || clamped.length < rawSlice.length;
+  const coveredEndLine = currentText.lineAt(fromOffset + clamped.length).number;
   return {
     startLine,
-    endLine,
-    currentText: clampConflictText(currentText.slice(fromOffset, toOffset)),
+    endLine: coveredEndLine,
+    currentText: clamped,
+    ...(truncated ? { truncated: true } : {}),
   };
 }
 

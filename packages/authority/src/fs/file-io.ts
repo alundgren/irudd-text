@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { detectLineEnding, type LineEnding } from "@irudd-text/core";
+import { detectLineEnding, normalizeLineEndings, type LineEnding } from "@irudd-text/core";
 
 const UTF8_BOM_CHAR = "\uFEFF";
 const RENAME_MAX_ATTEMPTS = 6;
@@ -58,7 +58,7 @@ export async function readDiskFile(filePath: string): Promise<DiskFileRead> {
       : lineEnding === "lf"
         ? "lf"
         : detectMajorityLineEnding(withoutBom);
-  const normalized = withoutBom.replace(/\r\n?/g, "\n");
+  const normalized = normalizeLineEndings(withoutBom);
   return {
     content: normalized,
     rawContent: withoutBom,

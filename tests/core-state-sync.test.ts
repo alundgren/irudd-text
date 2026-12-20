@@ -83,6 +83,7 @@ describe("document state concurrency and per-actor undo", () => {
   it("updates clean buffers from disk while preserving human cursor and undo", () => {
     let state = createDocumentState({
       uri: "file:///workspace/demo.txt",
+      loadId: "load-demo",
       content: "alpha\nbeta\ngamma\n",
     });
     state = updateActorSelection(state, HUMAN_ACTOR_ID, createSelection(11, 11));
@@ -116,6 +117,7 @@ describe("document state concurrency and per-actor undo", () => {
   it("flags disk conflict on dirty buffers and supports reload or keep", () => {
     let state = createDocumentState({
       uri: "file:///workspace/dirty.txt",
+      loadId: "load-dirty",
       content: "original\n",
     });
     const humanEdit = applyEdit(state, {
@@ -146,6 +148,7 @@ describe("document state concurrency and per-actor undo", () => {
   it("ignores disk updates that still match lastSavedContent while the buffer is dirty", () => {
     let state = createDocumentState({
       uri: "file:///workspace/echo.txt",
+      loadId: "load-echo",
       content: "saved\n",
     });
     const edited = applyEdit(state, {
@@ -167,6 +170,7 @@ describe("document state concurrency and per-actor undo", () => {
   it("normalizes CRLF inserts in applyEdit", () => {
     const state = createDocumentState({
       uri: "file:///workspace/crlf.txt",
+      loadId: "load-crlf",
       content: "a\r\nb\r\n",
     });
     const edited = applyEdit(state, {
@@ -185,6 +189,7 @@ describe("agent edit conflicts and multi-actor undo fuzz", () => {
   it("rebases disjoint agent edits and rejects overlapping edits with conflict context", () => {
     let state = createDocumentState({
       uri: "file:///workspace/agent.ts",
+      loadId: "load-agent",
       content: "line1\nline2\nline3\nline4\n",
     });
     const baseRev = state.rev;
@@ -228,6 +233,7 @@ describe("agent edit conflicts and multi-actor undo fuzz", () => {
     const nextRandom = createSeededRandom(2026_12_20);
     let state: DocumentState = createDocumentState({
       uri: "file:///workspace/fuzz.txt",
+      loadId: "load-fuzz",
       content: "seed line one\nseed line two\n",
     });
 
@@ -267,6 +273,7 @@ describe("optimistic replica convergence fuzz", () => {
     const nextRandom = createSeededRandom(90_210);
     let authority = createDocumentState({
       uri: "file:///workspace/replica.txt",
+      loadId: "load-replica",
       content: "alpha\nbeta\ngamma\n",
     });
     let replica = createOptimisticReplica(authority.text.toString(), authority.rev);

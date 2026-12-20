@@ -95,6 +95,10 @@ export class StringText implements Text {
   }
 }
 
+export function normalizeLineEndings(value: string): string {
+  return value.includes("\r") ? value.replace(/\r\n?/g, "\n") : value;
+}
+
 export function detectLineEnding(content: string): LineEnding {
   let lineFeedCount = 0;
   let carriageReturnLineFeedCount = 0;

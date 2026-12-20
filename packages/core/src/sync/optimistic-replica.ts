@@ -1,5 +1,5 @@
 import { createChangeSet } from "../text/change-set.ts";
-import { StringText } from "../text/string-text.ts";
+import { StringText, normalizeLineEndings } from "../text/string-text.ts";
 import type { ChangeSet, Text, TextChange } from "../text/types.ts";
 import { clampSelection, createSelection, mapSelection } from "../state/selection.ts";
 import type { RevisionCommit, SelectionRange } from "../state/types.ts";
@@ -23,10 +23,6 @@ export interface OptimisticReplica {
   readonly inFlight: InFlightLocalEdit | undefined;
   readonly buffered: ChangeSet | undefined;
   readonly selection: SelectionRange;
-}
-
-function normalizeLineEndings(value: string): string {
-  return value.includes("\r") ? value.replace(/\r\n?/g, "\n") : value;
 }
 
 export function createOptimisticReplica(

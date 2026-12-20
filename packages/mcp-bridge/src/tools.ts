@@ -49,6 +49,7 @@ const ConflictRegionSchema = Schema.Struct({
   startLine: Schema.Number,
   endLine: Schema.Number,
   currentText: Schema.String,
+  truncated: Schema.optionalKey(Schema.Boolean),
 });
 
 export const McpToolFailureSchema = Schema.Struct({

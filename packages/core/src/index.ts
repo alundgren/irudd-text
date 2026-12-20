@@ -10,7 +10,7 @@ export type {
   TextChange,
 } from "./text/types.ts";
 export { createChangeSet } from "./text/change-set.ts";
-export { StringText, detectLineEnding } from "./text/string-text.ts";
+export { StringText, detectLineEnding, normalizeLineEndings } from "./text/string-text.ts";
 export { computeMinimalChangeSet } from "./diff/minimal-diff.ts";
 export {
   DISK_ACTOR_ID,

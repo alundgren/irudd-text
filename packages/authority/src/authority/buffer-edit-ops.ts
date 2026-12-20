@@ -81,10 +81,28 @@ export function applyStructuredEditToState(
     };
   }
 
+  let effectiveChanges = translated.changes;
+  if (effectiveChanges.length === 0) {
+    if (state.text.toString() === baseText.toString()) {
+      return {
+        outcome: {
+          applied: true,
+          saved: false,
+          conflict: false,
+          rebased: false,
+          loadId: state.loadId,
+          rev: state.rev,
+          dirty: state.dirty,
+        },
+      };
+    }
+    effectiveChanges = [{ from: 0, to: baseText.length, insert: baseText.toString() }];
+  }
+
   const result = applyEdit(state, {
     actorId: options.actorId,
     baseRev: options.baseRev,
-    changes: translated.changes,
+    changes: effectiveChanges,
     mode: "reject-on-overlap",
     recordUndo: true,
     groupable: false,

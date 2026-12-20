@@ -1,3 +1,6 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import {
   HUMAN_ACTOR_ID,
@@ -7,8 +10,10 @@ import {
   createChangeSet,
   createDocumentState,
   createOptimisticReplica,
+  createSelection,
 } from "../packages/core/src/index.ts";
 import {
+  AuthorityService,
   formatBufferRead,
   serializeForDisk,
   translateStructuredEdits,
@@ -123,10 +128,105 @@ describe("translateStructuredEdits", () => {
     if (!conflictingReplace.ok) {
       expect(conflictingReplace.reason).toBe("conflict");
       expect(conflictingReplace.conflictRegion).toBeDefined();
+      expect(conflictingReplace.conflictRegion!.truncated).toBe(true);
       expect(
         conflictingReplace.conflictRegion!.endLine - conflictingReplace.conflictRegion!.startLine,
       ).toBeLessThan(40);
       expect(conflictingReplace.conflictRegion!.currentText.length).toBeLessThanOrEqual(4_096);
+    }
+  });
+});
+
+describe("replace edit cursor/undo preservation and conflict truncation", () => {
+  it("keeps endLine aligned with truncated currentText on oversized single lines", () => {
+    const longFirstLine = createDocumentState({
+      uri: "untitled:long-line-conflict",
+      content: `${"x".repeat(10_000)}\nline2\nline3\n`,
+      loadId: "load-long",
+    });
+    const editedLong = applyEdit(longFirstLine, {
+      actorId: HUMAN_ACTOR_ID,
+      baseRev: 0,
+      changes: [{ from: 0, to: 1, insert: "Y" }],
+      mode: "rebase",
+    });
+    expect(editedLong.ok).toBe(true);
+    if (!editedLong.ok) return;
+    const conflictLong = applyEdit(editedLong.state, {
+      actorId: "agent-1",
+      baseRev: 0,
+      changes: [{ from: 0, to: 5, insert: "ZZZZZ" }],
+      mode: "reject-on-overlap",
+    });
+    expect(conflictLong.ok).toBe(false);
+    if (!conflictLong.ok) {
+      expect(conflictLong.conflictRegion?.startLine).toBe(1);
+      expect(conflictLong.conflictRegion?.endLine).toBe(1);
+      expect(conflictLong.conflictRegion?.truncated).toBe(true);
+      expect(conflictLong.conflictRegion?.currentText.length).toBe(4_096);
+    }
+  });
+
+  it("preserves human cursor and undo across a replace edit and handles identical-text replace", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "irudd-replace-undo-"));
+    const filePath = path.join(dir, "sample.txt");
+    await fs.writeFile(filePath, "line one\nline two\nline three\nline four\n", "utf8");
+    const authority = new AuthorityService({
+      stateDir: path.join(dir, "state"),
+      enableDiskWatcher: false,
+    });
+    try {
+      const opened = await authority.openFile(filePath);
+      const humanInsert = authority.applyRawChanges({
+        uri: opened.uri,
+        actorId: HUMAN_ACTOR_ID,
+        baseRev: opened.rev,
+        changes: [{ from: 18, to: 18, insert: "X" }],
+        selectionAfter: createSelection(19, 19),
+      });
+      expect(humanInsert.applied).toBe(true);
+
+      const agentReplace = authority.editBuffer({
+        uri: opened.uri,
+        actorId: "agent-1",
+        loadId: opened.loadId,
+        baseRev: humanInsert.rev,
+        edits: [{ kind: "replace", text: "line one\nline two\nXline three\nline FOUR\n" }],
+      });
+      expect(agentReplace.applied).toBe(true);
+
+      const afterReplace = authority.getBufferSnapshot(opened.uri)!;
+      expect(afterReplace.selection).toEqual({ anchor: 19, head: 19 });
+      expect(afterReplace.content).toBe("line one\nline two\nXline three\nline FOUR\n");
+
+      const noopReplace = authority.editBuffer({
+        uri: opened.uri,
+        actorId: "agent-1",
+        loadId: opened.loadId,
+        baseRev: afterReplace.summary.rev,
+        edits: [{ kind: "replace", text: afterReplace.content }],
+      });
+      expect(noopReplace.applied).toBe(true);
+      expect(noopReplace.rev).toBe(afterReplace.summary.rev);
+
+      const staleIdenticalConflict = authority.editBuffer({
+        uri: opened.uri,
+        actorId: "agent-1",
+        loadId: opened.loadId,
+        baseRev: 0,
+        edits: [{ kind: "replace", text: "line one\nline two\nline three\nline four\n" }],
+      });
+      expect(staleIdenticalConflict.applied).toBe(false);
+      expect(staleIdenticalConflict.conflict).toBe(true);
+
+      const undone = authority.undo(opened.uri, HUMAN_ACTOR_ID);
+      expect(undone.applied).toBe(true);
+      expect(authority.getBufferSnapshot(opened.uri)?.content).toBe(
+        "line one\nline two\nline three\nline FOUR\n",
+      );
+    } finally {
+      authority.close();
+      await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
     }
   });
 });

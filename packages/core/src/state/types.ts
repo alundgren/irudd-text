@@ -83,6 +83,7 @@ export interface EditConflictRegion {
   readonly startLine: number;
   readonly endLine: number;
   readonly currentText: string;
+  readonly truncated?: boolean | undefined;
 }
 
 export interface EditRequest {
