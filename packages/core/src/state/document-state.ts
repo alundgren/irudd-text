@@ -339,7 +339,8 @@ export function applyDiskUpdate(
   const normalizedDisk = normalizeLineEndings(rawDiskContent);
   const currentContent = state.text.toString();
   const nextHasBom = options?.hasBom ?? state.hasBom;
-  const nextLineEnding = detectLineEnding(rawDiskContent);
+  const fileHasLineBreaks = /[\r\n]/.test(rawDiskContent);
+  const nextLineEnding = fileHasLineBreaks ? detectLineEnding(rawDiskContent) : state.lineEnding;
   const fileFormatIsUnchanged = nextHasBom === state.hasBom && nextLineEnding === state.lineEnding;
 
   if (normalizedDisk === currentContent) {

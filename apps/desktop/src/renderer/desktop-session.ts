@@ -75,7 +75,8 @@ export class DesktopSession {
   private currentController: EditorController | undefined;
   private mountSequence = 0;
   private pendingMountUri: DocumentUri | undefined;
-  private pendingMountSawCommit = false;
+  private pendingMountSawChange = false;
+  private latestMount: Promise<void> = Promise.resolve();
   private resyncInFlight: Promise<void> | undefined;
 
   constructor(options: DesktopSessionOptions) {
@@ -99,14 +100,21 @@ export class DesktopSession {
   }
 
   async init(): Promise<void> {
+    const mountsBeforeInit = this.mountSequence;
     const state = await this.bridge.getEditorState();
     const initialUri = state.activeUri ?? state.buffers[0]?.uri;
-    if (initialUri) {
+    if (this.mountSequence === mountsBeforeInit && initialUri) {
       await this.mountBuffer(initialUri);
       return;
     }
-    const created = await this.bridge.createUntitled("");
-    await this.mountBuffer(created.uri);
+    if (this.mountSequence === mountsBeforeInit) {
+      const created = await this.bridge.createUntitled("");
+      if (this.mountSequence === mountsBeforeInit) {
+        await this.mountBuffer(created.uri);
+        return;
+      }
+    }
+    await this.latestMount;
   }
 
   dispose(): void {
@@ -191,18 +199,25 @@ export class DesktopSession {
     this.currentSurface.refresh();
   }
 
-  async mountBuffer(uri: DocumentUri, jumpTarget?: JumpTarget): Promise<void> {
+  mountBuffer(uri: DocumentUri, jumpTarget?: JumpTarget): Promise<void> {
+    this.latestMount = this.showBuffer(uri, jumpTarget);
+    return this.latestMount;
+  }
+
+  private async showBuffer(uri: DocumentUri, jumpTarget?: JumpTarget): Promise<void> {
     if (this.authorityDisconnected) {
       return;
     }
     if (uri === this.currentUri && this.currentController && this.currentSurface) {
       this.mountSequence++;
+      this.pendingMountUri = undefined;
       applyJumpIfPresent(this.currentController, this.currentSurface, jumpTarget);
       this.currentSurface.focus();
       return;
     }
 
     const token = ++this.mountSequence;
+    this.pendingMountUri = undefined;
     for (;;) {
       if (this.currentController) {
         await this.currentController.whenSettled();
@@ -212,14 +227,14 @@ export class DesktopSession {
       }
 
       this.pendingMountUri = uri;
-      this.pendingMountSawCommit = false;
+      this.pendingMountSawChange = false;
       const snapshot = await this.bridge.getBufferSnapshot(uri);
-      const missedCommitDuringMount = this.pendingMountUri === uri && this.pendingMountSawCommit;
-      if (this.pendingMountUri === uri) {
-        this.pendingMountUri = undefined;
-        this.pendingMountSawCommit = false;
+      if (token !== this.mountSequence) {
+        return;
       }
-      if (!snapshot || token !== this.mountSequence) {
+      const bufferChangedWhileLoading = this.pendingMountSawChange;
+      this.pendingMountUri = undefined;
+      if (!snapshot) {
         return;
       }
       const typedWhileSnapshotWasLoading = this.currentController?.hasPendingEdits === true;
@@ -228,7 +243,7 @@ export class DesktopSession {
       }
 
       this.installMountedBuffer(uri, snapshot, jumpTarget);
-      if (missedCommitDuringMount) {
+      if (bufferChangedWhileLoading) {
         void this.resyncCurrentBuffer();
       }
       return;
@@ -366,8 +381,8 @@ export class DesktopSession {
       void this.mountBuffer(event.uri, { line: event.line, column: event.column });
       return;
     }
-    if (event.kind === "buffer_committed" && event.uri === this.pendingMountUri) {
-      this.pendingMountSawCommit = true;
+    if ("uri" in event && event.uri === this.pendingMountUri) {
+      this.pendingMountSawChange = true;
       return;
     }
     if (event.kind === "buffer_committed" && event.uri === this.currentUri && this.currentSurface) {

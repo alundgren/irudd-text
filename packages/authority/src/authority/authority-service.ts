@@ -545,10 +545,12 @@ export class AuthorityService {
     if (!diskFile || !latestState) {
       return;
     }
-    this.preferredSaveEndings.set(uri, diskFile.preferredSaveLineEnding);
     const outcome = applyDiskUpdate(latestState, diskFile.rawContent, Date.now(), {
       hasBom: diskFile.hasBom,
     });
+    if (outcome.kind !== "conflict") {
+      this.preferredSaveEndings.set(uri, diskFile.preferredSaveLineEnding);
+    }
     if (outcome.kind === "applied") {
       this.commitState(outcome.state, outcome.commit);
     } else if (outcome.kind === "conflict") {

@@ -43,11 +43,9 @@ export async function loadInitialFileState(
       lastSavedContent: recovered.lastSavedContent,
       initialRev: recovered.rev,
     });
-    if (recovered.lastSavedContent !== diskFile.content) {
-      state = applyDiskUpdate(state, diskFile.rawContent, Date.now(), {
-        hasBom: diskFile.hasBom,
-      }).state;
-    }
+    state = applyDiskUpdate(state, diskFile.rawContent, Date.now(), {
+      hasBom: diskFile.hasBom,
+    }).state;
   } else {
     state = createDocumentState({
       uri,
