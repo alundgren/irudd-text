@@ -255,11 +255,9 @@ class AuthorityFuzzWorld {
     model.text = nextText;
     model.lastWriterOfEachCharacter = nextWriters;
     model.rev = event.rev;
-    model.latestCommit = {
-      actorId: event.actorId,
-      cause: this.historyActionInProgress?.direction ?? "edit",
-      textBefore,
-    };
+    const cause = this.historyActionInProgress?.direction ?? "edit";
+    const changedTheText = nextText !== textBefore;
+    model.latestCommit = changedTheText ? { actorId: event.actorId, cause, textBefore } : undefined;
     model.textAtRevision.set(event.rev, nextText);
     model.textAtRevision.delete(event.rev - MAX_REVISIONS_BEHIND - 1);
     requireInvariant(
