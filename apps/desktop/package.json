@@ -1,0 +1,20 @@
+{
+  "name": "@irudd-text/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:renderer": "vp build",
+    "start": "electron ./src/main.ts"
+  },
+  "dependencies": {
+    "@irudd-text/authority": "workspace:*",
+    "@irudd-text/core": "workspace:*",
+    "@irudd-text/editor-view": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "electron": "catalog:",
+    "vite": "catalog:"
+  }
+}

@@ -3,10 +3,10 @@ import { availableParallelism } from "node:os";
 
 export default defineConfig({
   fmt: {
-    ignorePatterns: ["docs/architecture-review.html"],
+    ignorePatterns: ["docs/architecture-review.html", "**/dist/**"],
   },
   lint: {
-    ignorePatterns: ["docs/architecture-review.html", "spikes/**"],
+    ignorePatterns: ["docs/architecture-review.html", "spikes/**", "**/dist/**"],
     jsPlugins: [{ name: "guardrails", specifier: "./tools/lint-guardrails.ts" }],
     rules: {
       "guardrails/no-comments": "error",
