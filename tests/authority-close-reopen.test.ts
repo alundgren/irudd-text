@@ -106,6 +106,31 @@ describe("a buffer closed and opened again while a file operation is running", (
     expect(authority.getBufferSnapshot(uri)?.summary.hasDiskConflict).toBe(false);
   });
 
+  it("keeps line endings another program converted when the old save writes", async () => {
+    const { authority, disk, filePath, uri, deliver, deliverEverything } =
+      await openFileWithTimedDisk("one\ntwo\n");
+    authority.applyRawChanges({
+      uri,
+      actorId: HUMAN_ACTOR_ID,
+      baseRev: 0,
+      changes: [{ from: 0, to: 0, insert: "typed " }],
+    });
+
+    disk.writeNow(filePath, "one\r\ntwo\r\n");
+    const saving = authority.saveBuffer(uri);
+    await deliver(read(2, "takes its copy"));
+    authority.closeBuffer(uri);
+    await deliver(WATCHER_NOTICE);
+    const reopening = authority.openFile(filePath);
+    await deliver(read(3, "takes its copy"), read(3, "returns"));
+    await reopening;
+
+    await deliver(read(2, "returns"));
+    await deliverEverything();
+    expect((await saving).saved).toBe(true);
+    expect(disk.contentOf(filePath)).toBe("typed one\r\ntwo\r\n");
+  });
+
   it("does not show an older copy of the file that a disk sync read before the close", async () => {
     const { authority, disk, filePath, uri, deliver, deliverEverything, bufferText } =
       await openFileWithTimedDisk("one\n");
@@ -144,6 +169,26 @@ describe("a buffer closed and opened again while a file operation is running", (
     expect((await reloading).loadId).toBe(reopened.loadId);
     await deliverEverything();
     expect(bufferText()).toBe("two\n");
+    expect(authority.getBufferSnapshot(uri)?.summary.dirty).toBe(false);
+  });
+});
+
+describe("a save that finds a newer file than the editor knew", () => {
+  it("does not write the copy it read over what another program wrote since", async () => {
+    const { authority, disk, filePath, uri, deliver, deliverEverything, bufferText } =
+      await openFileWithTimedDisk("one\n");
+
+    disk.writeNow(filePath, "two\n");
+    const saving = authority.saveBuffer(uri);
+    await deliver(read(2, "takes its copy"));
+    disk.writeNow(filePath, "three\n");
+    await deliver(read(2, "returns"));
+    expect(bufferText()).toBe("two\n");
+
+    await deliverEverything();
+    expect((await saving).saved).toBe(true);
+    expect(disk.contentOf(filePath)).toBe("three\n");
+    expect(bufferText()).toBe("three\n");
     expect(authority.getBufferSnapshot(uri)?.summary.dirty).toBe(false);
   });
 });

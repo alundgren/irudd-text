@@ -232,7 +232,7 @@ class AuthorityWorld {
   }
 
   private async open(file: FileModel): Promise<void> {
-    const disk = withUnixLineEndings(await this.readDisk(file));
+    const rawDisk = await this.readDisk(file);
     const result = await this.authority.openFile(file.path, { activate: false });
     if (file.buffer) {
       requireRule(
@@ -255,7 +255,7 @@ class AuthorityWorld {
         content: opened.content,
         recoveredFromStore: result.recoveredFromStore === true,
       },
-      disk,
+      rawDisk,
     );
   }
 
@@ -396,48 +396,43 @@ class AuthorityWorld {
   private async save(file: FileModel, model: BufferModel, step: StepOf<"save">): Promise<void> {
     const textBefore = model.text;
     const rawDiskBefore = await this.readDisk(file);
-    const { textThatMustBeWritten } = recordSaveAttempt(
-      file,
-      textBefore,
-      withUnixLineEndings(rawDiskBefore),
-      step.force,
-    );
+    const expected = recordSaveAttempt(file, textBefore, rawDiskBefore, step.force);
 
     const result = await this.authority.saveBuffer(model.uri, { force: step.force });
     const rawDiskAfter = await this.readDisk(file);
     const content = this.snapshotOf(model).content;
+    const found = `Result ${JSON.stringify(result)}, file now ${quote(rawDiskAfter)}, buffer now ${quote(content)}.`;
 
-    if (textThatMustBeWritten === undefined) {
+    if (expected.save === "refuses") {
       requireRule(
         !result.saved &&
           result.conflict &&
           rawDiskAfter === rawDiskBefore &&
           content === textBefore,
         () =>
-          `Save had to refuse and leave the file ${quote(rawDiskBefore)} and the buffer ${quote(textBefore)} alone: the file does not hold what the editor last knew and the buffer has unsaved text. Result ${JSON.stringify(result)}, file now ${quote(rawDiskAfter)}, buffer now ${quote(content)}.`,
+          `Save had to refuse and leave the file ${quote(rawDiskBefore)} and the buffer ${quote(textBefore)} alone: the buffer has unsaved text and the file does not hold what the editor last saw. ${found}`,
       );
       return;
     }
+    const fileMustHold = expected.save === "writes" ? expected.rawFileText : rawDiskBefore;
     requireRule(
-      result.saved &&
-        withUnixLineEndings(rawDiskAfter) === textThatMustBeWritten &&
-        content === textThatMustBeWritten,
+      result.saved && rawDiskAfter === fileMustHold && content === expected.bufferText,
       () =>
-        `Save had to leave ${quote(textThatMustBeWritten)} in both the file and the buffer. Result ${JSON.stringify(result)}, file now ${quote(rawDiskAfter)}, buffer now ${quote(content)}.`,
+        `Save ${expected.save === "writes" ? "had to write" : "had nothing to write, so the file had to stay"} ${quote(fileMustHold)}, with ${quote(expected.bufferText)} in the buffer. ${found}`,
     );
   }
 
   private async syncFromDisk(file: FileModel, model: BufferModel): Promise<void> {
     const textBefore = model.text;
-    const disk = withUnixLineEndings(await this.readDisk(file));
-    const expectedText = recordFileRead(file, textBefore, disk);
+    const rawDisk = await this.readDisk(file);
+    const expectedText = recordFileRead(file, textBefore, rawDisk);
 
     await this.authority.syncFileFromDisk(model.uri);
     const content = this.snapshotOf(model).content;
     requireRule(content === expectedText, () =>
       expectedText === textBefore
-        ? `A file change to ${quote(disk)} replaced the buffer text ${quote(textBefore)} with ${quote(content)}.`
-        : `A saved buffer must follow the file to ${quote(disk)}, got ${quote(content)}.`,
+        ? `A file change to ${quote(rawDisk)} replaced the buffer text ${quote(textBefore)} with ${quote(content)}.`
+        : `A saved buffer must follow the file to ${quote(rawDisk)}, got ${quote(content)}.`,
     );
   }
 
@@ -447,7 +442,8 @@ class AuthorityWorld {
     step: StepOf<"resolveConflict">,
   ): Promise<void> {
     const textBefore = model.text;
-    const disk = withUnixLineEndings(await this.readDisk(file));
+    const rawDisk = await this.readDisk(file);
+    const disk = withUnixLineEndings(rawDisk);
     await this.authority.resolveDiskConflict(model.uri, step.resolution);
     const content = this.snapshotOf(model).content;
 
@@ -463,7 +459,7 @@ class AuthorityWorld {
       content === disk,
       () => `Reloading from disk must show ${quote(disk)}, got ${quote(content)}.`,
     );
-    recordReloaded(file, disk);
+    recordReloaded(file, rawDisk);
   }
 }
 

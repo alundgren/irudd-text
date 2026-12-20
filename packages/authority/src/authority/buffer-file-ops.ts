@@ -39,7 +39,7 @@ export async function loadInitialFileState(
       uri,
       loadId,
       content: recovered.content,
-      lineEnding: recovered.lineEnding,
+      lineEnding: recovered.lineEnding ?? diskFile.lineEnding,
       hasBom: recovered.hasBom,
       knownFileText: recovered.knownFileText,
       initialRev: recovered.rev,
@@ -97,10 +97,20 @@ export interface SaveExecutionContext {
   readonly onSavedState: (updatedState: DocumentState) => void;
 }
 
+const FILE_CHANGED_ERROR = "File changed on disk since last load or save.";
+const FILE_NOT_TEXT_ERROR =
+  "The file on disk can no longer be read as text, so it was not overwritten.";
+
 type SavePlan =
-  | { readonly refusedAt: DocumentState }
   | {
-      readonly refusedAt?: undefined;
+      readonly kind: "refuse";
+      readonly state: DocumentState;
+      readonly conflict: boolean;
+      readonly error: string;
+    }
+  | { readonly kind: "nothing to write"; readonly state: DocumentState }
+  | {
+      readonly kind: "write";
       readonly text: string;
       readonly rev: number;
       readonly lineEnding: SaveLineEnding;
@@ -125,6 +135,7 @@ function refuseSave(
 
 function planToWrite(text: DocumentState, fileFormat: DocumentState = text): SavePlan {
   return {
+    kind: "write",
     text: text.text.toString(),
     rev: text.rev,
     lineEnding: fileFormat.lineEnding,
@@ -140,16 +151,22 @@ async function planSaveAfterReadingFile(
   if (!currentDisk) {
     return planToWrite(initial);
   }
+  if (currentDisk.readOnly) {
+    return { kind: "refuse", state: initial, conflict: false, error: FILE_NOT_TEXT_ERROR };
+  }
   const fileTextIsWhatTheEditorKnew = currentDisk.content === initial.knownFileText;
   const latest = context.getLatestState();
-  if (latest?.loadId !== initial.loadId) {
-    return fileTextIsWhatTheEditorKnew ? planToWrite(initial) : { refusedAt: initial };
-  }
-  const afterRead = context.onFileRead(latest, currentDisk);
+  const bufferIsStillOpen = latest?.loadId === initial.loadId;
+  const afterRead = bufferIsStillOpen
+    ? context.onFileRead(latest, currentDisk)
+    : applyDiskUpdate(initial, currentDisk.rawContent, Date.now(), { hasBom: currentDisk.hasBom })
+        .state;
   if (afterRead.diskConflict !== undefined) {
-    return { refusedAt: afterRead };
+    return { kind: "refuse", state: afterRead, conflict: true, error: FILE_CHANGED_ERROR };
   }
-  return fileTextIsWhatTheEditorKnew ? planToWrite(initial, afterRead) : planToWrite(afterRead);
+  return fileTextIsWhatTheEditorKnew
+    ? planToWrite(initial, afterRead)
+    : { kind: "nothing to write", state: afterRead };
 }
 
 export async function executeSafeBufferSave(
@@ -174,13 +191,17 @@ export async function executeSafeBufferSave(
   const plan = context.force
     ? planToWrite(initial)
     : await planSaveAfterReadingFile(context, initial);
-  if (plan.refusedAt) {
-    return refuseSave(
-      context,
-      plan.refusedAt,
-      true,
-      "File changed on disk since last load or save.",
-    );
+  if (plan.kind === "refuse") {
+    return refuseSave(context, plan.state, plan.conflict, plan.error);
+  }
+  if (plan.kind === "nothing to write") {
+    return {
+      uri: context.uri,
+      loadId: plan.state.loadId,
+      rev: plan.state.rev,
+      saved: true,
+      conflict: false,
+    };
   }
 
   await writeDiskFileAtomic(

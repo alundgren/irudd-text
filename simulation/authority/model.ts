@@ -29,10 +29,13 @@ export interface BufferModel {
     | undefined;
 }
 
+export type FileLineEnding = "lf" | "crlf";
+
 export interface FileModel {
   readonly path: string;
   buffer: BufferModel | undefined;
   savedText: string | undefined;
+  lineEndingTheEditorWrites: FileLineEnding;
   fileTextThatRaisedConflict: string | undefined;
   unsavedTextKeptForRecovery: string | undefined;
   readonly earlierLoadIds: string[];
@@ -62,6 +65,7 @@ export function createFileModel(path: string): FileModel {
     path,
     buffer: undefined,
     savedText: undefined,
+    lineEndingTheEditorWrites: "lf",
     fileTextThatRaisedConflict: undefined,
     unsavedTextKeptForRecovery: undefined,
     earlierLoadIds: [],
@@ -76,14 +80,28 @@ export function mustShowConflict(file: FileModel): boolean {
   return file.fileTextThatRaisedConflict !== undefined;
 }
 
-export function recordFileRead(file: FileModel, bufferText: string, fileText: string): string {
+function lineEndingOf(rawFileText: string): FileLineEnding | undefined {
+  if (!/[\r\n]/.test(rawFileText)) {
+    return undefined;
+  }
+  return rawFileText.includes("\r\n") ? "crlf" : "lf";
+}
+
+function adoptLineEndingOf(file: FileModel, rawFileText: string): void {
+  file.lineEndingTheEditorWrites = lineEndingOf(rawFileText) ?? file.lineEndingTheEditorWrites;
+}
+
+export function recordFileRead(file: FileModel, bufferText: string, rawFileText: string): string {
+  const fileText = withUnixLineEndings(rawFileText);
   if (fileText === bufferText) {
     file.savedText = fileText;
     file.fileTextThatRaisedConflict = undefined;
+    adoptLineEndingOf(file, rawFileText);
     return bufferText;
   }
   if (fileText === file.savedText) {
     file.fileTextThatRaisedConflict = undefined;
+    adoptLineEndingOf(file, rawFileText);
     return bufferText;
   }
   if (bufferText !== file.savedText) {
@@ -92,10 +110,12 @@ export function recordFileRead(file: FileModel, bufferText: string, fileText: st
   }
   file.savedText = fileText;
   file.fileTextThatRaisedConflict = undefined;
+  adoptLineEndingOf(file, rawFileText);
   return fileText;
 }
 
-export function recordOpened(file: FileModel, opened: OpenedBuffer, fileText: string): void {
+export function recordOpened(file: FileModel, opened: OpenedBuffer, rawFileText: string): void {
+  const fileText = withUnixLineEndings(rawFileText);
   const recovered = file.unsavedTextKeptForRecovery;
   file.fileTextThatRaisedConflict = undefined;
   if (recovered === undefined) {
@@ -105,15 +125,14 @@ export function recordOpened(file: FileModel, opened: OpenedBuffer, fileText: st
         `A file with no unsaved work to recover must open showing the disk text ${quote(fileText)}, got ${quote(opened.content)} (recovered=${opened.recoveredFromStore}).`,
     );
     file.savedText = fileText;
+    file.lineEndingTheEditorWrites = lineEndingOf(rawFileText) ?? "lf";
   } else {
     requireRule(
       opened.content === recovered && opened.recoveredFromStore,
       () =>
         `Unsaved text ${quote(recovered)} should come back after a restart, got ${quote(opened.content)} (recovered=${opened.recoveredFromStore}).`,
     );
-    if (file.savedText !== fileText) {
-      recordFileRead(file, recovered, fileText);
-    }
+    recordFileRead(file, recovered, rawFileText);
   }
   file.buffer = {
     uri: opened.uri,
@@ -145,26 +164,46 @@ export function recordRestart(file: FileModel): void {
   file.buffer = undefined;
 }
 
+export type SaveExpectation =
+  | { readonly save: "refuses" }
+  | { readonly save: "leaves the file alone"; readonly bufferText: string }
+  | { readonly save: "writes"; readonly bufferText: string; readonly rawFileText: string };
+
+function expectWrite(file: FileModel, bufferText: string): SaveExpectation {
+  file.savedText = bufferText;
+  file.fileTextThatRaisedConflict = undefined;
+  const rawFileText =
+    file.lineEndingTheEditorWrites === "crlf" ? bufferText.replace(/\n/g, "\r\n") : bufferText;
+  return { save: "writes", bufferText, rawFileText };
+}
+
 export function recordSaveAttempt(
   file: FileModel,
   bufferText: string,
-  fileText: string,
+  rawFileText: string,
   force: boolean,
-): { readonly textThatMustBeWritten: string | undefined } {
+): SaveExpectation {
   if (force) {
-    file.savedText = bufferText;
-    file.fileTextThatRaisedConflict = undefined;
-    return { textThatMustBeWritten: bufferText };
+    return expectWrite(file, bufferText);
   }
   if (mustShowConflict(file)) {
-    return { textThatMustBeWritten: undefined };
+    return { save: "refuses" };
   }
-  const textAfterReadingFile = recordFileRead(file, bufferText, fileText);
-  if (mustShowConflict(file)) {
-    return { textThatMustBeWritten: undefined };
+  const fileText = withUnixLineEndings(rawFileText);
+  const fileHoldsWhatTheEditorLastSaw = fileText === file.savedText;
+  const fileHoldsTheBufferText = fileText === bufferText;
+  const bufferHasUnsavedText = bufferText !== file.savedText;
+  if (fileHoldsWhatTheEditorLastSaw) {
+    adoptLineEndingOf(file, rawFileText);
+    return expectWrite(file, bufferText);
   }
-  file.savedText = textAfterReadingFile;
-  return { textThatMustBeWritten: textAfterReadingFile };
+  if (bufferHasUnsavedText && !fileHoldsTheBufferText) {
+    file.fileTextThatRaisedConflict = fileText;
+    return { save: "refuses" };
+  }
+  file.savedText = fileText;
+  adoptLineEndingOf(file, rawFileText);
+  return { save: "leaves the file alone", bufferText: fileText };
 }
 
 export function recordKeptBuffer(file: FileModel): void {
@@ -174,8 +213,9 @@ export function recordKeptBuffer(file: FileModel): void {
   }
 }
 
-export function recordReloaded(file: FileModel, fileText: string): void {
-  file.savedText = fileText;
+export function recordReloaded(file: FileModel, rawFileText: string): void {
+  file.savedText = withUnixLineEndings(rawFileText);
+  adoptLineEndingOf(file, rawFileText);
   file.fileTextThatRaisedConflict = undefined;
 }
 

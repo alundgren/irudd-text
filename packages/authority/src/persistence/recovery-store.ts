@@ -22,6 +22,14 @@ export interface PersistedRecoveryBuffer {
   readonly updatedAtMs: number;
 }
 
+export type RecoveredBuffer = Omit<PersistedRecoveryBuffer, "lineEnding"> & {
+  readonly lineEnding: SaveLineEnding | undefined;
+};
+
+function lineEndingOfRow(stored: string): SaveLineEnding | undefined {
+  return stored === "crlf" || stored === "lf" ? stored : undefined;
+}
+
 interface RawFolderRow {
   readonly folder_id: string;
   readonly root_uri: string;
@@ -139,14 +147,14 @@ export class RecoveryStore {
     );
   }
 
-  getRecoveryBuffer(uri: DocumentUri): PersistedRecoveryBuffer | undefined {
+  getRecoveryBuffer(uri: DocumentUri): RecoveredBuffer | undefined {
     const row = this.database.prepare("SELECT * FROM recovery_buffers WHERE uri = ?").get(uri) as
       | RawBufferRow
       | undefined;
     return row ? this.mapBufferRow(row) : undefined;
   }
 
-  listRecoveryBuffers(): readonly PersistedRecoveryBuffer[] {
+  listRecoveryBuffers(): readonly RecoveredBuffer[] {
     const rows = this.database
       .prepare("SELECT * FROM recovery_buffers ORDER BY updated_at_ms ASC")
       .all() as unknown as RawBufferRow[];
@@ -172,12 +180,12 @@ export class RecoveryStore {
     };
   }
 
-  private mapBufferRow(row: RawBufferRow): PersistedRecoveryBuffer {
+  private mapBufferRow(row: RawBufferRow): RecoveredBuffer {
     return {
       uri: row.uri as DocumentUri,
       content: row.content,
       knownFileText: row.last_saved_content,
-      lineEnding: row.line_ending === "crlf" ? "crlf" : "lf",
+      lineEnding: lineEndingOfRow(row.line_ending),
       hasBom: row.has_bom === 1,
       rev: row.rev,
       updatedAtMs: row.updated_at_ms,

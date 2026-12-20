@@ -297,7 +297,7 @@ describe("loadId reload detection, keep_buffer resolution, and close recovery cl
 });
 
 describe("Line ending detection and normalization on disk", () => {
-  it("detects lone-CR and mixed CRLF+CR files and normalizes lone CR on save", async () => {
+  it("saves a lone-CR file with LF and a mostly-CRLF file with CRLF", async () => {
     const root = await makeTempDir("irudd-cr-eol-");
     const crFile = path.join(root, "classic-mac.txt");
     const mixedFile = path.join(root, "mixed-crlf-cr.txt");
