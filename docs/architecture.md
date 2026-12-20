@@ -42,7 +42,7 @@ from operations that require an attached window.
 ### Security boundaries
 
 - **No network listener:** The authority uses OS-level local IPC rather than a
-  TCP port, keeping browsers and remote callers unreachable.
+  TCP port so browsers and remote callers cannot connect to it.
 - **Attachment is trust:** Connecting a local agent grants user-level editor
   access (opening folders and files, reading and editing buffers, inspecting
   view state).
