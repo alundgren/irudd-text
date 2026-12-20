@@ -1,0 +1,146 @@
+import { createSeededRandom, type SeededRandom } from "./seeded-random.ts";
+
+export const FUZZ_FILE_COUNT = 2;
+export const MAX_REVISIONS_BEHIND = 3;
+
+export type FuzzActor = "human" | "agent";
+
+interface ClockAdvance {
+  readonly clockAdvanceMs: number;
+}
+
+interface TextEdit {
+  readonly file: number;
+  readonly positionFraction: number;
+  readonly deleteLength: number;
+  readonly insert: string;
+  readonly revisionsBehind: number;
+}
+
+export type AuthorityFuzzAction = ClockAdvance &
+  (
+    | { readonly kind: "open"; readonly file: number }
+    | { readonly kind: "close"; readonly file: number }
+    | ({ readonly kind: "humanEdit"; readonly groupable: boolean } & TextEdit)
+    | ({
+        readonly kind: "agentEdit";
+        readonly useStaleLoadId: boolean;
+        readonly asLineMatch: boolean;
+      } & TextEdit)
+    | { readonly kind: "undo" | "redo"; readonly file: number; readonly actor: FuzzActor }
+    | { readonly kind: "save"; readonly file: number; readonly force: boolean }
+    | { readonly kind: "externalWrite"; readonly file: number; readonly content: string }
+    | { readonly kind: "syncFromDisk"; readonly file: number }
+    | {
+        readonly kind: "resolveConflict";
+        readonly file: number;
+        readonly resolution: "keep_buffer" | "reload_disk";
+      }
+    | { readonly kind: "restart" }
+  );
+
+type ActionKind = AuthorityFuzzAction["kind"];
+
+const ACTION_WEIGHTS: readonly (readonly [ActionKind, number])[] = [
+  ["open", 12],
+  ["close", 3],
+  ["humanEdit", 22],
+  ["agentEdit", 12],
+  ["undo", 8],
+  ["redo", 5],
+  ["save", 10],
+  ["externalWrite", 10],
+  ["syncFromDisk", 10],
+  ["resolveConflict", 8],
+  ["restart", 3],
+];
+const TOTAL_ACTION_WEIGHT = ACTION_WEIGHTS.reduce((total, [, weight]) => total + weight, 0);
+
+const DISK_CONTENTS = ["", "a\n", "b\n", "a\nb\n", "ab", "a\r\nb\r\n"] as const;
+const INSERTED_TEXTS = ["a", "b", "\n", "ab", " "] as const;
+const CLOCK_ADVANCES_MS = [0, 200, 1_500] as const;
+const MAX_DELETE_LENGTH = 2;
+const STALE_REVISION_CHANCE = 0.3;
+const STALE_LOAD_ID_CHANCE = 0.15;
+const LINE_MATCH_CHANCE = 0.4;
+const FORCE_SAVE_CHANCE = 0.15;
+const GROUPABLE_TYPING_CHANCE = 0.7;
+const AGENT_ACTS_CHANCE = 0.4;
+const FIRST_FILE_CHANCE = 0.75;
+
+function pickActionKind(random: SeededRandom): ActionKind {
+  let remaining = random.fraction() * TOTAL_ACTION_WEIGHT;
+  for (const [kind, weight] of ACTION_WEIGHTS) {
+    remaining -= weight;
+    if (remaining < 0) {
+      return kind;
+    }
+  }
+  return "humanEdit";
+}
+
+function generateTextEdit(random: SeededRandom, file: number): TextEdit {
+  return {
+    file,
+    positionFraction: random.fraction(),
+    deleteLength: random.integerBelow(MAX_DELETE_LENGTH + 1),
+    insert: random.pick(INSERTED_TEXTS),
+    revisionsBehind: random.chance(STALE_REVISION_CHANCE)
+      ? 1 + random.integerBelow(MAX_REVISIONS_BEHIND)
+      : 0,
+  };
+}
+
+function generateAction(random: SeededRandom): AuthorityFuzzAction {
+  const kind = pickActionKind(random);
+  const file = random.chance(FIRST_FILE_CHANCE) ? 0 : 1 + random.integerBelow(FUZZ_FILE_COUNT - 1);
+  const clockAdvanceMs = random.pick(CLOCK_ADVANCES_MS);
+  switch (kind) {
+    case "humanEdit":
+      return {
+        kind,
+        clockAdvanceMs,
+        groupable: random.chance(GROUPABLE_TYPING_CHANCE),
+        ...generateTextEdit(random, file),
+      };
+    case "agentEdit":
+      return {
+        kind,
+        clockAdvanceMs,
+        useStaleLoadId: random.chance(STALE_LOAD_ID_CHANCE),
+        asLineMatch: random.chance(LINE_MATCH_CHANCE),
+        ...generateTextEdit(random, file),
+      };
+    case "undo":
+    case "redo":
+      return {
+        kind,
+        clockAdvanceMs,
+        file,
+        actor: random.chance(AGENT_ACTS_CHANCE) ? "agent" : "human",
+      };
+    case "save":
+      return { kind, clockAdvanceMs, file, force: random.chance(FORCE_SAVE_CHANCE) };
+    case "externalWrite":
+      return { kind, clockAdvanceMs, file, content: random.pick(DISK_CONTENTS) };
+    case "resolveConflict":
+      return {
+        kind,
+        clockAdvanceMs,
+        file,
+        resolution: random.chance(0.5) ? "keep_buffer" : "reload_disk",
+      };
+    case "restart":
+      return { kind, clockAdvanceMs };
+    default:
+      return { kind, clockAdvanceMs, file };
+  }
+}
+
+export function generateAuthorityActions(
+  seed: number,
+  stepCount: number,
+): readonly AuthorityFuzzAction[] {
+  const random = createSeededRandom(seed);
+  return Array.from({ length: stepCount }, () => generateAction(random));
+}
