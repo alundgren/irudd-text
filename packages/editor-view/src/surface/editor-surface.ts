@@ -48,6 +48,7 @@ export class EditorSurface {
     this.host.style.overflow = "auto";
     this.host.style.overflowAnchor = "none";
     this.host.style.outline = "none";
+    this.host.style.caretColor = "transparent";
 
     const lineHeight = options.lineHeight ?? DEFAULT_LINE_HEIGHT_PX;
     this.renderer = new PooledLineRenderer(this.host, lineHeight);

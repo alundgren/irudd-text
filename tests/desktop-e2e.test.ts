@@ -69,6 +69,16 @@ async function launchDesktopE2e(filePath: string, stateDir: string) {
   return { app, agentClient };
 }
 
+async function expectOnlyTheDrawnCaretIsVisible(page: Page): Promise<void> {
+  const carets = await page.locator("#editorHost").evaluate((host) => ({
+    browserCaretColor: getComputedStyle(host).caretColor,
+    drawnCaretCount: Array.from(host.querySelectorAll<HTMLElement>(".irudd-editor-caret")).filter(
+      (caret) => caret.style.display !== "none",
+    ).length,
+  }));
+  expect(carets).toEqual({ browserCaretColor: "rgba(0, 0, 0, 0)", drawnCaretCount: 1 });
+}
+
 async function expectCaretStaysInViewOnLongLine(page: Page): Promise<void> {
   const readCaretPlacement = () =>
     page.evaluate(() => {
@@ -117,6 +127,7 @@ describe("Electron 46 desktop shell E2E", () => {
 
       const firstRow = page.locator(".irudd-editor-line-text").first();
       await firstRow.click({ position: { x: 1, y: 18 } });
+      await expectOnlyTheDrawnCaretIsVisible(page);
       await page.keyboard.type("HELLO ");
       await page.keyboard.press(`${MOD_KEY}+s`);
       await waitForCondition(
