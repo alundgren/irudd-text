@@ -19,7 +19,7 @@ import {
   type ViewportSnapshot,
 } from "@irudd-text/core";
 import { DiskWatcher } from "../fs/disk-watcher.ts";
-import { nodeDiskFiles, type DiskFiles, type WatchFile } from "../fs/file-io.ts";
+import { nodeDiskFiles, type DiskFileRead, type DiskFiles, type WatchFile } from "../fs/file-io.ts";
 import { inspectFolder, listFolderFiles } from "../fs/folder-discovery.ts";
 import {
   documentUriToFilePath,
@@ -508,17 +508,7 @@ export class AuthorityService {
       filePath,
       force,
       getLatestState: () => this.buffers.get(uri),
-      onConflictDetected: (diskContent, detectedAtMs) => {
-        const latest = this.buffers.get(uri);
-        if (!latest) return;
-        const conflicted: DocumentState = {
-          ...latest,
-          diskConflict: { diskContent, detectedAtMs },
-        };
-        this.buffers.set(uri, conflicted);
-        persistDocumentRecovery(this.store, conflicted);
-        this.emit({ kind: "disk_conflict", uri, detectedAtMs });
-      },
+      onFileRead: (latest, diskFile) => this.applyFileRead(latest, diskFile),
       onSavedState: (updatedState) => {
         this.buffers.set(uri, updatedState);
         persistDocumentRecovery(this.store, updatedState);
@@ -541,22 +531,27 @@ export class AuthorityService {
     if (!diskFile || !latestState || latestState.loadId !== state?.loadId) {
       return;
     }
+    this.applyFileRead(latestState, diskFile);
+  }
+
+  private applyFileRead(latestState: DocumentState, diskFile: DiskFileRead): DocumentState {
     const outcome = applyDiskUpdate(latestState, diskFile.rawContent, Date.now(), {
       hasBom: diskFile.hasBom,
     });
     if (outcome.kind === "applied") {
       this.commitState(outcome.state, outcome.commit);
     } else if (outcome.kind === "conflict") {
-      this.buffers.set(uri, outcome.state);
+      this.buffers.set(outcome.state.uri, outcome.state);
       persistDocumentRecovery(this.store, outcome.state);
       this.emit({
         kind: "disk_conflict",
-        uri,
+        uri: outcome.state.uri,
         detectedAtMs: outcome.state.diskConflict?.detectedAtMs ?? Date.now(),
       });
     } else if (outcome.state !== latestState) {
       this.storeStateWithoutCommit(latestState, outcome.state);
     }
+    return outcome.state;
   }
 
   private commitState(state: DocumentState, commit: RevisionCommit): void {

@@ -6,6 +6,7 @@ import {
   markDocumentSavedAt,
   type DocumentState,
   type DocumentUri,
+  type SaveLineEnding,
 } from "@irudd-text/core";
 import {
   readDiskFile,
@@ -92,8 +93,63 @@ export interface SaveExecutionContext {
   readonly filePath: string;
   readonly force: boolean;
   readonly getLatestState: () => DocumentState | undefined;
-  readonly onConflictDetected: (diskContent: string, detectedAtMs: number) => void;
+  readonly onFileRead: (latest: DocumentState, diskFile: DiskFileRead) => DocumentState;
   readonly onSavedState: (updatedState: DocumentState) => void;
+}
+
+type SavePlan =
+  | { readonly refusedAt: DocumentState }
+  | {
+      readonly refusedAt?: undefined;
+      readonly text: string;
+      readonly rev: number;
+      readonly lineEnding: SaveLineEnding;
+      readonly hasBom: boolean;
+    };
+
+function refuseSave(
+  context: SaveExecutionContext,
+  state: DocumentState,
+  conflict: boolean,
+  error: string,
+): SaveBufferResult {
+  return {
+    uri: context.uri,
+    loadId: state.loadId,
+    rev: state.rev,
+    saved: false,
+    conflict,
+    error,
+  };
+}
+
+function planToWrite(text: DocumentState, fileFormat: DocumentState = text): SavePlan {
+  return {
+    text: text.text.toString(),
+    rev: text.rev,
+    lineEnding: fileFormat.lineEnding,
+    hasBom: fileFormat.hasBom,
+  };
+}
+
+async function planSaveAfterReadingFile(
+  context: SaveExecutionContext,
+  initial: DocumentState,
+): Promise<SavePlan> {
+  const currentDisk = await tryReadDiskFile(context.diskFiles, context.filePath);
+  if (!currentDisk) {
+    return planToWrite(initial);
+  }
+  const fileTextIsWhatTheEditorKnew = currentDisk.content === initial.knownFileText;
+  const latest = context.getLatestState();
+  if (latest?.loadId !== initial.loadId) {
+    return fileTextIsWhatTheEditorKnew ? planToWrite(initial) : { refusedAt: initial };
+  }
+  const afterRead = context.onFileRead(latest, currentDisk);
+  if (afterRead.diskConflict !== undefined) {
+    return { refusedAt: afterRead };
+  }
+  return fileTextIsWhatTheEditorKnew ? planToWrite(initial, afterRead) : planToWrite(afterRead);
 }
 
 export async function executeSafeBufferSave(
@@ -104,70 +160,47 @@ export async function executeSafeBufferSave(
     throw new Error(`Buffer is not open: ${context.uri}`);
   }
   if (initial.readOnly) {
-    return {
-      uri: context.uri,
-      loadId: initial.loadId,
-      rev: initial.rev,
-      saved: false,
-      conflict: false,
-      error: `Buffer ${context.uri} is read-only.`,
-    };
+    return refuseSave(context, initial, false, `Buffer ${context.uri} is read-only.`);
   }
   if (initial.diskConflict !== undefined && !context.force) {
-    return {
-      uri: context.uri,
-      loadId: initial.loadId,
-      rev: initial.rev,
-      saved: false,
-      conflict: true,
-      error: "Buffer has an unresolved disk conflict; reload or pass force to overwrite.",
-    };
+    return refuseSave(
+      context,
+      initial,
+      true,
+      "Buffer has an unresolved disk conflict; reload or pass force to overwrite.",
+    );
   }
-  const writtenContent = initial.text.toString();
-  const savedRev = initial.rev;
-  const lineEnding = initial.lineEnding;
-  const hasBom = initial.hasBom;
-  const getStateOfThisLoad = (): DocumentState | undefined => {
-    const latest = context.getLatestState();
-    return latest?.loadId === initial.loadId ? latest : undefined;
-  };
 
-  if (!context.force) {
-    const currentDisk = await tryReadDiskFile(context.diskFiles, context.filePath);
-    if (currentDisk && currentDisk.content !== initial.knownFileText) {
-      if (getStateOfThisLoad()) {
-        context.onConflictDetected(currentDisk.content, Date.now());
-      }
-      const afterConflict = getStateOfThisLoad();
-      return {
-        uri: context.uri,
-        loadId: afterConflict?.loadId ?? initial.loadId,
-        rev: afterConflict?.rev ?? initial.rev,
-        saved: false,
-        conflict: true,
-        error: "File changed on disk since last load or save.",
-      };
-    }
+  const plan = context.force
+    ? planToWrite(initial)
+    : await planSaveAfterReadingFile(context, initial);
+  if (plan.refusedAt) {
+    return refuseSave(
+      context,
+      plan.refusedAt,
+      true,
+      "File changed on disk since last load or save.",
+    );
   }
 
   await writeDiskFileAtomic(
     context.filePath,
-    writtenContent,
-    { lineEnding, hasBom },
+    plan.text,
+    { lineEnding: plan.lineEnding, hasBom: plan.hasBom },
     context.diskFiles,
   );
 
-  const latestAfterWrite = getStateOfThisLoad();
-  if (!latestAfterWrite) {
+  const latestAfterWrite = context.getLatestState();
+  if (latestAfterWrite?.loadId !== initial.loadId) {
     return {
       uri: context.uri,
       loadId: initial.loadId,
-      rev: savedRev,
+      rev: plan.rev,
       saved: true,
       conflict: false,
     };
   }
-  const updatedState = markDocumentSavedAt(latestAfterWrite, writtenContent);
+  const updatedState = markDocumentSavedAt(latestAfterWrite, plan.text);
   context.onSavedState(updatedState);
   return {
     uri: context.uri,

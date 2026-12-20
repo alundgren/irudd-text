@@ -17,9 +17,7 @@ import {
   recordOpened,
   recordReloaded,
   recordRestart,
-  recordSaved,
-  recordSaveRefused,
-  saveMustRefuse,
+  recordSaveAttempt,
   withUnixLineEndings,
   type BufferModel,
   type FileModel,
@@ -398,27 +396,35 @@ class AuthorityWorld {
   private async save(file: FileModel, model: BufferModel, step: StepOf<"save">): Promise<void> {
     const textBefore = model.text;
     const rawDiskBefore = await this.readDisk(file);
-    const diskBefore = withUnixLineEndings(rawDiskBefore);
-    const mustRefuse = saveMustRefuse(file, diskBefore, step.force);
+    const { textThatMustBeWritten } = recordSaveAttempt(
+      file,
+      textBefore,
+      withUnixLineEndings(rawDiskBefore),
+      step.force,
+    );
 
     const result = await this.authority.saveBuffer(model.uri, { force: step.force });
     const rawDiskAfter = await this.readDisk(file);
+    const content = this.snapshotOf(model).content;
 
-    if (mustRefuse) {
+    if (textThatMustBeWritten === undefined) {
       requireRule(
-        !result.saved && result.conflict && rawDiskAfter === rawDiskBefore,
+        !result.saved &&
+          result.conflict &&
+          rawDiskAfter === rawDiskBefore &&
+          content === textBefore,
         () =>
-          `Save had to refuse because the file changed to ${quote(rawDiskBefore)} behind the editor. Result ${JSON.stringify(result)}, file now ${quote(rawDiskAfter)}.`,
+          `Save had to refuse and leave the file ${quote(rawDiskBefore)} and the buffer ${quote(textBefore)} alone: the file does not hold what the editor last knew and the buffer has unsaved text. Result ${JSON.stringify(result)}, file now ${quote(rawDiskAfter)}, buffer now ${quote(content)}.`,
       );
-      recordSaveRefused(file, diskBefore);
       return;
     }
     requireRule(
-      result.saved && withUnixLineEndings(rawDiskAfter) === textBefore,
+      result.saved &&
+        withUnixLineEndings(rawDiskAfter) === textThatMustBeWritten &&
+        content === textThatMustBeWritten,
       () =>
-        `Save had to write ${quote(textBefore)}. Result ${JSON.stringify(result)}, file now ${quote(rawDiskAfter)}.`,
+        `Save had to leave ${quote(textThatMustBeWritten)} in both the file and the buffer. Result ${JSON.stringify(result)}, file now ${quote(rawDiskAfter)}, buffer now ${quote(content)}.`,
     );
-    recordSaved(file, textBefore);
   }
 
   private async syncFromDisk(file: FileModel, model: BufferModel): Promise<void> {

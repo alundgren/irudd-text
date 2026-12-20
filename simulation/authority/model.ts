@@ -145,19 +145,26 @@ export function recordRestart(file: FileModel): void {
   file.buffer = undefined;
 }
 
-export function saveMustRefuse(file: FileModel, fileText: string, force: boolean): boolean {
-  return !force && (mustShowConflict(file) || fileText !== file.savedText);
-}
-
-export function recordSaveRefused(file: FileModel, fileText: string): void {
-  if (!mustShowConflict(file)) {
-    file.fileTextThatRaisedConflict = fileText;
+export function recordSaveAttempt(
+  file: FileModel,
+  bufferText: string,
+  fileText: string,
+  force: boolean,
+): { readonly textThatMustBeWritten: string | undefined } {
+  if (force) {
+    file.savedText = bufferText;
+    file.fileTextThatRaisedConflict = undefined;
+    return { textThatMustBeWritten: bufferText };
   }
-}
-
-export function recordSaved(file: FileModel, writtenText: string): void {
-  file.savedText = writtenText;
-  file.fileTextThatRaisedConflict = undefined;
+  if (mustShowConflict(file)) {
+    return { textThatMustBeWritten: undefined };
+  }
+  const textAfterReadingFile = recordFileRead(file, bufferText, fileText);
+  if (mustShowConflict(file)) {
+    return { textThatMustBeWritten: undefined };
+  }
+  file.savedText = textAfterReadingFile;
+  return { textThatMustBeWritten: textAfterReadingFile };
 }
 
 export function recordKeptBuffer(file: FileModel): void {
