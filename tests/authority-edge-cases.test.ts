@@ -9,6 +9,7 @@ import {
   AuthorityIpcClient,
   AuthorityService,
   IPC_PROTOCOL_VERSION,
+  readDiskFile,
   resolveLocalIpcEndpoint,
   startAuthorityIpcServer,
   writeEndpointCredentialsAtomic,
@@ -291,6 +292,43 @@ describe("loadId reload detection, keep_buffer resolution, and close recovery cl
       expect(second.getBufferSnapshot(reopened.uri)?.content).toBe("disk-original\n");
     } finally {
       second.close();
+    }
+  });
+});
+
+describe("Line ending detection and normalization on disk", () => {
+  it("detects lone-CR and mixed CRLF+CR files and normalizes lone CR on save", async () => {
+    const root = await makeTempDir("irudd-cr-eol-");
+    const crFile = path.join(root, "classic-mac.txt");
+    const mixedFile = path.join(root, "mixed-crlf-cr.txt");
+    await fs.writeFile(crFile, "one\rtwo\rthree\r", "utf8");
+    await fs.writeFile(mixedFile, "a\r\nprogress 10%\rprogress 20%\r\nb\r\n", "utf8");
+
+    const crDisk = await readDiskFile(crFile);
+    expect(crDisk.lineEnding).toBe("cr");
+    expect(crDisk.preferredSaveLineEnding).toBe("lf");
+    expect(crDisk.content).toBe("one\ntwo\nthree\n");
+
+    const mixedDisk = await readDiskFile(mixedFile);
+    expect(mixedDisk.lineEnding).toBe("mixed");
+    expect(mixedDisk.preferredSaveLineEnding).toBe("crlf");
+
+    const authority = new AuthorityService({
+      stateDir: path.join(root, "state"),
+      enableDiskWatcher: false,
+    });
+    try {
+      const openedCr = await authority.openFile(crFile);
+      await authority.saveBuffer(openedCr.uri);
+      expect(await fs.readFile(crFile, "utf8")).toBe("one\ntwo\nthree\n");
+
+      const openedMixed = await authority.openFile(mixedFile);
+      await authority.saveBuffer(openedMixed.uri);
+      expect(await fs.readFile(mixedFile, "utf8")).toBe(
+        "a\r\nprogress 10%\r\nprogress 20%\r\nb\r\n",
+      );
+    } finally {
+      authority.close();
     }
   });
 });

@@ -102,19 +102,26 @@ export function normalizeLineEndings(value: string): string {
 export function detectLineEnding(content: string): LineEnding {
   let lineFeedCount = 0;
   let carriageReturnLineFeedCount = 0;
+  let carriageReturnCount = 0;
   for (let index = 0; index < content.length; index++) {
     const charCode = content.charCodeAt(index);
-    if (
-      charCode === CARRIAGE_RETURN_CHAR_CODE &&
-      content.charCodeAt(index + 1) === LINE_FEED_CHAR_CODE
-    ) {
-      carriageReturnLineFeedCount++;
-      index++;
+    if (charCode === CARRIAGE_RETURN_CHAR_CODE) {
+      if (content.charCodeAt(index + 1) === LINE_FEED_CHAR_CODE) {
+        carriageReturnLineFeedCount++;
+        index++;
+      } else {
+        carriageReturnCount++;
+      }
     } else if (charCode === LINE_FEED_CHAR_CODE) {
       lineFeedCount++;
     }
   }
-  if (carriageReturnLineFeedCount > 0 && lineFeedCount > 0) return "mixed";
+  const detectedKinds =
+    (carriageReturnLineFeedCount > 0 ? 1 : 0) +
+    (lineFeedCount > 0 ? 1 : 0) +
+    (carriageReturnCount > 0 ? 1 : 0);
+  if (detectedKinds > 1) return "mixed";
   if (carriageReturnLineFeedCount > 0) return "crlf";
+  if (carriageReturnCount > 0) return "cr";
   return "lf";
 }

@@ -71,11 +71,14 @@ describe("StringText", () => {
     expect(document.lineAt(0).number).toBe(1);
   });
 
-  it("preserves LF, CRLF, mixed line endings, and leading BOM across edits", () => {
+  it("preserves LF, CRLF, CR, mixed line endings, and leading BOM across edits", () => {
     const samples = [
       { content: "one\ntwo\n", expectedEnding: "lf" },
       { content: "one\r\ntwo\r\n", expectedEnding: "crlf" },
+      { content: "one\rtwo\r", expectedEnding: "cr" },
       { content: "\uFEFFone\r\ntwo\nthree", expectedEnding: "mixed" },
+      { content: "one\r\ntwo\rthree\r\n", expectedEnding: "mixed" },
+      { content: "one\ntwo\rthree\n", expectedEnding: "mixed" },
     ] as const;
 
     for (const sample of samples) {

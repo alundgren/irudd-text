@@ -16,16 +16,21 @@ export interface DiskFileRead {
   readonly readOnly: boolean;
 }
 
+const LINE_FEED_CHAR_CODE = 10;
+const CARRIAGE_RETURN_CHAR_CODE = 13;
+
 function detectMajorityLineEnding(rawContent: string): "lf" | "crlf" {
   let crlfCount = 0;
   let lfOnlyCount = 0;
   for (let index = 0; index < rawContent.length; index++) {
-    if (rawContent.charCodeAt(index) === 10) {
-      if (index > 0 && rawContent.charCodeAt(index - 1) === 13) {
+    const charCode = rawContent.charCodeAt(index);
+    if (charCode === CARRIAGE_RETURN_CHAR_CODE) {
+      if (rawContent.charCodeAt(index + 1) === LINE_FEED_CHAR_CODE) {
         crlfCount++;
-      } else {
-        lfOnlyCount++;
+        index++;
       }
+    } else if (charCode === LINE_FEED_CHAR_CODE) {
+      lfOnlyCount++;
     }
   }
   return crlfCount > lfOnlyCount ? "crlf" : "lf";
@@ -55,7 +60,7 @@ export async function readDiskFile(filePath: string): Promise<DiskFileRead> {
   const preferredSaveLineEnding =
     lineEnding === "crlf"
       ? "crlf"
-      : lineEnding === "lf"
+      : lineEnding === "lf" || lineEnding === "cr"
         ? "lf"
         : detectMajorityLineEnding(withoutBom);
   const normalized = normalizeLineEndings(withoutBom);
@@ -78,7 +83,9 @@ export function serializeForDisk(
   },
 ): string {
   const targetEnding =
-    options.lineEnding === "mixed" ? (options.preferredSaveLineEnding ?? "lf") : options.lineEnding;
+    options.lineEnding === "mixed" || options.lineEnding === "cr"
+      ? (options.preferredSaveLineEnding ?? "lf")
+      : options.lineEnding;
   const withLineEndings =
     targetEnding === "crlf" ? normalizedContent.replace(/\n/g, "\r\n") : normalizedContent;
   return options.hasBom ? `${UTF8_BOM_CHAR}${withLineEndings}` : withLineEndings;

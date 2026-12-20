@@ -93,6 +93,8 @@ describe("translateStructuredEdits", () => {
       const crlfDisk = serializeForDisk(applied, { lineEnding: "crlf", hasBom: false });
       expect(crlfDisk).not.toContain("\r\r\n");
       expect(crlfDisk).toBe("expanded1a\r\nexpanded1b\r\nline2\r\nLINE3\r\nline4\r\n");
+      const crDisk = serializeForDisk("one\ntwo\n", { lineEnding: "cr", hasBom: false });
+      expect(crDisk).toBe("one\ntwo\n");
     }
 
     const replica = createOptimisticReplica("a\r\nb\r\n", 0);
