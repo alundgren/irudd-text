@@ -1,53 +1,38 @@
 # Working in irudd-text
 
-`irudd-text` is a personal text editor for Windows 11 x64 and macOS Apple
-Silicon built around a headless authority and a desktop renderer that share the
-same pure editor core. Coding agents interact with the editor over MCP using the
-same state, revision stream, and command model as the human.
+See [README.md](README.md) for what `irudd-text` is and its runtime
+prerequisites.
 
 ## Documentation
 
-- [docs/architecture.md](docs/architecture.md) — system topology and cross-layer invariants
-- [docs/development.md](docs/development.md) — non-obvious prerequisites, cross-platform checks, and spikes
-- [docs/design/journeys.md](docs/design/journeys.md) — user situations, core journeys, and deliberate omissions
+- [docs/architecture.md](docs/architecture.md) — read before changing layer
+  boundaries, concurrency, persistence, or agent/preview isolation
+- [docs/design/journeys.md](docs/design/journeys.md) — read before scoping UI
+  features or changing user-facing workflows
 
-## Workspace areas
-
-| Area                                        | Responsibility                                                                                    | Status  |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------- |
-| [`packages/core/`](packages/core/AGENTS.md) | Pure TypeScript text, changeset, state, and sync primitives                                       | Active  |
-| `spikes/`                                   | Short-lived experiments for open technical questions                                              | Active  |
-| `packages/authority/`                       | Headless Node + Effect authority (buffers, disk watcher, folder search, SQLite persistence, MCP)  | Planned |
-| `packages/editor-view/`                     | Browser editor surface (input handling, pooled line rendering, overlays, measured viewport state) | Planned |
-| `packages/ui/`                              | Application chrome and preview panes built on `@ui-sdk/react` and shadcn                          | Planned |
-| `apps/desktop/`                             | Thin Electron host (window lifecycle, native menus, `utilityProcess` authority host, screenshots) | Planned |
-
-Add a local `AGENTS.md` inside an area when it has distinct ownership or rules,
-and record only what differs from this file.
+Add a local `AGENTS.md` inside a package only when it has rules that differ from
+this file.
 
 ## Working principles
 
 When a real case calls for departing from a principle below, explain the
 tradeoff and confirm first.
 
-- **Keep ownership clear and dependencies directed downward.** Higher layers
-  depend on lower layers, not the reverse.
-- **Write self-explanatory code.** Prefer clear, descriptive names and named
-  constants over shorthand identifiers or magic numbers, and keep complexity
-  low.
-- **Keep boundaries honest and safe.** Validate external input at IPC, file,
-  and MCP boundaries. Keep localhost MCP bound to loopback with authentication
-  and origin checks, and isolate previewed HTML on a separate origin and session
-  so previewed pages cannot reach MCP. Keep secrets, tokens, and personal
-  workspace data out of the repository.
-- **Test observable behavior with quiet output.** Favor integration and
-  end-to-end tests through public contracts, backed by unit and differential
-  tests for self-contained logic. Passing tests stay quiet; failures surface
-  full detail.
-- **Use Vite+ (`vp`) for development commands.**
-- **Validate locally before pushing.** Run `vp run ready` before reporting work
-  complete or pushing a branch; use focused checks (`vp run check` or targeted
-  tests) while iterating.
+- **Keep dependencies one-directional.** Host shells depend on the renderer and
+  authority, which depend on the pure core.
+- **Name intent clearly.** Prefer descriptive names and named constants over
+  shorthand identifiers or magic numbers.
+- **Validate external input where it enters:** IPC, files, and agent requests.
+  Keep secrets, tokens, and personal workspace data out of the repository.
+- **Test observable behavior.** Favor integration and end-to-end tests through
+  public contracts, backed by unit and differential tests for self-contained
+  logic.
+- **Verify OS-facing changes on both target platforms:** process and window
+  lifecycle, native APIs, file paths and watching, keyboard shortcuts, and text
+  input (IME, AltGr, dead keys).
+- **Keep experiments in `spikes/`** and delete each once its question is
+  answered.
+- **Run `vp run ready` before reporting work complete or pushing.**
 - **Use Conventional Commits and land changes through pull requests.**
-- **Keep durable docs evergreen.** Describe current purpose, principles, and
-  constraints without duplicating facts already declared in code or other docs.
+- **Keep durable docs evergreen.** State purpose, principles, and boundaries
+  without duplicating facts declared in code, config, or other docs.

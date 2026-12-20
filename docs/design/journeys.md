@@ -1,23 +1,7 @@
-# Personas and journeys
+# Journeys
 
-> - **Job:** Decide who `irudd-text` serves, what they need first, and what is deliberately left out, before anyone builds.
-> - **Read when:** Scoping a feature, deciding what goes on a screen, or cutting scope.
-> - **Does not hold:** Architecture, implementation details, or component and visual token rules.
-
-## Personas
-
-`irudd-text` has one user working across Windows 11 x64 and macOS Apple
-Silicon. The personas are that person in different situations.
-
-| Persona                    | Knows                                                           | Doesn't know                             | Wants                                                                               |
-| -------------------------- | --------------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------- |
-| **Editing**                | Which file they want to change                                  | Anything about app internals             | To open it, type naturally, and save without friction                               |
-| **Previewing**             | The Markdown or HTML file they are working on                   | How it renders as they edit              | To edit and preview either format side by side or nearly full screen                |
-| **Exploring a folder**     | The folder (plain directory, git repo, or worktree) they opened | Where a file or piece of text lives      | To browse files and search text quickly                                             |
-| **Co-editing with agents** | That coding agents are active on the same files                 | Exactly when or where an agent will edit | To keep reading, previewing, and typing without losing their place, cursor, or undo |
-
-Everyone includes keyboard users and non-US keyboard layouts (such as Nordic
-AltGr and dead-key characters).
+`irudd-text` serves one user across keyboard-driven workflows, including non-US
+keyboard layouts (such as Nordic AltGr and dead-key characters).
 
 ## Standing viewing principle
 
@@ -39,13 +23,12 @@ Start: open a file from disk.
 
 ### 2. Previewing: edit and preview a file whose rendered view differs from its source
 
-Start: open a file with a rendered preview format (such as Markdown or HTML).
+Start: open a file with a rendered preview format.
 
-| Step | What they do                                                                              | Where they might get stuck                                                |
-| ---- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| 1    | Switch between editing the source, split source + preview, and nearly full-screen preview | One rendered format lacks modes another has, or chrome crowds the content |
-| 2    | Edit the source while watching the rendered preview                                       | The preview lags or drifts away from the section being edited             |
-| 3    | Expand either the editor or the rendered preview nearly full screen                       | Extra panels or toolbars cannot be cleared out of the way                 |
+| Step | What they do                                               | Where they might get stuck                                                        |
+| ---- | ---------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| 1    | Switch between source, split source + preview, and preview | One rendered format lacks a mode another has, or panels and toolbars cannot clear |
+| 2    | Edit the source while watching the rendered preview        | The preview lags or drifts away from the section being edited                     |
 
 ### 3. Co-editing: keep working while an agent touches open files
 
@@ -67,7 +50,3 @@ Start: open a folder (plain directory, git repository, or git worktree).
 | ---- | ------------------------------------- | ------------------------------------------------------------------------------------------- |
 | 1    | Browse the folder tree and open files | Too much noise from ignored files, or slow opening                                          |
 | 2    | Search text across the folder         | Ignored build artifacts flood results, or unsaved edits in open files are missing from hits |
-
-## Deliberately left out
-
-- Mobile and narrow-screen layouts
