@@ -94,7 +94,6 @@ export class AuthorityService {
   private readonly watchFile: WatchFile | undefined;
   private readonly watchCleanups = new Map<DocumentUri, () => void>();
   private readonly buffers = new Map<DocumentUri, DocumentState>();
-  private readonly preferredSaveEndings = new Map<DocumentUri, "lf" | "crlf">();
   private readonly folders = new Map<string, PersistedFolderRecord>();
   private readonly subscribers = new Set<(event: AuthorityEvent) => void>();
   private readonly inFlightOpens = new Map<
@@ -241,7 +240,6 @@ export class AuthorityService {
     const canonicalUri = this.resolveBufferUri(uri);
     this.stopWatchingFile(canonicalUri);
     this.buffers.delete(canonicalUri);
-    this.preferredSaveEndings.delete(canonicalUri);
     this.store.deleteRecoveryBuffer(canonicalUri);
     if (this.activeUri === canonicalUri) {
       this.activeUri = this.buffers.keys().next().value;
@@ -358,9 +356,6 @@ export class AuthorityService {
     const latest = this.requireBuffer(uri);
     if (latest.loadId !== loadIdWhenAsked) {
       return summarizeBuffer(latest);
-    }
-    if (freshDisk) {
-      this.preferredSaveEndings.set(uri, freshDisk.preferredSaveLineEnding);
     }
     const outcome = freshDisk
       ? replaceTextWithDiskContent(latest, freshDisk.rawContent, Date.now(), {
@@ -497,7 +492,6 @@ export class AuthorityService {
         throw error;
       },
     );
-    this.preferredSaveEndings.set(uri, loaded.diskFile.preferredSaveLineEnding);
     this.buffers.set(uri, loaded.state);
     persistDocumentRecovery(this.store, loaded.state);
     return { state: loaded.state, recoveredFromStore: loaded.recoveredFromStore };
@@ -514,7 +508,6 @@ export class AuthorityService {
       filePath,
       force,
       getLatestState: () => this.buffers.get(uri),
-      getPreferredSaveEnding: () => this.preferredSaveEndings.get(uri),
       onConflictDetected: (diskContent, detectedAtMs) => {
         const latest = this.buffers.get(uri);
         if (!latest) return;
@@ -551,9 +544,6 @@ export class AuthorityService {
     const outcome = applyDiskUpdate(latestState, diskFile.rawContent, Date.now(), {
       hasBom: diskFile.hasBom,
     });
-    if (outcome.kind !== "conflict") {
-      this.preferredSaveEndings.set(uri, diskFile.preferredSaveLineEnding);
-    }
     if (outcome.kind === "applied") {
       this.commitState(outcome.state, outcome.commit);
     } else if (outcome.kind === "conflict") {

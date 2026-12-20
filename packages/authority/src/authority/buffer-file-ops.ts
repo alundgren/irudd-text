@@ -92,7 +92,6 @@ export interface SaveExecutionContext {
   readonly filePath: string;
   readonly force: boolean;
   readonly getLatestState: () => DocumentState | undefined;
-  readonly getPreferredSaveEnding: () => "lf" | "crlf" | undefined;
   readonly onConflictDetected: (diskContent: string, detectedAtMs: number) => void;
   readonly onSavedState: (updatedState: DocumentState) => void;
 }
@@ -128,7 +127,6 @@ export async function executeSafeBufferSave(
   const savedRev = initial.rev;
   const lineEnding = initial.lineEnding;
   const hasBom = initial.hasBom;
-  const preferredSaveLineEnding = context.getPreferredSaveEnding();
   const getStateOfThisLoad = (): DocumentState | undefined => {
     const latest = context.getLatestState();
     return latest?.loadId === initial.loadId ? latest : undefined;
@@ -155,7 +153,7 @@ export async function executeSafeBufferSave(
   await writeDiskFileAtomic(
     context.filePath,
     writtenContent,
-    { lineEnding, preferredSaveLineEnding, hasBom },
+    { lineEnding, hasBom },
     context.diskFiles,
   );
 

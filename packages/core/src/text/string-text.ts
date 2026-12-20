@@ -1,5 +1,5 @@
 import { applyChangeSetToString } from "./change-set.ts";
-import type { ChangeSet, LineEnding, LineInfo, Text } from "./types.ts";
+import type { ChangeSet, LineEnding, LineInfo, SaveLineEnding, Text } from "./types.ts";
 
 const LINE_FEED_CHAR_CODE = 10;
 const CARRIAGE_RETURN_CHAR_CODE = 13;
@@ -124,4 +124,29 @@ export function detectLineEnding(content: string): LineEnding {
   if (carriageReturnLineFeedCount > 0) return "crlf";
   if (carriageReturnCount > 0) return "cr";
   return "lf";
+}
+
+function detectMajorityLineEnding(content: string): SaveLineEnding {
+  let carriageReturnLineFeedCount = 0;
+  let lineFeedCount = 0;
+  for (let index = 0; index < content.length; index++) {
+    const charCode = content.charCodeAt(index);
+    if (charCode === CARRIAGE_RETURN_CHAR_CODE) {
+      if (content.charCodeAt(index + 1) === LINE_FEED_CHAR_CODE) {
+        carriageReturnLineFeedCount++;
+        index++;
+      }
+    } else if (charCode === LINE_FEED_CHAR_CODE) {
+      lineFeedCount++;
+    }
+  }
+  return carriageReturnLineFeedCount > lineFeedCount ? "crlf" : "lf";
+}
+
+export function chooseSaveLineEnding(content: string): SaveLineEnding {
+  const detected = detectLineEnding(content);
+  if (detected === "mixed") {
+    return detectMajorityLineEnding(content);
+  }
+  return detected === "crlf" ? "crlf" : "lf";
 }

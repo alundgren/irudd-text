@@ -1,7 +1,7 @@
 import { computeMinimalChangeSet } from "../diff/minimal-diff.ts";
 import { createChangeSet } from "../text/change-set.ts";
-import { StringText, detectLineEnding, normalizeLineEndings } from "../text/string-text.ts";
-import type { ChangeSet, DocumentUri, LineEnding, Text, TextChange } from "../text/types.ts";
+import { StringText, chooseSaveLineEnding, normalizeLineEndings } from "../text/string-text.ts";
+import type { ChangeSet, DocumentUri, SaveLineEnding, Text, TextChange } from "../text/types.ts";
 import { clampSelection, createSelection, mapSelection } from "./selection.ts";
 import {
   DISK_ACTOR_ID,
@@ -40,7 +40,7 @@ export interface CreateDocumentOptions {
   readonly loadId: string;
   readonly content: string;
   readonly readOnly?: boolean | undefined;
-  readonly lineEnding?: LineEnding | undefined;
+  readonly lineEnding?: SaveLineEnding | undefined;
   readonly hasBom?: boolean | undefined;
   readonly knownFileText?: string | undefined;
   readonly initialRev?: number | undefined;
@@ -48,7 +48,7 @@ export interface CreateDocumentOptions {
 
 export function createDocumentState(options: CreateDocumentOptions): DocumentState {
   const normalizedContent = normalizeLineEndings(options.content);
-  const lineEnding = options.lineEnding ?? detectLineEnding(options.content);
+  const lineEnding = options.lineEnding ?? chooseSaveLineEnding(options.content);
   const text = StringText.of(normalizedContent);
   const rev = options.initialRev ?? 0;
   const knownFileText =
@@ -335,7 +335,9 @@ export function applyDiskUpdate(
   const currentContent = state.text.toString();
   const nextHasBom = options?.hasBom ?? state.hasBom;
   const fileHasLineBreaks = /[\r\n]/.test(rawDiskContent);
-  const nextLineEnding = fileHasLineBreaks ? detectLineEnding(rawDiskContent) : state.lineEnding;
+  const nextLineEnding = fileHasLineBreaks
+    ? chooseSaveLineEnding(rawDiskContent)
+    : state.lineEnding;
   const fileFormatIsUnchanged = nextHasBom === state.hasBom && nextLineEnding === state.lineEnding;
 
   if (normalizedDisk === currentContent) {

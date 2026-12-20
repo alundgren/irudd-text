@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { detectLineEnding, normalizeLineEndings, type LineEnding } from "@irudd-text/core";
+import { chooseSaveLineEnding, normalizeLineEndings, type SaveLineEnding } from "@irudd-text/core";
 
 const UTF8_BOM_CHAR = "\uFEFF";
 const RENAME_MAX_ATTEMPTS = 6;
@@ -10,8 +10,7 @@ const RENAME_BASE_DELAY_MS = 25;
 export interface DiskFileRead {
   readonly content: string;
   readonly rawContent: string;
-  readonly lineEnding: LineEnding;
-  readonly preferredSaveLineEnding: "lf" | "crlf";
+  readonly lineEnding: SaveLineEnding;
   readonly hasBom: boolean;
   readonly readOnly: boolean;
 }
@@ -22,26 +21,6 @@ export interface DiskFiles {
 }
 
 export type WatchFile = (filePath: string, onChange: () => void) => () => void;
-
-const LINE_FEED_CHAR_CODE = 10;
-const CARRIAGE_RETURN_CHAR_CODE = 13;
-
-function detectMajorityLineEnding(rawContent: string): "lf" | "crlf" {
-  let crlfCount = 0;
-  let lfOnlyCount = 0;
-  for (let index = 0; index < rawContent.length; index++) {
-    const charCode = rawContent.charCodeAt(index);
-    if (charCode === CARRIAGE_RETURN_CHAR_CODE) {
-      if (rawContent.charCodeAt(index + 1) === LINE_FEED_CHAR_CODE) {
-        crlfCount++;
-        index++;
-      }
-    } else if (charCode === LINE_FEED_CHAR_CODE) {
-      lfOnlyCount++;
-    }
-  }
-  return crlfCount > lfOnlyCount ? "crlf" : "lf";
-}
 
 function decodeBufferStrict(rawBuffer: Buffer): {
   readonly text: string;
@@ -66,19 +45,10 @@ export async function readDiskFile(
   const { text: decoded, readOnly } = decodeBufferStrict(rawBuffer);
   const hasBom = decoded.startsWith(UTF8_BOM_CHAR);
   const withoutBom = hasBom ? decoded.slice(1) : decoded;
-  const lineEnding = detectLineEnding(withoutBom);
-  const preferredSaveLineEnding =
-    lineEnding === "crlf"
-      ? "crlf"
-      : lineEnding === "lf" || lineEnding === "cr"
-        ? "lf"
-        : detectMajorityLineEnding(withoutBom);
-  const normalized = normalizeLineEndings(withoutBom);
   return {
-    content: normalized,
+    content: normalizeLineEndings(withoutBom),
     rawContent: withoutBom,
-    lineEnding,
-    preferredSaveLineEnding,
+    lineEnding: chooseSaveLineEnding(withoutBom),
     hasBom,
     readOnly,
   };
@@ -86,18 +56,10 @@ export async function readDiskFile(
 
 export function serializeForDisk(
   normalizedContent: string,
-  options: {
-    readonly lineEnding: LineEnding;
-    readonly preferredSaveLineEnding?: "lf" | "crlf" | undefined;
-    readonly hasBom: boolean;
-  },
+  options: { readonly lineEnding: SaveLineEnding; readonly hasBom: boolean },
 ): string {
-  const targetEnding =
-    options.lineEnding === "mixed" || options.lineEnding === "cr"
-      ? (options.preferredSaveLineEnding ?? "lf")
-      : options.lineEnding;
   const withLineEndings =
-    targetEnding === "crlf" ? normalizedContent.replace(/\n/g, "\r\n") : normalizedContent;
+    options.lineEnding === "crlf" ? normalizedContent.replace(/\n/g, "\r\n") : normalizedContent;
   return options.hasBom ? `${UTF8_BOM_CHAR}${withLineEndings}` : withLineEndings;
 }
 
@@ -169,11 +131,7 @@ export const nodeDiskFiles: DiskFiles = {
 export async function writeDiskFileAtomic(
   filePath: string,
   normalizedContent: string,
-  options: {
-    readonly lineEnding: LineEnding;
-    readonly preferredSaveLineEnding?: "lf" | "crlf" | undefined;
-    readonly hasBom: boolean;
-  },
+  options: { readonly lineEnding: SaveLineEnding; readonly hasBom: boolean },
   diskFiles: DiskFiles = nodeDiskFiles,
 ): Promise<void> {
   await diskFiles.replaceContent(filePath, serializeForDisk(normalizedContent, options));

@@ -305,13 +305,11 @@ describe("Line ending detection and normalization on disk", () => {
     await fs.writeFile(mixedFile, "a\r\nprogress 10%\rprogress 20%\r\nb\r\n", "utf8");
 
     const crDisk = await readDiskFile(crFile);
-    expect(crDisk.lineEnding).toBe("cr");
-    expect(crDisk.preferredSaveLineEnding).toBe("lf");
+    expect(crDisk.lineEnding).toBe("lf");
     expect(crDisk.content).toBe("one\ntwo\nthree\n");
 
     const mixedDisk = await readDiskFile(mixedFile);
-    expect(mixedDisk.lineEnding).toBe("mixed");
-    expect(mixedDisk.preferredSaveLineEnding).toBe("crlf");
+    expect(mixedDisk.lineEnding).toBe("crlf");
 
     const authority = new AuthorityService({
       stateDir: path.join(root, "state"),
@@ -490,10 +488,13 @@ describe("line endings changed by another program", () => {
     }
   });
 
-  it("keeps CRLF after the file was saved with a single line and no line break", async () => {
+  it.each([
+    { fileKind: "a CRLF file", fileText: "a\r\nb\r\n", lengthInBuffer: 4 },
+    { fileKind: "a file with mostly CRLF", fileText: "a\r\nb\r\nc\n", lengthInBuffer: 6 },
+  ])("keeps CRLF after $fileKind was saved as a single line with no line break", async (file) => {
     const root = await makeTempDir("irudd-one-line-");
     const filePath = path.join(root, "one-line.txt");
-    await fs.writeFile(filePath, "a\r\nb\r\n", "utf8");
+    await fs.writeFile(filePath, file.fileText, "utf8");
     const authority = new AuthorityService({
       stateDir: path.join(root, "state"),
       enableDiskWatcher: false,
@@ -504,7 +505,7 @@ describe("line endings changed by another program", () => {
         uri: opened.uri,
         actorId: HUMAN_ACTOR_ID,
         baseRev: 0,
-        changes: [{ from: 1, to: 4, insert: "" }],
+        changes: [{ from: 1, to: file.lengthInBuffer, insert: "" }],
       });
       await authority.saveBuffer(opened.uri);
       expect(await fs.readFile(filePath, "utf8")).toBe("a");

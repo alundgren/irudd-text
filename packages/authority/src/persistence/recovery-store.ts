@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { DocumentUri, LineEnding } from "@irudd-text/core";
+import type { DocumentUri, SaveLineEnding } from "@irudd-text/core";
 
 export interface PersistedFolderRecord {
   readonly folderId: string;
@@ -16,7 +16,7 @@ export interface PersistedRecoveryBuffer {
   readonly uri: DocumentUri;
   readonly content: string;
   readonly knownFileText: string;
-  readonly lineEnding: LineEnding;
+  readonly lineEnding: SaveLineEnding;
   readonly hasBom: boolean;
   readonly rev: number;
   readonly updatedAtMs: number;
@@ -177,7 +177,7 @@ export class RecoveryStore {
       uri: row.uri as DocumentUri,
       content: row.content,
       knownFileText: row.last_saved_content,
-      lineEnding: row.line_ending as LineEnding,
+      lineEnding: row.line_ending === "crlf" ? "crlf" : "lf",
       hasBom: row.has_bom === 1,
       rev: row.rev,
       updatedAtMs: row.updated_at_ms,
