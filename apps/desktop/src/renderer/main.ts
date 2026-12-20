@@ -1,55 +1,7 @@
-import {
-  HUMAN_ACTOR_ID,
-  type DocumentUri,
-  type SelectionRange,
-  type TextChange,
-  type ViewportSnapshot,
-} from "@irudd-text/core";
-import type {
-  AuthorityEvent,
-  BufferEditOutcome,
-  EditorStateSnapshot,
-  OpenBufferSummary,
-  OpenFileResult,
-  SaveBufferResult,
-} from "@irudd-text/authority";
+import { HUMAN_ACTOR_ID, type DocumentUri, type SelectionRange } from "@irudd-text/core";
+import type { AuthorityEvent, OpenBufferSummary } from "@irudd-text/authority";
 import { EditorController, EditorSurface } from "@irudd-text/editor-view";
-
-interface DesktopBridge {
-  getState(): Promise<EditorStateSnapshot>;
-  openFile(
-    filePath: string,
-    options?: { readonly line?: number; readonly column?: number },
-  ): Promise<OpenFileResult>;
-  openFileDialog(): Promise<OpenFileResult | null>;
-  createUntitled(content?: string): Promise<OpenFileResult>;
-  getBufferSnapshot(uri: DocumentUri): Promise<{
-    readonly summary: OpenBufferSummary;
-    readonly content: string;
-    readonly selection: SelectionRange;
-    readonly diskConflictContent?: string | undefined;
-  } | null>;
-  applyRawChanges(payload: {
-    readonly uri: DocumentUri;
-    readonly baseRev: number;
-    readonly changes: readonly TextChange[];
-    readonly clientEditId?: string;
-    readonly selectionAfter?: SelectionRange;
-    readonly groupable?: boolean;
-  }): Promise<BufferEditOutcome>;
-  saveBuffer(uri: DocumentUri, options?: { readonly force?: boolean }): Promise<SaveBufferResult>;
-  undo(uri: DocumentUri): Promise<BufferEditOutcome>;
-  redo(uri: DocumentUri): Promise<BufferEditOutcome>;
-  resolveDiskConflict(
-    uri: DocumentUri,
-    resolution: "keep_buffer" | "reload_disk",
-  ): Promise<OpenBufferSummary>;
-  updateSelection(uri: DocumentUri, selection: SelectionRange): Promise<void>;
-  updateViewport(snapshot: ViewportSnapshot): Promise<void>;
-  onAuthorityEvent(listener: (event: AuthorityEvent) => void): () => void;
-  onMenuAction(listener: (action: string) => void): () => void;
-  onAuthorityLost(listener: (reason: string) => void): () => void;
-}
+import type { DesktopBridge } from "../ipc-contract.ts";
 
 declare global {
   interface Window {

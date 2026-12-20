@@ -10,13 +10,21 @@ import {
   type IpcMainInvokeEvent,
   type MenuItemConstructorOptions,
 } from "electron";
-import type { DocumentUri, SelectionRange, TextChange, ViewportSnapshot } from "@irudd-text/core";
+import {
+  IPC_EVENT_CHANNELS,
+  IPC_INVOKE_CHANNELS,
+  type DesktopEventChannel,
+  type DesktopEventPayloads,
+  type DesktopInvokeChannel,
+  type DesktopInvokeContract,
+  type MenuAction,
+} from "./ipc-contract.ts";
 import { startAuthorityHost, type AuthorityHost } from "./authority-host.ts";
 
 const APP_ROOT = path.resolve(import.meta.dirname, "..");
 const REPO_ROOT = path.resolve(APP_ROOT, "../..");
 const DAEMON_ENTRY = path.join(REPO_ROOT, "packages/authority/src/bin/authority-daemon.ts");
-const PRELOAD_PATH = path.join(APP_ROOT, "src/preload.cjs");
+const PRELOAD_PATH = path.join(APP_ROOT, "dist/preload/preload.cjs");
 const RENDERER_HTML_PATH = path.join(APP_ROOT, "dist/renderer/index.html");
 const SHELL_URL = pathToFileURL(RENDERER_HTML_PATH).href;
 
@@ -32,24 +40,31 @@ function assertShellSender(event: IpcMainInvokeEvent): void {
   }
 }
 
+function sendToRenderer<K extends DesktopEventChannel>(
+  channel: K,
+  payload: DesktopEventPayloads[K],
+): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, payload);
+  }
+}
+
 function registerIpcHandlers(host: AuthorityHost): void {
-  const handle = <Args extends unknown[], Result>(
-    channel: string,
-    fn: (...args: Args) => Promise<Result>,
+  const handle = <K extends DesktopInvokeChannel>(
+    channel: K,
+    fn: DesktopInvokeContract[K],
   ): void => {
     ipcMain.handle(channel, (event, ...args) => {
       assertShellSender(event);
-      return fn(...(args as Args));
+      return (fn as (...params: unknown[]) => unknown)(...args);
     });
   };
 
-  handle("irudd:getState", () => host.client.getEditorState());
-  handle(
-    "irudd:openFile",
-    (filePath: string, options?: { readonly line?: number; readonly column?: number }) =>
-      host.client.openFile(filePath, options),
+  handle(IPC_INVOKE_CHANNELS.getState, () => host.client.getEditorState());
+  handle(IPC_INVOKE_CHANNELS.openFile, (filePath, options) =>
+    host.client.openFile(filePath, options),
   );
-  handle("irudd:openFileDialog", async () => {
+  handle(IPC_INVOKE_CHANNELS.openFileDialog, async () => {
     const windowRef = mainWindow;
     const dialogResult = windowRef
       ? await dialog.showOpenDialog(windowRef, { properties: ["openFile"] })
@@ -60,41 +75,23 @@ function registerIpcHandlers(host: AuthorityHost): void {
     }
     return host.client.openFile(selected);
   });
-  handle("irudd:createUntitled", (content?: string) => host.client.createUntitled(content));
-  handle("irudd:getBufferSnapshot", (uri: DocumentUri) => host.client.getBufferSnapshot(uri));
-  handle(
-    "irudd:applyRawChanges",
-    (payload: {
-      readonly uri: DocumentUri;
-      readonly baseRev: number;
-      readonly changes: readonly TextChange[];
-      readonly clientEditId?: string;
-      readonly selectionAfter?: SelectionRange;
-      readonly groupable?: boolean;
-    }) => host.client.applyRawChanges(payload),
+  handle(IPC_INVOKE_CHANNELS.createUntitled, (content) => host.client.createUntitled(content));
+  handle(IPC_INVOKE_CHANNELS.getBufferSnapshot, (uri) => host.client.getBufferSnapshot(uri));
+  handle(IPC_INVOKE_CHANNELS.applyRawChanges, (payload) => host.client.applyRawChanges(payload));
+  handle(IPC_INVOKE_CHANNELS.saveBuffer, (uri, options) => host.client.saveBuffer(uri, options));
+  handle(IPC_INVOKE_CHANNELS.undo, (uri) => host.client.undo(uri));
+  handle(IPC_INVOKE_CHANNELS.redo, (uri) => host.client.redo(uri));
+  handle(IPC_INVOKE_CHANNELS.resolveDiskConflict, (uri, resolution) =>
+    host.client.resolveDiskConflict(uri, resolution),
   );
-  handle("irudd:saveBuffer", (uri: DocumentUri, options?: { readonly force?: boolean }) =>
-    host.client.saveBuffer(uri, options),
-  );
-  handle("irudd:undo", (uri: DocumentUri) => host.client.undo(uri));
-  handle("irudd:redo", (uri: DocumentUri) => host.client.redo(uri));
-  handle(
-    "irudd:resolveDiskConflict",
-    (uri: DocumentUri, resolution: "keep_buffer" | "reload_disk") =>
-      host.client.resolveDiskConflict(uri, resolution),
-  );
-  handle("irudd:updateSelection", (uri: DocumentUri, selection: SelectionRange) =>
+  handle(IPC_INVOKE_CHANNELS.updateSelection, (uri, selection) =>
     host.client.updateSelection(uri, selection),
   );
-  handle("irudd:updateViewport", (snapshot: ViewportSnapshot) =>
-    host.client.updateViewport(snapshot),
-  );
+  handle(IPC_INVOKE_CHANNELS.updateViewport, (snapshot) => host.client.updateViewport(snapshot));
 }
 
-function sendMenuAction(action: string): void {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send("irudd:menuAction", action);
-  }
+function sendMenuAction(action: MenuAction): void {
+  sendToRenderer(IPC_EVENT_CHANNELS.menuAction, action);
 }
 
 function installMenu(): void {
@@ -210,17 +207,13 @@ async function boot(): Promise<void> {
       IRUDD_SECRET_PATH: process.env["IRUDD_SECRET_PATH"],
     },
     onEvent: (event) => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send("irudd:authorityEvent", event);
-      }
+      sendToRenderer(IPC_EVENT_CHANNELS.authorityEvent, event);
     },
     onUnexpectedExit: (code) => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send(
-          "irudd:authorityLost",
-          `Authority process exited unexpectedly (code ${code}).`,
-        );
-      }
+      sendToRenderer(
+        IPC_EVENT_CHANNELS.authorityLost,
+        `Authority process exited unexpectedly (code ${code}).`,
+      );
     },
   });
   authorityHost = host;
