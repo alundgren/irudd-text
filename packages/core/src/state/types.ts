@@ -63,6 +63,7 @@ export interface DiskConflict {
 
 export interface DocumentState {
   readonly uri: DocumentUri;
+  readonly loadId: string;
   readonly readOnly: boolean;
   readonly text: Text;
   readonly rev: number;

@@ -10,6 +10,7 @@ import type { PersistedFolderRecord } from "../persistence/recovery-store.ts";
 
 export interface OpenBufferSummary {
   readonly uri: DocumentUri;
+  readonly loadId: string;
   readonly rev: number;
   readonly lineCount: number;
   readonly dirty: boolean;
@@ -19,6 +20,7 @@ export interface OpenBufferSummary {
 
 export interface OpenFileResult {
   readonly uri: DocumentUri;
+  readonly loadId: string;
   readonly rev: number;
   readonly lineCount: number;
   readonly dirty: boolean;
@@ -31,7 +33,9 @@ export interface BufferEditOutcome {
   readonly applied: boolean;
   readonly saved: boolean;
   readonly conflict: boolean;
+  readonly reloaded?: boolean | undefined;
   readonly rebased: boolean;
+  readonly loadId?: string | undefined;
   readonly rev: number;
   readonly dirty: boolean;
   readonly error?: string | undefined;
@@ -40,6 +44,7 @@ export interface BufferEditOutcome {
 
 export interface SaveBufferResult {
   readonly uri: DocumentUri;
+  readonly loadId: string;
   readonly rev: number;
   readonly saved: boolean;
   readonly conflict: boolean;

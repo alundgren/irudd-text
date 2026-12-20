@@ -21,6 +21,7 @@ const FolderRecordSchema = Schema.Struct({
 
 const BufferSummarySchema = Schema.Struct({
   uri: Schema.String,
+  loadId: Schema.String,
   rev: Schema.Number,
   lineCount: Schema.Number,
   dirty: Schema.Boolean,
@@ -53,6 +54,7 @@ const ConflictRegionSchema = Schema.Struct({
 export const McpToolFailureSchema = Schema.Struct({
   code: Schema.String,
   message: Schema.String,
+  currentLoadId: Schema.optionalKey(Schema.String),
   currentRev: Schema.optionalKey(Schema.Number),
   conflictRegion: Schema.optionalKey(ConflictRegionSchema),
 });
@@ -83,6 +85,7 @@ const EditorOpenTool = Tool.make("editor_open", {
     file: Schema.optionalKey(
       Schema.Struct({
         uri: Schema.String,
+        loadId: Schema.String,
         rev: Schema.Number,
         lineCount: Schema.Number,
         dirty: Schema.Boolean,
@@ -105,6 +108,7 @@ const BufferReadTool = Tool.make("buffer_read", {
   }),
   success: Schema.Struct({
     uri: Schema.String,
+    loadId: Schema.String,
     rev: Schema.Number,
     dirty: Schema.Boolean,
     readOnly: Schema.Boolean,
@@ -134,9 +138,10 @@ const MatchEditInputSchema = Schema.Struct({
 
 const BufferEditTool = Tool.make("buffer_edit", {
   description:
-    "Edit an open irudd-text buffer in memory (always buffer-only, never writes to disk automatically). Line edits replace the text of lines startLine..endLine inclusive (without removing trailing line breaks); use match edits to delete whole lines including newlines. Supply baseRev from buffer_read; disjoint concurrent edits rebase while overlapping edits fail with a conflict and current region text.",
+    "Edit an open irudd-text buffer in memory (always buffer-only, never writes to disk automatically). All edits in one call resolve simultaneously against the buffer snapshot at (loadId, baseRev), not sequentially. Line edits replace the text of lines startLine..endLine inclusive (without removing trailing line breaks); use match edits to delete whole lines including newlines. Supply loadId and baseRev from buffer_read; disjoint concurrent edits rebase while overlapping edits fail with a conflict and current region text.",
   parameters: Schema.Struct({
     uri: Schema.String,
+    loadId: Schema.String,
     baseRev: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
     edits: Schema.Array(Schema.Union([LineEditInputSchema, MatchEditInputSchema])),
   }),
@@ -144,6 +149,7 @@ const BufferEditTool = Tool.make("buffer_edit", {
     applied: Schema.Literal(true),
     saved: Schema.Literal(false),
     rebased: Schema.Boolean,
+    loadId: Schema.String,
     rev: Schema.Number,
     dirty: Schema.Boolean,
   }),
@@ -159,6 +165,7 @@ const BufferSaveTool = Tool.make("buffer_save", {
   }),
   success: Schema.Struct({
     uri: Schema.String,
+    loadId: Schema.String,
     rev: Schema.Number,
     saved: Schema.Literal(true),
   }),
@@ -187,48 +194,103 @@ export const EditorMcpToolkit = Toolkit.make(
   EditorStateTool,
 );
 
+function handleEditorOpen(
+  client: AuthorityIpcClient,
+  params: {
+    readonly folderPath?: string | undefined;
+    readonly filePath?: string | undefined;
+    readonly line?: number | undefined;
+    readonly column?: number | undefined;
+  },
+) {
+  return Effect.gen(function* () {
+    if (!params.folderPath && !params.filePath) {
+      return yield* Effect.fail({
+        code: "invalid_params",
+        message: "Provide folderPath, filePath, or both.",
+      });
+    }
+    return yield* Effect.tryPromise({
+      try: async () => {
+        const folder = params.folderPath ? await client.openFolder(params.folderPath) : undefined;
+        const file = params.filePath
+          ? await client.openFile(params.filePath, {
+              line: params.line,
+              column: params.column,
+            })
+          : undefined;
+        return {
+          ...(folder ? { folder } : {}),
+          ...(file
+            ? {
+                file: {
+                  uri: file.uri,
+                  loadId: file.loadId,
+                  rev: file.rev,
+                  lineCount: file.lineCount,
+                  dirty: file.dirty,
+                  readOnly: file.readOnly,
+                  recoveredFromStore: file.recoveredFromStore,
+                },
+              }
+            : {}),
+        };
+      },
+      catch: toToolFailure,
+    });
+  });
+}
+
+function handleBufferEdit(
+  client: AuthorityIpcClient,
+  params: {
+    readonly uri: string;
+    readonly loadId: string;
+    readonly baseRev: number;
+    readonly edits: readonly (typeof LineEditInputSchema.Type | typeof MatchEditInputSchema.Type)[];
+  },
+) {
+  return Effect.gen(function* () {
+    const outcome = yield* Effect.tryPromise({
+      try: () =>
+        client.editBuffer({
+          uri: params.uri as DocumentUri,
+          loadId: params.loadId,
+          baseRev: params.baseRev,
+          edits: params.edits,
+        }),
+      catch: toToolFailure,
+    });
+    if (!outcome.applied) {
+      const code = outcome.reloaded
+        ? "buffer_reloaded"
+        : outcome.conflict
+          ? "edit_conflict"
+          : "edit_rejected";
+      return yield* Effect.fail({
+        code,
+        message: outcome.error ?? "Edit rejected.",
+        ...(outcome.loadId ? { currentLoadId: outcome.loadId } : {}),
+        currentRev: outcome.rev,
+        ...(outcome.conflictRegion ? { conflictRegion: outcome.conflictRegion } : {}),
+      });
+    }
+    return {
+      applied: true as const,
+      saved: false as const,
+      rebased: outcome.rebased,
+      loadId: outcome.loadId ?? params.loadId,
+      rev: outcome.rev,
+      dirty: outcome.dirty,
+    };
+  });
+}
+
 export function createEditorMcpRegistrations(
   client: AuthorityIpcClient,
 ): Layer.Layer<never, never, McpServer.McpServer> {
   const handlers = EditorMcpToolkit.toLayer({
-    editor_open: (params) =>
-      Effect.gen(function* () {
-        if (!params.folderPath && !params.filePath) {
-          return yield* Effect.fail({
-            code: "invalid_params",
-            message: "Provide folderPath, filePath, or both.",
-          });
-        }
-        return yield* Effect.tryPromise({
-          try: async () => {
-            const folder = params.folderPath
-              ? await client.openFolder(params.folderPath)
-              : undefined;
-            const file = params.filePath
-              ? await client.openFile(params.filePath, {
-                  line: params.line,
-                  column: params.column,
-                })
-              : undefined;
-            return {
-              ...(folder ? { folder } : {}),
-              ...(file
-                ? {
-                    file: {
-                      uri: file.uri,
-                      rev: file.rev,
-                      lineCount: file.lineCount,
-                      dirty: file.dirty,
-                      readOnly: file.readOnly,
-                      recoveredFromStore: file.recoveredFromStore,
-                    },
-                  }
-                : {}),
-            };
-          },
-          catch: toToolFailure,
-        });
-      }),
+    editor_open: (params) => handleEditorOpen(client, params),
 
     buffer_read: (params) =>
       Effect.tryPromise({
@@ -241,6 +303,7 @@ export function createEditorMcpRegistrations(
           });
           return {
             uri: result.uri,
+            loadId: result.loadId,
             rev: result.rev,
             dirty: result.dirty,
             readOnly: result.readOnly,
@@ -255,33 +318,7 @@ export function createEditorMcpRegistrations(
         catch: toToolFailure,
       }),
 
-    buffer_edit: (params) =>
-      Effect.gen(function* () {
-        const outcome = yield* Effect.tryPromise({
-          try: () =>
-            client.editBuffer({
-              uri: params.uri as DocumentUri,
-              baseRev: params.baseRev,
-              edits: params.edits,
-            }),
-          catch: toToolFailure,
-        });
-        if (!outcome.applied) {
-          return yield* Effect.fail({
-            code: outcome.conflict ? "edit_conflict" : "edit_rejected",
-            message: outcome.error ?? "Edit rejected.",
-            currentRev: outcome.rev,
-            ...(outcome.conflictRegion ? { conflictRegion: outcome.conflictRegion } : {}),
-          });
-        }
-        return {
-          applied: true as const,
-          saved: false as const,
-          rebased: outcome.rebased,
-          rev: outcome.rev,
-          dirty: outcome.dirty,
-        };
-      }),
+    buffer_edit: (params) => handleBufferEdit(client, params),
 
     buffer_save: (params) =>
       Effect.gen(function* () {
@@ -296,11 +333,13 @@ export function createEditorMcpRegistrations(
           return yield* Effect.fail({
             code: result.conflict ? "disk_conflict" : "save_rejected",
             message: result.error ?? "Buffer could not be saved.",
+            currentLoadId: result.loadId,
             currentRev: result.rev,
           });
         }
         return {
           uri: result.uri,
+          loadId: result.loadId,
           rev: result.rev,
           saved: true as const,
         };

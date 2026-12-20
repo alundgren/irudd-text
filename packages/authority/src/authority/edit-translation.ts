@@ -1,7 +1,4 @@
-import type { DocumentState, Text, TextChange } from "@irudd-text/core";
-
-const DEFAULT_READ_MAX_BYTES = 64 * 1024;
-const MAX_ALLOWED_READ_BYTES = 256 * 1024;
+import type { Text, TextChange } from "@irudd-text/core";
 
 export type StructuredBufferEdit =
   | {
@@ -39,14 +36,12 @@ function translateLineEdit(
       message: `Line range ${edit.startLine}..${edit.endLine} is out of bounds (1..${baseText.lines}).`,
     };
   }
-  const from = baseText.line(edit.startLine).from;
-  const to = baseText.line(edit.endLine).to;
   return {
     ok: true,
     change: {
-      from,
-      to,
-      insert: edit.text.replace(/\r\n/g, "\n"),
+      from: baseText.line(edit.startLine).from,
+      to: baseText.line(edit.endLine).to,
+      insert: edit.text,
     },
   };
 }
@@ -79,6 +74,7 @@ function translateMatchEdit(
   if (positions.length === 0) {
     return { ok: false, message: "oldText was not found in the target revision." };
   }
+  let matchIndex: number;
   if (edit.occurrence === undefined) {
     if (positions.length > 1) {
       return {
@@ -86,35 +82,36 @@ function translateMatchEdit(
         message: `oldText matched ${positions.length} times; specify a 1-based occurrence or a more specific snippet.`,
       };
     }
-    const from = positions[0]!;
-    return {
-      ok: true,
-      change: {
-        from,
-        to: from + normalizedOld.length,
-        insert: edit.newText.replace(/\r\n/g, "\n"),
-      },
-    };
+    matchIndex = 0;
+  } else {
+    if (
+      !Number.isInteger(edit.occurrence) ||
+      edit.occurrence < 1 ||
+      edit.occurrence > positions.length
+    ) {
+      return {
+        ok: false,
+        message: `occurrence ${edit.occurrence} is out of bounds for ${positions.length} matches.`,
+      };
+    }
+    matchIndex = edit.occurrence - 1;
   }
-  if (
-    !Number.isInteger(edit.occurrence) ||
-    edit.occurrence < 1 ||
-    edit.occurrence > positions.length
-  ) {
-    return {
-      ok: false,
-      message: `occurrence ${edit.occurrence} is out of bounds for ${positions.length} matches.`,
-    };
-  }
-  const from = positions[edit.occurrence - 1]!;
+  const from = positions[matchIndex]!;
   return {
     ok: true,
     change: {
       from,
       to: from + normalizedOld.length,
-      insert: edit.newText.replace(/\r\n/g, "\n"),
+      insert: edit.newText,
     },
   };
+}
+
+function changesOverlapInBatch(previous: TextChange, next: TextChange): boolean {
+  if (next.from < previous.to) {
+    return true;
+  }
+  return previous.from === previous.to && next.from === next.to && next.from === previous.from;
 }
 
 export function translateStructuredEdits(
@@ -137,98 +134,9 @@ export function translateStructuredEdits(
   }
   const sorted = [...changes].sort((left, right) => left.from - right.from || left.to - right.to);
   for (let index = 1; index < sorted.length; index++) {
-    if (sorted[index]!.from < sorted[index - 1]!.to) {
+    if (changesOverlapInBatch(sorted[index - 1]!, sorted[index]!)) {
       return { ok: false, message: "Edits in a single request must not overlap." };
     }
   }
   return { ok: true, changes: sorted };
-}
-
-export interface BufferReadResult {
-  readonly uri: string;
-  readonly rev: number;
-  readonly dirty: boolean;
-  readonly readOnly: boolean;
-  readonly hasDiskConflict: boolean;
-  readonly totalLines: number;
-  readonly startLine: number;
-  readonly endLine: number;
-  readonly truncated: boolean;
-  readonly lines: readonly { readonly number: number; readonly text: string }[];
-}
-
-function resolveReadBounds(
-  totalLines: number,
-  options?: {
-    readonly startLine?: number | undefined;
-    readonly endLine?: number | undefined;
-    readonly maxBytes?: number | undefined;
-  },
-): { readonly startLine: number; readonly endLine: number; readonly maxBytes: number } {
-  const requestedStart = options?.startLine ?? 1;
-  if (!Number.isInteger(requestedStart) || requestedStart < 1 || requestedStart > totalLines) {
-    throw new RangeError(`startLine ${requestedStart} is out of bounds (1..${totalLines}).`);
-  }
-  const rawEnd = options?.endLine ?? totalLines;
-  if (!Number.isInteger(rawEnd) || rawEnd < requestedStart) {
-    throw new RangeError(`endLine ${rawEnd} must be an integer >= startLine (${requestedStart}).`);
-  }
-  const maxBytes = Math.max(
-    1_024,
-    Math.min(MAX_ALLOWED_READ_BYTES, Math.trunc(options?.maxBytes ?? DEFAULT_READ_MAX_BYTES)),
-  );
-  return {
-    startLine: requestedStart,
-    endLine: Math.min(totalLines, rawEnd),
-    maxBytes,
-  };
-}
-
-export function formatBufferRead(
-  state: DocumentState,
-  options?: {
-    readonly startLine?: number | undefined;
-    readonly endLine?: number | undefined;
-    readonly maxBytes?: number | undefined;
-  },
-): BufferReadResult {
-  const totalLines = state.text.lines;
-  const bounds = resolveReadBounds(totalLines, options);
-
-  const lines: { readonly number: number; readonly text: string }[] = [];
-  let bytesUsed = 0;
-  let truncated = false;
-  let lastIncludedLine = bounds.startLine - 1;
-
-  for (let lineNumber = bounds.startLine; lineNumber <= bounds.endLine; lineNumber++) {
-    const info = state.text.line(lineNumber);
-    const lineBytes = Buffer.byteLength(info.text, "utf8") + 1;
-    if (lines.length > 0 && bytesUsed + lineBytes > bounds.maxBytes) {
-      truncated = true;
-      break;
-    }
-    if (lines.length === 0 && lineBytes > bounds.maxBytes) {
-      const sliced = Buffer.from(info.text, "utf8").subarray(0, bounds.maxBytes).toString("utf8");
-      lines.push({ number: info.number, text: sliced });
-      lastIncludedLine = info.number;
-      truncated = true;
-      break;
-    }
-    lines.push({ number: info.number, text: info.text });
-    bytesUsed += lineBytes;
-    lastIncludedLine = info.number;
-  }
-
-  return {
-    uri: state.uri,
-    rev: state.rev,
-    dirty: state.dirty,
-    readOnly: state.readOnly,
-    hasDiskConflict: state.diskConflict !== undefined,
-    totalLines,
-    startLine: bounds.startLine,
-    endLine: Math.max(bounds.startLine, lastIncludedLine),
-    truncated,
-    lines,
-  };
 }

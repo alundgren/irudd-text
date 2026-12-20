@@ -28,10 +28,27 @@ export function applyStructuredEditToState(
   state: DocumentState,
   options: {
     readonly actorId: ActorId;
+    readonly loadId: string;
     readonly baseRev: number;
     readonly edits: readonly StructuredBufferEdit[];
   },
 ): StateMutationResult {
+  if (options.loadId !== state.loadId) {
+    return {
+      outcome: {
+        applied: false,
+        saved: false,
+        conflict: false,
+        reloaded: true,
+        rebased: false,
+        loadId: state.loadId,
+        rev: state.rev,
+        dirty: state.dirty,
+        error: "Buffer was reloaded or reopened; read it again before editing.",
+      },
+    };
+  }
+
   const baseText = reconstructTextAtRev(state, options.baseRev);
   if (!baseText) {
     return {
@@ -40,6 +57,7 @@ export function applyStructuredEditToState(
         saved: false,
         conflict: false,
         rebased: false,
+        loadId: state.loadId,
         rev: state.rev,
         dirty: state.dirty,
         error: `Revision ${options.baseRev} is not available (current rev ${state.rev}).`,
@@ -55,6 +73,7 @@ export function applyStructuredEditToState(
         saved: false,
         conflict: false,
         rebased: false,
+        loadId: state.loadId,
         rev: state.rev,
         dirty: state.dirty,
         error: translated.message,
@@ -78,6 +97,7 @@ export function applyStructuredEditToState(
         saved: false,
         conflict: result.reason === "conflict",
         rebased: false,
+        loadId: state.loadId,
         rev: result.currentRev,
         dirty: state.dirty,
         error: result.message,
@@ -94,6 +114,7 @@ export function applyStructuredEditToState(
       saved: false,
       conflict: false,
       rebased: result.rebased,
+      loadId: result.state.loadId,
       rev: result.state.rev,
       dirty: result.state.dirty,
     },

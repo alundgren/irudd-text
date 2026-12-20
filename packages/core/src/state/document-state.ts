@@ -27,6 +27,7 @@ const MAX_STORED_COMMITS = 500;
 
 export interface CreateDocumentOptions {
   readonly uri: DocumentUri;
+  readonly loadId?: string | undefined;
   readonly content: string;
   readonly readOnly?: boolean | undefined;
   readonly lineEnding?: LineEnding | undefined;
@@ -49,6 +50,7 @@ export function createDocumentState(options: CreateDocumentOptions): DocumentSta
 
   return {
     uri: options.uri,
+    loadId: options.loadId ?? "load-0",
     readOnly: options.readOnly ?? false,
     text,
     rev,
@@ -564,8 +566,14 @@ export function reconstructTextAtRev(state: DocumentState, targetRev: number): T
 }
 
 export function resolveDiskConflictKeepBuffer(state: DocumentState): DocumentState {
+  if (!state.diskConflict) {
+    return state;
+  }
+  const acknowledgedDisk = state.diskConflict.diskContent;
   return {
     ...state,
+    lastSavedContent: acknowledgedDisk,
+    dirty: state.text.toString() !== acknowledgedDisk,
     diskConflict: undefined,
   };
 }

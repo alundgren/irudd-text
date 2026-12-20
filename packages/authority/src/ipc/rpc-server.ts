@@ -103,6 +103,7 @@ const METHOD_HANDLERS: Readonly<Record<string, MethodHandler>> = {
     return authority.editBuffer({
       uri: parsed.uri as DocumentUri,
       actorId,
+      loadId: parsed.loadId,
       baseRev: parsed.baseRev,
       edits: parsed.edits,
     });

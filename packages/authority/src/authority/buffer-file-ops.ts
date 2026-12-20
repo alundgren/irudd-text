@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import {
   applyDiskUpdate,
   createDocumentState,
@@ -20,6 +21,7 @@ export async function loadInitialFileState(
 }> {
   const diskFile = await readDiskFile(filePath);
   const recovered = store.getRecoveryBuffer(uri);
+  const loadId = crypto.randomUUID();
   let state: DocumentState;
   let recoveredFromStore = false;
 
@@ -27,6 +29,7 @@ export async function loadInitialFileState(
     recoveredFromStore = true;
     state = createDocumentState({
       uri,
+      loadId,
       content: recovered.content,
       lineEnding: recovered.lineEnding,
       hasBom: recovered.hasBom,
@@ -42,6 +45,7 @@ export async function loadInitialFileState(
   } else {
     state = createDocumentState({
       uri,
+      loadId,
       content: diskFile.rawContent,
       readOnly: diskFile.readOnly,
       lineEnding: diskFile.lineEnding,
@@ -97,6 +101,7 @@ export async function executeSafeBufferSave(
   if (initial.readOnly) {
     return {
       uri: context.uri,
+      loadId: initial.loadId,
       rev: initial.rev,
       saved: false,
       conflict: false,
@@ -106,6 +111,7 @@ export async function executeSafeBufferSave(
   if (initial.diskConflict !== undefined && !context.force) {
     return {
       uri: context.uri,
+      loadId: initial.loadId,
       rev: initial.rev,
       saved: false,
       conflict: true,
@@ -125,6 +131,7 @@ export async function executeSafeBufferSave(
       const afterConflict = context.getLatestState();
       return {
         uri: context.uri,
+        loadId: afterConflict?.loadId ?? initial.loadId,
         rev: afterConflict?.rev ?? initial.rev,
         saved: false,
         conflict: true,
@@ -141,9 +148,21 @@ export async function executeSafeBufferSave(
 
   const latestAfterWrite = context.getLatestState();
   if (!latestAfterWrite) {
-    return { uri: context.uri, rev: savedRev, saved: true, conflict: false };
+    return {
+      uri: context.uri,
+      loadId: initial.loadId,
+      rev: savedRev,
+      saved: true,
+      conflict: false,
+    };
   }
   const updatedState = markDocumentSavedAt(latestAfterWrite, writtenContent, savedRev);
   context.onSavedState(updatedState);
-  return { uri: context.uri, rev: updatedState.rev, saved: true, conflict: false };
+  return {
+    uri: context.uri,
+    loadId: updatedState.loadId,
+    rev: updatedState.rev,
+    saved: true,
+    conflict: false,
+  };
 }

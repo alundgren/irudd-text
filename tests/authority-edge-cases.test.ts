@@ -81,6 +81,7 @@ describe("authority save races, conflicts, encoding, and canonical paths", () =>
       authority.editBuffer({
         uri: opened.uri,
         actorId: HUMAN_ACTOR_ID,
+        loadId: opened.loadId,
         baseRev: opened.rev,
         edits: [{ kind: "lines", startLine: 1, endLine: 1, text: "local" }],
       });
@@ -118,6 +119,7 @@ describe("authority save races, conflicts, encoding, and canonical paths", () =>
       const editBin = authority.editBuffer({
         uri: openedBin.uri,
         actorId: HUMAN_ACTOR_ID,
+        loadId: openedBin.loadId,
         baseRev: openedBin.rev,
         edits: [{ kind: "lines", startLine: 1, endLine: 1, text: "corrupt" }],
       });
@@ -152,6 +154,141 @@ describe("authority save races, conflicts, encoding, and canonical paths", () =>
       const fresh = second.createUntitled("");
       expect(fresh.uri).not.toBe(note.uri);
       expect(second.getBufferSnapshot(note.uri)?.content).toBe("precious unsaved notes");
+    } finally {
+      second.close();
+    }
+  });
+});
+
+describe("loadId reload detection, keep_buffer resolution, and close recovery cleanup", () => {
+  it("rejects stale loadId after close+reopen or authority restart even when rev is 0", async () => {
+    const root = await makeTempDir("irudd-load-id-");
+    const stateDir = path.join(root, "state");
+    const filePath = path.join(root, "reloaded.txt");
+    await fs.writeFile(filePath, "alpha\nbeta\n", "utf8");
+
+    const first = new AuthorityService({ stateDir, enableDiskWatcher: false });
+    let firstLoadId = "";
+    let uri: `file:${string}`;
+    try {
+      const opened = await first.openFile(filePath);
+      firstLoadId = opened.loadId;
+      uri = opened.uri as `file:${string}`;
+      first.closeBuffer(uri);
+
+      await fs.writeFile(filePath, "REPLACED\nbeta\n", "utf8");
+      const reopened = await first.openFile(filePath);
+      expect(reopened.rev).toBe(0);
+      expect(reopened.loadId).not.toBe(firstLoadId);
+
+      const staleReopenEdit = first.editBuffer({
+        uri,
+        actorId: "agent-1",
+        loadId: firstLoadId,
+        baseRev: 0,
+        edits: [{ kind: "lines", startLine: 1, endLine: 1, text: "STALE" }],
+      });
+      expect(staleReopenEdit.applied).toBe(false);
+      expect(staleReopenEdit.reloaded).toBe(true);
+      expect(staleReopenEdit.loadId).toBe(reopened.loadId);
+      expect(first.getBufferSnapshot(uri)?.content).toBe("REPLACED\nbeta\n");
+    } finally {
+      first.close();
+    }
+
+    const second = new AuthorityService({ stateDir, enableDiskWatcher: false });
+    try {
+      const afterRestart = await second.openFile(filePath);
+      expect(afterRestart.loadId).not.toBe(firstLoadId);
+      const staleRestartEdit = second.editBuffer({
+        uri,
+        actorId: "agent-1",
+        loadId: firstLoadId,
+        baseRev: 0,
+        edits: [{ kind: "lines", startLine: 1, endLine: 1, text: "STALE" }],
+      });
+      expect(staleRestartEdit.applied).toBe(false);
+      expect(staleRestartEdit.reloaded).toBe(true);
+    } finally {
+      second.close();
+    }
+  });
+
+  it("allows saving without force after keep_buffer while still catching newer disk edits", async () => {
+    const root = await makeTempDir("irudd-keep-buffer-");
+    const filePath = path.join(root, "keep.txt");
+    await fs.writeFile(filePath, "base\n", "utf8");
+
+    const authority = new AuthorityService({
+      stateDir: path.join(root, "state"),
+      enableDiskWatcher: false,
+    });
+    try {
+      const opened = await authority.openFile(filePath);
+      authority.editBuffer({
+        uri: opened.uri,
+        actorId: HUMAN_ACTOR_ID,
+        loadId: opened.loadId,
+        baseRev: opened.rev,
+        edits: [{ kind: "lines", startLine: 1, endLine: 1, text: "local" }],
+      });
+
+      await fs.writeFile(filePath, "external-v1\n", "utf8");
+      const firstSave = await authority.saveBuffer(opened.uri);
+      expect(firstSave.saved).toBe(false);
+      expect(firstSave.conflict).toBe(true);
+
+      const kept = await authority.resolveDiskConflict(opened.uri, "keep_buffer");
+      expect(kept.hasDiskConflict).toBe(false);
+      expect(kept.dirty).toBe(true);
+
+      const savedAfterKeep = await authority.saveBuffer(opened.uri);
+      expect(savedAfterKeep.saved).toBe(true);
+      expect(await fs.readFile(filePath, "utf8")).toBe("local\n");
+
+      authority.editBuffer({
+        uri: opened.uri,
+        actorId: HUMAN_ACTOR_ID,
+        loadId: opened.loadId,
+        baseRev: savedAfterKeep.rev,
+        edits: [{ kind: "lines", startLine: 1, endLine: 1, text: "local-v2" }],
+      });
+      await fs.writeFile(filePath, "external-v2\n", "utf8");
+      const laterConflict = await authority.saveBuffer(opened.uri);
+      expect(laterConflict.saved).toBe(false);
+      expect(laterConflict.conflict).toBe(true);
+    } finally {
+      authority.close();
+    }
+  });
+
+  it("deletes recovery state when a dirty buffer is explicitly closed", async () => {
+    const root = await makeTempDir("irudd-close-recovery-");
+    const stateDir = path.join(root, "state");
+    const filePath = path.join(root, "discarded.txt");
+    await fs.writeFile(filePath, "disk-original\n", "utf8");
+
+    const first = new AuthorityService({ stateDir, enableDiskWatcher: false });
+    const opened = await first.openFile(filePath);
+    first.editBuffer({
+      uri: opened.uri,
+      actorId: HUMAN_ACTOR_ID,
+      loadId: opened.loadId,
+      baseRev: opened.rev,
+      edits: [{ kind: "lines", startLine: 1, endLine: 1, text: "discard-me" }],
+    });
+    const untitled = first.createUntitled("discard-untitled");
+    first.closeBuffer(opened.uri);
+    first.closeBuffer(untitled.uri);
+    first.close();
+
+    const second = new AuthorityService({ stateDir, enableDiskWatcher: false });
+    try {
+      expect(second.getBufferSnapshot(untitled.uri)).toBeUndefined();
+      const reopened = await second.openFile(filePath);
+      expect(reopened.recoveredFromStore).toBe(false);
+      expect(reopened.dirty).toBe(false);
+      expect(second.getBufferSnapshot(reopened.uri)?.content).toBe("disk-original\n");
     } finally {
       second.close();
     }

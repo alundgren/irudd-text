@@ -8,7 +8,8 @@ import type {
   OpenFileResult,
   SaveBufferResult,
 } from "../authority/authority-types.ts";
-import type { BufferReadResult, StructuredBufferEdit } from "../authority/edit-translation.ts";
+import type { BufferReadResult } from "../authority/buffer-read.ts";
+import type { StructuredBufferEdit } from "../authority/edit-translation.ts";
 import type { PersistedFolderRecord } from "../persistence/recovery-store.ts";
 import { readEndpointCredentials, type LocalIpcEndpoint } from "./endpoint.ts";
 import { IPC_PROTOCOL_VERSION } from "./protocol.ts";
@@ -155,6 +156,7 @@ export class AuthorityIpcClient {
 
   async editBuffer(options: {
     readonly uri: DocumentUri;
+    readonly loadId: string;
     readonly baseRev: number;
     readonly edits: readonly StructuredBufferEdit[];
   }): Promise<BufferEditOutcome> {

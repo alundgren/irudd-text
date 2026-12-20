@@ -65,6 +65,7 @@ export const MatchEditSchema = Schema.Struct({
 
 export const EditBufferParamsSchema = Schema.Struct({
   uri: Schema.String,
+  loadId: Schema.String,
   baseRev: Schema.Number,
   edits: Schema.Array(Schema.Union([LineEditSchema, MatchEditSchema])),
 });

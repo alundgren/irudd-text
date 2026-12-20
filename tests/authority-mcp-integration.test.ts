@@ -163,6 +163,7 @@ describe("authority persistence, disk sync, and folder discovery", () => {
     const edited = firstAuthority.editBuffer({
       uri: opened.uri,
       actorId: HUMAN_ACTOR_ID,
+      loadId: opened.loadId,
       baseRev: opened.rev,
       edits: [{ kind: "lines", startLine: 2, endLine: 2, text: "BETA_UNSAVED" }],
     });
@@ -308,6 +309,14 @@ function firstTextBlock(message: JsonRpcMessage): string {
   return blocks?.[0]?.text ?? "";
 }
 
+function callTool(
+  mcp: { readonly request: (method: string, params?: unknown) => Promise<JsonRpcMessage> },
+  name: string,
+  args: Record<string, unknown> = {},
+): Promise<JsonRpcMessage> {
+  return mcp.request("tools/call", { name, arguments: args });
+}
+
 describe("MCP stdio bridge lifecycle", () => {
   it("stays alive before authority starts, handles buffer-only MCP edits/conflicts, and reconnects after restart", async () => {
     const root = await makeTempDir("irudd-mcp-e2e-");
@@ -338,10 +347,7 @@ describe("MCP stdio bridge lifecycle", () => {
         "editor_state",
       ]);
 
-      const offlineState = await mcp.request("tools/call", {
-        name: "editor_state",
-        arguments: {},
-      });
+      const offlineState = await callTool(mcp, "editor_state");
       expect(offlineState.result?.["isError"]).toBe(true);
       expect(firstTextBlock(offlineState)).toContain("not running");
 
@@ -355,27 +361,25 @@ describe("MCP stdio bridge lifecycle", () => {
       });
 
       try {
-        const opened = await mcp.request("tools/call", {
-          name: "editor_open",
-          arguments: { folderPath: workspaceDir, filePath, line: 2, column: 1 },
+        const opened = await callTool(mcp, "editor_open", {
+          folderPath: workspaceDir,
+          filePath,
+          line: 2,
+          column: 1,
         });
         expect(opened.result?.["isError"]).not.toBe(true);
         const openResult = opened.result?.["structuredContent"] as {
-          readonly file: { readonly uri: string; readonly rev: number };
+          readonly file: { readonly uri: string; readonly loadId: string; readonly rev: number };
         };
-        const uri = openResult.file.uri;
-        const baseRev = openResult.file.rev;
+        const { uri, loadId, rev: baseRev } = openResult.file;
 
-        const readResult = (
-          await mcp.request("tools/call", {
-            name: "buffer_read",
-            arguments: { uri, startLine: 1, endLine: 4 },
-          })
-        ).result?.["structuredContent"] as {
-          readonly rev: number;
+        const readResult = (await callTool(mcp, "buffer_read", { uri, startLine: 1, endLine: 4 }))
+          .result?.["structuredContent"] as {
+          readonly loadId: string;
           readonly truncated: boolean;
           readonly lines: readonly { readonly number: number; readonly text: string }[];
         };
+        expect(readResult.loadId).toBe(loadId);
         expect(readResult.truncated).toBe(false);
         expect(readResult.lines[1]?.text).toBe("line2");
 
@@ -386,13 +390,11 @@ describe("MCP stdio bridge lifecycle", () => {
         });
 
         const disjointEdit = (
-          await mcp.request("tools/call", {
-            name: "buffer_edit",
-            arguments: {
-              uri,
-              baseRev,
-              edits: [{ kind: "match", oldText: "line4", newText: "LINE_FOUR" }],
-            },
+          await callTool(mcp, "buffer_edit", {
+            uri,
+            loadId,
+            baseRev,
+            edits: [{ kind: "match", oldText: "line4", newText: "LINE_FOUR" }],
           })
         ).result?.["structuredContent"] as {
           readonly applied: boolean;
@@ -400,32 +402,36 @@ describe("MCP stdio bridge lifecycle", () => {
           readonly rebased: boolean;
           readonly dirty: boolean;
         };
-        expect(disjointEdit.applied).toBe(true);
-        expect(disjointEdit.saved).toBe(false);
-        expect(disjointEdit.rebased).toBe(true);
-        expect(disjointEdit.dirty).toBe(true);
+        expect(disjointEdit).toMatchObject({
+          applied: true,
+          saved: false,
+          rebased: true,
+          dirty: true,
+        });
+        expect(await fs.readFile(filePath, "utf8")).toBe("line1\nline2\nline3\nline4\n");
 
-        const diskWhileUnsaved = await fs.readFile(filePath, "utf8");
-        expect(diskWhileUnsaved).toBe("line1\nline2\nline3\nline4\n");
-
-        const conflictResponse = await mcp.request("tools/call", {
-          name: "buffer_edit",
-          arguments: {
-            uri,
-            baseRev,
-            edits: [{ kind: "lines", startLine: 1, endLine: 1, text: "STALE" }],
-          },
+        const conflictResponse = await callTool(mcp, "buffer_edit", {
+          uri,
+          loadId,
+          baseRev,
+          edits: [{ kind: "lines", startLine: 1, endLine: 1, text: "STALE" }],
         });
         expect(conflictResponse.result?.["isError"]).toBe(true);
         expect(firstTextBlock(conflictResponse)).toContain("edit_conflict");
         expect(firstTextBlock(conflictResponse)).toContain("LINE_ONE");
 
-        const saved = (
-          await mcp.request("tools/call", {
-            name: "buffer_save",
-            arguments: { uri },
-          })
-        ).result?.["structuredContent"] as { readonly saved: boolean };
+        const staleLoadResponse = await callTool(mcp, "buffer_edit", {
+          uri,
+          loadId: "stale-load-id",
+          baseRev,
+          edits: [{ kind: "lines", startLine: 2, endLine: 2, text: "STALE" }],
+        });
+        expect(staleLoadResponse.result?.["isError"]).toBe(true);
+        expect(firstTextBlock(staleLoadResponse)).toContain("buffer_reloaded");
+
+        const saved = (await callTool(mcp, "buffer_save", { uri })).result?.[
+          "structuredContent"
+        ] as { readonly saved: boolean };
         expect(saved.saved).toBe(true);
         expect(await fs.readFile(filePath, "utf8")).toBe("LINE_ONE\nline2\nline3\nLINE_FOUR\n");
       } finally {
@@ -437,10 +443,7 @@ describe("MCP stdio bridge lifecycle", () => {
       authority = new AuthorityService({ stateDir, enableDiskWatcher: false });
       server = await startAuthorityIpcServer(authority, endpoint);
       try {
-        const afterRestartResponse = await mcp.request("tools/call", {
-          name: "editor_state",
-          arguments: {},
-        });
+        const afterRestartResponse = await callTool(mcp, "editor_state");
         expect(afterRestartResponse.result?.["isError"]).not.toBe(true);
         const afterRestart = afterRestartResponse.result?.["structuredContent"] as {
           readonly folders: readonly unknown[];

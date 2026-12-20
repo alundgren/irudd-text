@@ -8,10 +8,9 @@ export {
   type OpenFileResult,
   type SaveBufferResult,
 } from "./authority/authority-service.ts";
+export { formatBufferRead, type BufferReadResult } from "./authority/buffer-read.ts";
 export {
-  formatBufferRead,
   translateStructuredEdits,
-  type BufferReadResult,
   type EditTranslationResult,
   type StructuredBufferEdit,
 } from "./authority/edit-translation.ts";

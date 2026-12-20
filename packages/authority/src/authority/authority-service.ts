@@ -44,11 +44,8 @@ import type {
   OpenFileResult,
   SaveBufferResult,
 } from "./authority-types.ts";
-import {
-  formatBufferRead,
-  type BufferReadResult,
-  type StructuredBufferEdit,
-} from "./edit-translation.ts";
+import { formatBufferRead, type BufferReadResult } from "./buffer-read.ts";
+import type { StructuredBufferEdit } from "./edit-translation.ts";
 
 export type {
   AuthorityEvent,
@@ -63,6 +60,7 @@ export type {
 function summarizeBuffer(state: DocumentState): OpenBufferSummary {
   return {
     uri: state.uri,
+    loadId: state.loadId,
     rev: state.rev,
     lineCount: state.text.lines,
     dirty: state.dirty,
@@ -189,6 +187,7 @@ export class AuthorityService {
 
     return {
       uri,
+      loadId: state.loadId,
       rev: state.rev,
       lineCount: state.text.lines,
       dirty: state.dirty,
@@ -202,6 +201,7 @@ export class AuthorityService {
     const uri = `untitled:${crypto.randomUUID()}` as DocumentUri;
     const state = createDocumentState({
       uri,
+      loadId: crypto.randomUUID(),
       content: initialContent,
       dirty: initialContent.length > 0,
       lastSavedContent: "",
@@ -218,6 +218,7 @@ export class AuthorityService {
     });
     return {
       uri,
+      loadId: state.loadId,
       rev: state.rev,
       lineCount: state.text.lines,
       dirty: state.dirty,
@@ -236,6 +237,7 @@ export class AuthorityService {
     }
     this.buffers.delete(canonicalUri);
     this.preferredSaveEndings.delete(canonicalUri);
+    this.store.deleteRecoveryBuffer(canonicalUri);
     if (this.activeUri === canonicalUri) {
       this.activeUri = this.buffers.keys().next().value;
     }
@@ -274,6 +276,7 @@ export class AuthorityService {
   editBuffer(options: {
     readonly uri: DocumentUri;
     readonly actorId: ActorId;
+    readonly loadId: string;
     readonly baseRev: number;
     readonly edits: readonly StructuredBufferEdit[];
   }): BufferEditOutcome {
@@ -438,6 +441,7 @@ export class AuthorityService {
       }
       const state = createDocumentState({
         uri: record.uri,
+        loadId: crypto.randomUUID(),
         content: record.content,
         lineEnding: record.lineEnding,
         hasBom: record.hasBom,
