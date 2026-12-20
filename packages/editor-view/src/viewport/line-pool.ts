@@ -1,5 +1,6 @@
 import type { SelectionRange, Text } from "@irudd-text/core";
 import { clearEditorHighlights, paintEditorHighlights } from "./highlights.ts";
+import { HORIZONTAL_REVEAL_MARGIN_PX, computeRevealScrollLeft } from "./horizontal-reveal.ts";
 import { hitTestTextPointToOffset, measureTextOffsetRect } from "./text-geometry.ts";
 import { computeVisibleLineRange, type VisibleLineRange } from "./visible-range.ts";
 
@@ -21,6 +22,7 @@ export class PooledLineRenderer {
   private readonly pool: PooledRow[] = [];
   private readonly activeByLine = new Map<number, PooledRow>();
   private lastTotalHeight = 0;
+  private pendingHorizontalRevealOffset: number | undefined;
   private lastVisibleRange: VisibleLineRange = {
     firstVisibleLine: 1,
     lastVisibleLine: 1,
@@ -115,6 +117,7 @@ export class PooledLineRenderer {
       this.activeByLine.set(lineNumber, row);
     }
 
+    this.revealPendingOffsetHorizontally(text);
     paintEditorHighlights({
       text,
       activeByLine: this.activeByLine,
@@ -147,7 +150,9 @@ export class PooledLineRenderer {
   }
 
   ensureOffsetVisible(text: Text, offset: number, align: "nearest" | "center" = "nearest"): void {
-    const lineInfo = text.lineAt(Math.max(0, Math.min(text.length, offset)));
+    const clampedOffset = Math.max(0, Math.min(text.length, offset));
+    this.pendingHorizontalRevealOffset = clampedOffset;
+    const lineInfo = text.lineAt(clampedOffset);
     const lineTop = this.spacer.offsetTop + (lineInfo.number - 1) * this.lineHeight;
     const lineBottom = lineTop + this.lineHeight;
     const viewHeight = this.host.clientHeight;
@@ -193,8 +198,12 @@ export class PooledLineRenderer {
       const content = document.createElement("span");
       content.className = "irudd-editor-line-text";
 
+      const trailingScrollRoom = document.createElement("span");
+      trailingScrollRoom.style.flex = `0 0 ${HORIZONTAL_REVEAL_MARGIN_PX}px`;
+
       container.appendChild(gutter);
       container.appendChild(content);
+      container.appendChild(trailingScrollRoom);
       this.rowsLayer.appendChild(container);
       this.pool.push({
         container,
@@ -204,6 +213,31 @@ export class PooledLineRenderer {
         lastText: "",
         visible: false,
       });
+    }
+  }
+
+  private revealPendingOffsetHorizontally(text: Text): void {
+    const pendingOffset = this.pendingHorizontalRevealOffset;
+    if (pendingOffset === undefined) {
+      return;
+    }
+    this.pendingHorizontalRevealOffset = undefined;
+    const offset = Math.min(text.length, pendingOffset);
+    const row = this.activeByLine.get(text.lineAt(offset).number);
+    const caretRect = this.measureOffsetRect(text, offset);
+    if (!row || !caretRect) {
+      return;
+    }
+    const scrolledContentLeft =
+      this.host.getBoundingClientRect().left + this.host.clientLeft - this.host.scrollLeft;
+    const targetScrollLeft = computeRevealScrollLeft({
+      caretX: caretRect.left - scrolledContentLeft,
+      lineTextStartX: row.content.getBoundingClientRect().left - scrolledContentLeft,
+      scrollLeft: this.host.scrollLeft,
+      viewportWidth: this.host.clientWidth,
+    });
+    if (targetScrollLeft !== this.host.scrollLeft) {
+      this.host.scrollLeft = targetScrollLeft;
     }
   }
 

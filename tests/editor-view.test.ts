@@ -3,6 +3,7 @@ import { StringText, createSelection, type OutboundLocalEdit } from "../packages
 import {
   EditorController,
   computeEditWindow,
+  computeRevealScrollLeft,
   computeVisibleLineRange,
   selectionFitsInWindow,
   shouldRecenterWindow,
@@ -47,6 +48,41 @@ describe("windowed EditContext and viewport virtualization math", () => {
     expect(range.lastVisibleLine).toBe(130);
     expect(range.renderStartLine).toBe(93);
     expect(range.renderEndLine).toBe(138);
+  });
+});
+
+describe("sideways caret following on long unwrapped lines", () => {
+  const viewportWidth = 800;
+  const lineTextStartX = 42;
+
+  it("leaves the scroll position alone while the caret is comfortably in view", () => {
+    expect(
+      computeRevealScrollLeft({ caretX: 400, lineTextStartX, scrollLeft: 0, viewportWidth }),
+    ).toBe(0);
+    expect(
+      computeRevealScrollLeft({ caretX: 1_400, lineTextStartX, scrollLeft: 1_000, viewportWidth }),
+    ).toBe(1_000);
+  });
+
+  it("scrolls right just far enough to keep a margin after the caret", () => {
+    expect(
+      computeRevealScrollLeft({ caretX: 3_000, lineTextStartX, scrollLeft: 0, viewportWidth }),
+    ).toBe(2_248);
+  });
+
+  it("scrolls left to keep a margin before the caret", () => {
+    expect(
+      computeRevealScrollLeft({ caretX: 1_000, lineTextStartX, scrollLeft: 2_248, viewportWidth }),
+    ).toBe(952);
+  });
+
+  it("returns to the far left, showing line numbers, when the caret is near the line start", () => {
+    expect(
+      computeRevealScrollLeft({ caretX: 42, lineTextStartX, scrollLeft: 2_248, viewportWidth }),
+    ).toBe(0);
+    expect(
+      computeRevealScrollLeft({ caretX: 80, lineTextStartX, scrollLeft: 2_248, viewportWidth }),
+    ).toBe(0);
   });
 });
 

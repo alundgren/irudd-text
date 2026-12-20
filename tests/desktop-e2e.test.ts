@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron } from "@playwright/test";
+import { _electron as electron, type Page } from "@playwright/test";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { AuthorityIpcClient, resolveLocalIpcEndpoint } from "../packages/authority/src/index.ts";
 
@@ -69,6 +69,29 @@ async function launchDesktopE2e(filePath: string, stateDir: string) {
     role: "agent",
   });
   return { app, agentClient };
+}
+
+async function expectCaretStaysInViewOnLongLine(page: Page): Promise<void> {
+  const readCaretPlacement = () =>
+    page.evaluate(() => {
+      const host = document.querySelector("#editorHost")!;
+      const hostRect = host.getBoundingClientRect();
+      const caretRect = document.querySelector(".irudd-editor-caret")!.getBoundingClientRect();
+      return {
+        scrollLeft: host.scrollLeft,
+        caretInView: caretRect.left >= hostRect.left && caretRect.right <= hostRect.right,
+      };
+    });
+  await page.keyboard.insertText("long-unwrapped-line ".repeat(40));
+  await waitForCondition(async () => {
+    const placement = await readCaretPlacement();
+    return placement.scrollLeft > 0 && placement.caretInView;
+  });
+  await page.keyboard.press("Home");
+  await waitForCondition(async () => {
+    const placement = await readCaretPlacement();
+    return placement.scrollLeft === 0 && placement.caretInView;
+  });
 }
 
 describe("Electron 46 desktop shell E2E", () => {
@@ -213,6 +236,8 @@ describe("Electron 46 desktop shell E2E", () => {
         const snap = await agentClient.getBufferSnapshot(openedBig.uri);
         return snap?.content === "CLIP_OKCLIP_OK";
       });
+
+      await expectCaretStaysInViewOnLongLine(page);
     } finally {
       agentClient.close();
       await app.close();
