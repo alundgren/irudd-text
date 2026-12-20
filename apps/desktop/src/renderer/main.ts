@@ -1,4 +1,10 @@
-import type { DocumentUri, SelectionRange, TextChange, ViewportSnapshot } from "@irudd-text/core";
+import {
+  HUMAN_ACTOR_ID,
+  type DocumentUri,
+  type SelectionRange,
+  type TextChange,
+  type ViewportSnapshot,
+} from "@irudd-text/core";
 import type {
   AuthorityEvent,
   BufferEditOutcome,
@@ -42,6 +48,7 @@ interface DesktopBridge {
   updateViewport(snapshot: ViewportSnapshot): Promise<void>;
   onAuthorityEvent(listener: (event: AuthorityEvent) => void): () => void;
   onMenuAction(listener: (action: string) => void): () => void;
+  onAuthorityLost(listener: (reason: string) => void): () => void;
 }
 
 declare global {
@@ -66,8 +73,11 @@ const SESSION_PREFIX = `win-${Math.random().toString(36).slice(2, 10)}`;
 let currentUri: DocumentUri | undefined;
 let currentDirty = false;
 let currentConflict = false;
+let authorityDisconnected = false;
 let currentSurface: EditorSurface | undefined;
 let currentController: EditorController | undefined;
+let mountSequence = 0;
+let resyncInFlight: Promise<void> | undefined;
 
 function renderStatus(message?: string): void {
   const dirtyMark = currentDirty ? " *" : "";
@@ -79,46 +89,98 @@ function renderStatus(message?: string): void {
 }
 
 async function resyncCurrentBuffer(): Promise<void> {
-  if (!currentUri) {
+  if (!currentUri || authorityDisconnected) {
     return;
   }
-  const snapshot = await bridge.getBufferSnapshot(currentUri);
-  if (!snapshot || !currentSurface) {
-    return;
+  if (resyncInFlight) {
+    return resyncInFlight;
   }
-  currentDirty = snapshot.summary.dirty;
-  currentConflict = snapshot.summary.hasDiskConflict;
-  currentSurface.resync(snapshot.content, snapshot.summary.rev, snapshot.selection);
-  renderStatus("");
+  const targetUri = currentUri;
+  resyncInFlight = (async () => {
+    try {
+      const snapshot = await bridge.getBufferSnapshot(targetUri);
+      if (!snapshot || !currentSurface || currentUri !== targetUri) {
+        return;
+      }
+      currentDirty = snapshot.summary.dirty;
+      currentConflict = snapshot.summary.hasDiskConflict;
+      currentSurface.resync(snapshot.content, snapshot.summary.rev, snapshot.selection);
+      renderStatus("");
+    } catch (error) {
+      renderStatus(error instanceof Error ? error.message : String(error));
+    }
+  })().finally(() => {
+    resyncInFlight = undefined;
+  });
+  return resyncInFlight;
 }
 
 async function saveCurrentBuffer(): Promise<void> {
-  if (!currentUri) {
+  if (!currentUri || !currentController || authorityDisconnected) {
     return;
   }
-  const result = await bridge.saveBuffer(currentUri);
-  if (result.saved) {
-    currentDirty = false;
-    currentConflict = false;
-    renderStatus("Saved");
-  } else if (result.conflict) {
-    currentConflict = true;
-    renderStatus("Disk conflict");
-  } else {
-    renderStatus(result.error ?? "Save failed");
+  const targetUri = currentUri;
+  await currentController.whenSettled();
+  if (currentUri !== targetUri) {
+    return;
+  }
+  try {
+    const result = await bridge.saveBuffer(targetUri);
+    if (result.saved) {
+      currentDirty = false;
+      currentConflict = false;
+      renderStatus("Saved");
+    } else if (result.conflict) {
+      currentConflict = true;
+      renderStatus("Disk conflict");
+    } else {
+      renderStatus(result.error ?? "Save failed");
+    }
+  } catch (error) {
+    renderStatus(error instanceof Error ? error.message : String(error));
   }
 }
 
-async function mountBuffer(uri: DocumentUri): Promise<void> {
-  const snapshot = await bridge.getBufferSnapshot(uri);
-  if (!snapshot) {
+async function undoCurrentBuffer(): Promise<void> {
+  if (!currentUri || !currentController || authorityDisconnected) {
     return;
   }
-  currentSurface?.destroy();
-  currentUri = uri;
-  currentDirty = snapshot.summary.dirty;
-  currentConflict = snapshot.summary.hasDiskConflict;
+  const targetUri = currentUri;
+  await currentController.whenSettled();
+  if (currentUri !== targetUri) {
+    return;
+  }
+  try {
+    await bridge.undo(targetUri);
+  } catch (error) {
+    renderStatus(error instanceof Error ? error.message : String(error));
+  }
+}
 
+async function redoCurrentBuffer(): Promise<void> {
+  if (!currentUri || !currentController || authorityDisconnected) {
+    return;
+  }
+  const targetUri = currentUri;
+  await currentController.whenSettled();
+  if (currentUri !== targetUri) {
+    return;
+  }
+  try {
+    await bridge.redo(targetUri);
+  } catch (error) {
+    renderStatus(error instanceof Error ? error.message : String(error));
+  }
+}
+
+function createMountedController(
+  uri: DocumentUri,
+  snapshot: {
+    readonly summary: OpenBufferSummary;
+    readonly content: string;
+    readonly selection: SelectionRange;
+  },
+): EditorController {
   const controller = new EditorController({
     uri,
     content: snapshot.content,
@@ -138,45 +200,100 @@ async function mountBuffer(uri: DocumentUri): Promise<void> {
         })
         .then((outcome) => {
           if (!outcome.applied) {
+            renderStatus(outcome.error ?? "Edit rejected; resyncing");
             void resyncCurrentBuffer();
           }
+        })
+        .catch((error: unknown) => {
+          renderStatus(error instanceof Error ? error.message : String(error));
+          void resyncCurrentBuffer();
         });
     },
     onRequestResync: () => {
       void resyncCurrentBuffer();
     },
   });
+  return controller;
+}
 
-  const surface = new EditorSurface({
+function applyJumpIfPresent(
+  controller: EditorController,
+  surface: EditorSurface,
+  jumpTarget?: { readonly line?: number | undefined; readonly column?: number | undefined },
+): void {
+  if (jumpTarget?.line === undefined) {
+    surface.revealSelection("nearest");
+    return;
+  }
+  controller.moveToLineColumn(jumpTarget.line, jumpTarget.column ?? 1);
+  surface.revealSelection("center");
+}
+
+function createMountedSurface(uri: DocumentUri, controller: EditorController): EditorSurface {
+  return new EditorSurface({
     container: editorHost,
     controller,
     onSaveRequest: () => {
       void saveCurrentBuffer();
     },
     onUndoRequest: () => {
-      void bridge.undo(uri);
+      void undoCurrentBuffer();
     },
     onRedoRequest: () => {
-      void bridge.redo(uri);
+      void redoCurrentBuffer();
     },
     onSelectionChange: (selection) => {
-      void bridge.updateSelection(uri, selection);
+      void bridge.updateSelection(uri, selection).catch(() => undefined);
     },
     onViewportChange: (viewport) => {
-      void bridge.updateViewport(viewport);
+      void bridge.updateViewport(viewport).catch(() => undefined);
     },
   });
+}
 
+async function mountBuffer(
+  uri: DocumentUri,
+  jumpTarget?: { readonly line?: number | undefined; readonly column?: number | undefined },
+): Promise<void> {
+  if (authorityDisconnected) {
+    return;
+  }
+  if (uri === currentUri && currentController && currentSurface) {
+    applyJumpIfPresent(currentController, currentSurface, jumpTarget);
+    currentSurface.focus();
+    return;
+  }
+
+  const token = ++mountSequence;
+  if (currentController) {
+    await currentController.whenSettled();
+  }
+  if (token !== mountSequence) {
+    return;
+  }
+
+  const snapshot = await bridge.getBufferSnapshot(uri);
+  if (!snapshot || token !== mountSequence) {
+    return;
+  }
+
+  currentSurface?.destroy();
+  currentUri = uri;
+  currentDirty = snapshot.summary.dirty;
+  currentConflict = snapshot.summary.hasDiskConflict;
+
+  const controller = createMountedController(uri, snapshot);
+  const surface = createMountedSurface(uri, controller);
   currentController = controller;
   currentSurface = surface;
-  surface.revealSelection();
+  applyJumpIfPresent(controller, surface, jumpTarget);
   surface.focus();
   renderStatus("");
 }
 
 function handleAuthorityEvent(event: AuthorityEvent): void {
   if (event.kind === "active_buffer_changed") {
-    void mountBuffer(event.uri);
+    void mountBuffer(event.uri, { line: event.line, column: event.column });
     return;
   }
   if (event.kind === "buffer_committed" && event.uri === currentUri && currentSurface) {
@@ -186,6 +303,13 @@ function handleAuthorityEvent(event: AuthorityEvent): void {
       clientEditId: event.clientEditId,
       changes: event.changes,
     });
+    const isAuthorityHumanAction =
+      event.actorId === HUMAN_ACTOR_ID &&
+      (event.clientEditId === undefined || !event.clientEditId.startsWith(`${SESSION_PREFIX}-`));
+    if (isAuthorityHumanAction && currentController) {
+      currentController.setSelection(event.humanSelection);
+      currentSurface.revealSelection("nearest");
+    }
     renderStatus("");
     return;
   }
@@ -202,17 +326,18 @@ function handleAuthorityEvent(event: AuthorityEvent): void {
 }
 
 openButton.addEventListener("click", () => {
-  void bridge.openFileDialog().then((opened) => {
-    if (opened) {
-      void mountBuffer(opened.uri);
-    }
+  void bridge.openFileDialog().catch((error: unknown) => {
+    renderStatus(error instanceof Error ? error.message : String(error));
   });
 });
 
 newButton.addEventListener("click", () => {
-  void bridge.createUntitled("").then((created) => {
-    void mountBuffer(created.uri);
-  });
+  void bridge
+    .createUntitled("")
+    .then((created) => mountBuffer(created.uri))
+    .catch((error: unknown) => {
+      renderStatus(error instanceof Error ? error.message : String(error));
+    });
 });
 
 saveButton.addEventListener("click", () => {
@@ -221,19 +346,34 @@ saveButton.addEventListener("click", () => {
 
 reloadDiskButton.addEventListener("click", () => {
   if (!currentUri) return;
-  void bridge.resolveDiskConflict(currentUri, "reload_disk").then(() => resyncCurrentBuffer());
+  void bridge
+    .resolveDiskConflict(currentUri, "reload_disk")
+    .then(() => resyncCurrentBuffer())
+    .catch((error: unknown) => {
+      renderStatus(error instanceof Error ? error.message : String(error));
+    });
 });
 
 keepBufferButton.addEventListener("click", () => {
   if (!currentUri) return;
-  void bridge.resolveDiskConflict(currentUri, "keep_buffer").then((summary) => {
-    currentConflict = summary.hasDiskConflict;
-    currentDirty = summary.dirty;
-    renderStatus("");
-  });
+  void bridge
+    .resolveDiskConflict(currentUri, "keep_buffer")
+    .then((summary) => {
+      currentConflict = summary.hasDiskConflict;
+      currentDirty = summary.dirty;
+      renderStatus("");
+    })
+    .catch((error: unknown) => {
+      renderStatus(error instanceof Error ? error.message : String(error));
+    });
 });
 
 bridge.onAuthorityEvent(handleAuthorityEvent);
+bridge.onAuthorityLost((reason) => {
+  authorityDisconnected = true;
+  currentController?.setReadOnly(true);
+  renderStatus(reason);
+});
 bridge.onMenuAction((action) => {
   if (action === "open") {
     openButton.click();
@@ -241,10 +381,13 @@ bridge.onMenuAction((action) => {
     newButton.click();
   } else if (action === "save") {
     void saveCurrentBuffer();
-  } else if (action === "undo" && currentUri) {
-    void bridge.undo(currentUri);
-  } else if (action === "redo" && currentUri) {
-    void bridge.redo(currentUri);
+  } else if (action === "undo") {
+    void undoCurrentBuffer();
+  } else if (action === "redo") {
+    void redoCurrentBuffer();
+  } else if (action === "selectAll" && currentController && currentSurface) {
+    currentController.selectAll();
+    currentSurface.refresh();
   }
 });
 
@@ -256,9 +399,6 @@ async function init(): Promise<void> {
   } else {
     const created = await bridge.createUntitled("");
     await mountBuffer(created.uri);
-  }
-  if (currentController) {
-    renderStatus("");
   }
 }
 

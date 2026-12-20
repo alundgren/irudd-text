@@ -32,10 +32,25 @@ function isReadyMessage(value: unknown): value is ReadyMessage {
 function waitForProcessReady(child: UtilityProcess): Promise<LocalIpcEndpoint> {
   return new Promise<LocalIpcEndpoint>((resolve, reject) => {
     let settled = false;
+
+    const onMessage = (message: unknown): void => {
+      if (isReadyMessage(message)) {
+        finish(() => resolve(message.endpoint));
+      }
+    };
+
+    const onExit = (code: number): void => {
+      finish(() =>
+        reject(new Error(`Authority utilityProcess exited before ready (code=${code}).`)),
+      );
+    };
+
     const finish = (outcome: () => void): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      child.removeListener("message", onMessage);
+      child.removeListener("exit", onExit);
       outcome();
     };
 
@@ -43,17 +58,8 @@ function waitForProcessReady(child: UtilityProcess): Promise<LocalIpcEndpoint> {
       finish(() => reject(new Error("Authority utilityProcess timed out before ready.")));
     }, STARTUP_TIMEOUT_MS);
 
-    child.on("message", (message: unknown) => {
-      if (isReadyMessage(message)) {
-        finish(() => resolve(message.endpoint));
-      }
-    });
-
-    child.once("exit", (code) => {
-      finish(() =>
-        reject(new Error(`Authority utilityProcess exited before ready (code=${code}).`)),
-      );
-    });
+    child.on("message", onMessage);
+    child.once("exit", onExit);
   });
 }
 
@@ -74,6 +80,7 @@ export async function startAuthorityHost(options: {
   readonly daemonEntryPath: string;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly onEvent: (event: AuthorityEvent) => void;
+  readonly onUnexpectedExit?: ((code: number) => void) | undefined;
 }): Promise<AuthorityHost> {
   const child = utilityProcess.fork(path.resolve(options.daemonEntryPath), [], {
     env: options.env as Record<string, string>,
@@ -81,18 +88,23 @@ export async function startAuthorityHost(options: {
     stdio: "pipe",
   });
 
-  const stderrChunks: string[] = [];
+  child.stdout?.resume();
+  const startupStderr: string[] = [];
+  const onStartupStderr = (chunk: string): void => {
+    if (startupStderr.length < 32) {
+      startupStderr.push(chunk);
+    }
+  };
   child.stderr?.setEncoding("utf8");
-  child.stderr?.on("data", (chunk: string) => {
-    stderrChunks.push(chunk);
-  });
+  child.stderr?.on("data", onStartupStderr);
 
   let endpoint: LocalIpcEndpoint;
   try {
     endpoint = await waitForProcessReady(child);
   } catch (error) {
+    child.stderr?.removeListener("data", onStartupStderr);
     child.kill();
-    const detail = stderrChunks.join("").trim();
+    const detail = startupStderr.join("").trim();
     throw new Error(
       detail.length > 0
         ? `${error instanceof Error ? error.message : String(error)}\n${detail}`
@@ -101,6 +113,16 @@ export async function startAuthorityHost(options: {
           : String(error),
     );
   }
+
+  child.stderr?.removeListener("data", onStartupStderr);
+  child.stderr?.resume();
+
+  let closed = false;
+  child.once("exit", (code) => {
+    if (!closed) {
+      options.onUnexpectedExit?.(code);
+    }
+  });
 
   const client = new AuthorityIpcClient({
     endpoint,
@@ -111,7 +133,6 @@ export async function startAuthorityHost(options: {
   client.onEvent(options.onEvent);
   await client.connect();
 
-  let closed = false;
   return {
     endpoint,
     client,

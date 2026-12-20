@@ -41,6 +41,21 @@ export interface EditorControllerOptions {
   readonly onRequestResync: () => void;
 }
 
+export function snapToCodePointBoundary(content: string, offset: number): number {
+  const clamped = Math.max(0, Math.min(content.length, Math.trunc(offset)));
+  if (
+    clamped > 0 &&
+    clamped < content.length &&
+    content.charCodeAt(clamped) >= LOW_SURROGATE_START &&
+    content.charCodeAt(clamped) <= LOW_SURROGATE_END &&
+    content.charCodeAt(clamped - 1) >= HIGH_SURROGATE_START &&
+    content.charCodeAt(clamped - 1) <= HIGH_SURROGATE_END
+  ) {
+    return clamped - 1;
+  }
+  return clamped;
+}
+
 function stepBackwardCodePoint(content: string, offset: number): number {
   if (offset <= 0) {
     return 0;
@@ -77,22 +92,30 @@ function stepForwardCodePoint(content: string, offset: number): number {
 
 export class EditorController {
   readonly uri: DocumentUri;
-  readonly readOnly: boolean;
+  private readOnlyFlag: boolean;
   private readonly sessionPrefix: string;
   private readonly onSendEdit: (edit: OutboundLocalEdit) => void;
   private readonly onRequestResync: () => void;
   private replica: OptimisticReplica;
   private composing = false;
   private queuedCommits: IncomingCommit[] = [];
+  private pendingResync:
+    | { readonly content: string; readonly rev: number; readonly selection?: SelectionRange }
+    | undefined;
+  private readonly settleWaiters: Array<() => void> = [];
   private nextEditSequence = 1;
 
   constructor(options: EditorControllerOptions) {
     this.uri = options.uri;
-    this.readOnly = options.readOnly ?? false;
+    this.readOnlyFlag = options.readOnly ?? false;
     this.sessionPrefix = options.sessionPrefix;
     this.onSendEdit = options.onSendEdit;
     this.onRequestResync = options.onRequestResync;
     this.replica = createOptimisticReplica(options.content, options.rev, options.selection);
+  }
+
+  get readOnly(): boolean {
+    return this.readOnlyFlag;
   }
 
   get text(): Text {
@@ -115,8 +138,38 @@ export class EditorController {
     return this.queuedCommits.length;
   }
 
+  get hasPendingEdits(): boolean {
+    return this.replica.inFlight !== undefined || this.replica.buffered !== undefined;
+  }
+
+  setReadOnly(readOnly: boolean): void {
+    this.readOnlyFlag = readOnly;
+  }
+
+  whenSettled(): Promise<void> {
+    if (!this.hasPendingEdits) {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      this.settleWaiters.push(resolve);
+    });
+  }
+
   setSelection(selection: SelectionRange): void {
-    this.replica = setReplicaSelection(this.replica, selection);
+    const content = this.text.toString();
+    const snapped = createSelection(
+      snapToCodePointBoundary(content, selection.anchor),
+      snapToCodePointBoundary(content, selection.head),
+    );
+    this.replica = setReplicaSelection(this.replica, snapped);
+  }
+
+  moveToLineColumn(line: number, column = 1): void {
+    const clampedLine = Math.max(1, Math.min(this.text.lines, Math.trunc(line)));
+    const info = this.text.line(clampedLine);
+    const clampedCol = Math.max(0, Math.min(info.text.length, Math.trunc(column - 1)));
+    const offset = snapToCodePointBoundary(this.text.toString(), info.from + clampedCol);
+    this.setSelection(createSelection(offset, offset));
   }
 
   selectAll(): void {
@@ -134,16 +187,30 @@ export class EditorController {
 
   endComposition(): boolean {
     this.composing = false;
-    if (this.queuedCommits.length === 0) {
-      return false;
+    let hadPendingWork = false;
+    if (this.pendingResync) {
+      const target = this.pendingResync;
+      this.pendingResync = undefined;
+      this.queuedCommits = [];
+      this.replica = resyncReplica(
+        target.content,
+        target.rev,
+        target.selection ?? this.replica.selection,
+      );
+      this.notifySettledIfIdle();
+      return true;
     }
-    const pending = this.queuedCommits;
-    this.queuedCommits = [];
-    for (const commit of pending) {
-      this.applyCommitNow(commit);
+    if (this.queuedCommits.length > 0) {
+      hadPendingWork = true;
+      const pending = this.queuedCommits;
+      this.queuedCommits = [];
+      for (const commit of pending) {
+        this.applyCommitNow(commit);
+      }
     }
     this.flushOutbound();
-    return true;
+    this.notifySettledIfIdle();
+    return hadPendingWork;
   }
 
   applyLocalReplace(
@@ -152,7 +219,7 @@ export class EditorController {
     insert: string,
     selectionAfter?: SelectionRange,
   ): boolean {
-    if (this.readOnly) {
+    if (this.readOnlyFlag) {
       return false;
     }
     const clampedFrom = Math.max(0, Math.min(this.text.length, from));
@@ -166,7 +233,9 @@ export class EditorController {
       selectionAfter: targetSelection,
     });
     this.replica = applied.replica;
-    this.flushOutbound();
+    if (!this.composing) {
+      this.flushOutbound();
+    }
     return true;
   }
 
@@ -221,7 +290,8 @@ export class EditorController {
     const column = current.head - currentLine.from;
     const targetLineNumber = Math.max(1, Math.min(this.text.lines, currentLine.number + lineDelta));
     const targetLine = this.text.line(targetLineNumber);
-    const nextHead = targetLine.from + Math.min(column, targetLine.text.length);
+    const rawHead = targetLine.from + Math.min(column, targetLine.text.length);
+    const nextHead = snapToCodePointBoundary(this.text.toString(), rawHead);
     this.setSelection(createSelection(extendSelection ? current.anchor : nextHead, nextHead));
   }
 
@@ -239,12 +309,19 @@ export class EditorController {
     }
     this.applyCommitNow(commit);
     this.flushOutbound();
+    this.notifySettledIfIdle();
     return true;
   }
 
   resync(content: string, rev: number, selection?: SelectionRange): void {
+    if (this.composing) {
+      this.pendingResync = { content, rev, selection };
+      return;
+    }
     this.queuedCommits = [];
+    this.pendingResync = undefined;
     this.replica = resyncReplica(content, rev, selection ?? this.replica.selection);
+    this.notifySettledIfIdle();
   }
 
   buildViewportSnapshot(firstVisibleLine: number, lastVisibleLine: number): ViewportSnapshot {
@@ -292,6 +369,16 @@ export class EditorController {
       this.nextEditSequence++;
       this.replica = taken.replica;
       this.onSendEdit(taken.outbound);
+    }
+  }
+
+  private notifySettledIfIdle(): void {
+    if (this.hasPendingEdits || this.settleWaiters.length === 0) {
+      return;
+    }
+    const waiters = this.settleWaiters.splice(0, this.settleWaiters.length);
+    for (const resolve of waiters) {
+      resolve();
     }
   }
 }

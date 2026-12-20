@@ -28,4 +28,11 @@ contextBridge.exposeInMainWorld("iruddDesktop", {
       ipcRenderer.removeListener("irudd:menuAction", wrapped);
     };
   },
+  onAuthorityLost: (listener) => {
+    const wrapped = (_event, reason) => listener(reason);
+    ipcRenderer.on("irudd:authorityLost", wrapped);
+    return () => {
+      ipcRenderer.removeListener("irudd:authorityLost", wrapped);
+    };
+  },
 });

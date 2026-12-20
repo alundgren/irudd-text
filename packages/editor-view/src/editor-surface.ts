@@ -7,6 +7,7 @@ import {
 import { EditorController, type IncomingCommit } from "./controller.ts";
 import {
   computeEditWindow,
+  selectionFitsInWindow,
   shouldRecenterWindow,
   toDocumentOffset,
   toWindowOffset,
@@ -16,6 +17,7 @@ import { PooledLineRenderer } from "./viewport-pool.ts";
 
 const DEFAULT_LINE_HEIGHT_PX = 20;
 const PAGE_SCROLL_LINES = 20;
+const VIEWPORT_REPORT_DEBOUNCE_MS = 100;
 
 interface EditContextLike extends EventTarget {
   readonly text: string;
@@ -82,6 +84,10 @@ export class EditorSurface {
   private dragging = false;
   private dragAnchorOffset = 0;
   private focused = false;
+  private rafId: number | undefined;
+  private pendingForceSync = false;
+  private viewportTimer: ReturnType<typeof setTimeout> | undefined;
+  private lastReportedSelection: SelectionRange | undefined;
   private readonly cleanups: Array<() => void> = [];
 
   constructor(options: EditorSurfaceOptions) {
@@ -93,6 +99,7 @@ export class EditorSurface {
     this.host.setAttribute("aria-multiline", "true");
     this.host.style.position = "relative";
     this.host.style.overflow = "auto";
+    this.host.style.overflowAnchor = "none";
     this.host.style.outline = "none";
 
     this.renderer = new PooledLineRenderer(this.host, options.lineHeight ?? DEFAULT_LINE_HEIGHT_PX);
@@ -101,6 +108,10 @@ export class EditorSurface {
     const EditContextGlobal = (globalThis as { readonly EditContext?: EditContextCtor })
       .EditContext;
     if (EditContextGlobal) {
+      const wasFocused = document.activeElement === this.host;
+      if (wasFocused) {
+        this.host.blur();
+      }
       this.editContext = new EditContextGlobal({
         text: this.editWindow.text,
         selectionStart: toWindowOffset(this.controller.selection.anchor, this.editWindow),
@@ -108,10 +119,13 @@ export class EditorSurface {
       });
       this.host.editContext = this.editContext;
       this.bindEditContextListeners(this.editContext);
+      if (wasFocused) {
+        this.host.focus({ preventScroll: true });
+      }
     }
 
     this.bindHostListeners();
-    this.renderAndSync(false);
+    this.renderAndSync(false, true);
   }
 
   get currentEditWindow(): EditContextWindow {
@@ -119,31 +133,39 @@ export class EditorSurface {
   }
 
   focus(): void {
-    this.host.focus();
+    this.host.focus({ preventScroll: true });
   }
 
   receiveCommit(commit: IncomingCommit): void {
     const applied = this.controller.receiveAuthorityCommit(commit);
     if (applied) {
-      this.renderAndSync(true);
+      this.renderAndSync(true, true);
     }
   }
 
   resync(content: string, rev: number, selection?: SelectionRange): void {
     this.controller.resync(content, rev, selection);
-    this.renderAndSync(true);
+    this.renderAndSync(true, true);
   }
 
-  revealSelection(): void {
-    this.renderer.ensureOffsetVisible(this.controller.text, this.controller.selection.head);
-    this.renderAndSync(false);
+  revealSelection(align: "nearest" | "center" = "nearest"): void {
+    this.renderer.ensureOffsetVisible(this.controller.text, this.controller.selection.head, align);
+    this.renderAndSync(false, true);
   }
 
   refresh(): void {
-    this.renderAndSync(true);
+    this.renderAndSync(true, true);
   }
 
   destroy(): void {
+    if (this.rafId !== undefined) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = undefined;
+    }
+    if (this.viewportTimer !== undefined) {
+      clearTimeout(this.viewportTimer);
+      this.viewportTimer = undefined;
+    }
     for (const cleanup of this.cleanups) {
       cleanup();
     }
@@ -154,32 +176,69 @@ export class EditorSurface {
     this.renderer.destroy();
   }
 
+  private scheduleRender(forceEditContextSync: boolean): void {
+    if (forceEditContextSync) {
+      this.pendingForceSync = true;
+    }
+    if (this.rafId !== undefined) {
+      return;
+    }
+    this.rafId = requestAnimationFrame(() => {
+      this.rafId = undefined;
+      const force = this.pendingForceSync;
+      this.pendingForceSync = false;
+      this.renderAndSync(force, false);
+    });
+  }
+
   private bindEditContextListeners(editContext: EditContextLike): void {
     const onTextUpdate = (rawEvent: Event): void => {
       const event = rawEvent as TextUpdateEventLike;
+      const normalizedText = event.text.replace(/\r\n/g, "\n");
       const docFrom = toDocumentOffset(event.updateRangeStart, this.editWindow);
       const docTo = toDocumentOffset(event.updateRangeEnd, this.editWindow);
+
       const nextWindowText =
         this.editWindow.text.slice(0, event.updateRangeStart) +
-        event.text +
+        normalizedText +
         this.editWindow.text.slice(event.updateRangeEnd);
-      this.editWindow = {
+      const nextEndOffset = this.editWindow.startOffset + nextWindowText.length;
+      const tentativeWindow: EditContextWindow = {
         ...this.editWindow,
-        endOffset: this.editWindow.startOffset + nextWindowText.length,
+        endOffset: nextEndOffset,
         text: nextWindowText,
       };
       const nextSelection = createSelection(
-        toDocumentOffset(event.selectionStart, this.editWindow),
-        toDocumentOffset(event.selectionEnd, this.editWindow),
+        toDocumentOffset(event.selectionStart, tentativeWindow),
+        toDocumentOffset(event.selectionEnd, tentativeWindow),
       );
+
+      const applied = this.controller.applyLocalReplace(
+        docFrom,
+        docTo,
+        normalizedText,
+        nextSelection,
+      );
+      if (!applied) {
+        this.renderAndSync(true, false);
+        return;
+      }
+
+      const endLine = this.controller.text.lineAt(
+        Math.min(this.controller.text.length, nextEndOffset),
+      ).number;
+      this.editWindow = {
+        ...tentativeWindow,
+        endLine,
+      };
       if (this.controller.isComposing) {
         this.compositionRange = {
           from: docFrom,
-          to: docFrom + event.text.length,
+          to: docFrom + normalizedText.length,
         };
       }
-      this.controller.applyLocalReplace(docFrom, docTo, event.text, nextSelection);
-      this.renderAndSync(false);
+      this.renderer.ensureOffsetVisible(this.controller.text, this.controller.selection.head);
+      this.renderAndSync(false, false);
     };
 
     const onCompositionStart = (): void => {
@@ -191,7 +250,7 @@ export class EditorSurface {
     const onCompositionEnd = (): void => {
       this.compositionRange = undefined;
       this.controller.endComposition();
-      this.renderAndSync(true);
+      this.renderAndSync(true, true);
     };
 
     const onCharacterBoundsUpdate = (rawEvent: Event): void => {
@@ -221,22 +280,22 @@ export class EditorSurface {
   private bindHostListeners(): void {
     const onFocus = (): void => {
       this.focused = true;
-      this.renderAndSync(false);
+      this.renderAndSync(false, false);
     };
     const onBlur = (): void => {
       this.focused = false;
       this.dragging = false;
-      this.renderAndSync(false);
+      this.renderAndSync(false, true);
     };
     const onScroll = (): void => {
-      this.renderAndSync(false);
+      this.scheduleRender(false);
     };
     const onMouseDown = (event: MouseEvent): void => {
-      if (event.button !== 0) {
+      if (event.button !== 0 || this.controller.isComposing) {
         return;
       }
       event.preventDefault();
-      this.host.focus();
+      this.host.focus({ preventScroll: true });
       const offset = this.renderer.hitTestPointToOffset(
         this.controller.text,
         event.clientX,
@@ -245,7 +304,7 @@ export class EditorSurface {
       this.dragging = true;
       this.dragAnchorOffset = event.shiftKey ? this.controller.selection.anchor : offset;
       this.controller.setSelection(createSelection(this.dragAnchorOffset, offset));
-      this.renderAndSync(true);
+      this.renderAndSync(false, false);
     };
     const onMouseMove = (event: MouseEvent): void => {
       if (!this.dragging) {
@@ -257,10 +316,14 @@ export class EditorSurface {
         event.clientY,
       );
       this.controller.setSelection(createSelection(this.dragAnchorOffset, offset));
-      this.renderAndSync(true);
+      this.scheduleRender(false);
     };
     const onMouseUp = (): void => {
+      if (!this.dragging) {
+        return;
+      }
       this.dragging = false;
+      this.renderAndSync(false, true);
     };
     const onKeyDown = (event: KeyboardEvent): void => {
       this.handleKeyDown(event);
@@ -273,7 +336,18 @@ export class EditorSurface {
         event.preventDefault();
         this.controller.replaceSelection("\n");
         this.renderer.ensureOffsetVisible(this.controller.text, this.controller.selection.head);
-        this.renderAndSync(true);
+        this.renderAndSync(true, false);
+        return;
+      }
+      if (
+        event.inputType === "insertText" &&
+        typeof event.data === "string" &&
+        !selectionFitsInWindow(this.controller.selection, this.editWindow)
+      ) {
+        event.preventDefault();
+        this.controller.replaceSelection(event.data);
+        this.renderer.ensureOffsetVisible(this.controller.text, this.controller.selection.head);
+        this.renderAndSync(true, false);
       }
     };
     const onCopy = (event: ClipboardEvent): void => {
@@ -292,18 +366,26 @@ export class EditorSurface {
       event.preventDefault();
       event.clipboardData?.setData("text/plain", selected);
       this.controller.replaceSelection("");
-      this.renderAndSync(true);
+      this.renderAndSync(true, false);
     };
     const onPaste = (event: ClipboardEvent): void => {
       const pasted = event.clipboardData?.getData("text/plain");
-      if (pasted === undefined) {
+      if (!pasted) {
         return;
       }
       event.preventDefault();
       this.controller.replaceSelection(pasted);
       this.renderer.ensureOffsetVisible(this.controller.text, this.controller.selection.head);
-      this.renderAndSync(true);
+      this.renderAndSync(true, false);
     };
+
+    const resizeObserver =
+      typeof ResizeObserver === "function"
+        ? new ResizeObserver(() => {
+            this.scheduleRender(false);
+          })
+        : undefined;
+    resizeObserver?.observe(this.host);
 
     this.host.addEventListener("focus", onFocus);
     this.host.addEventListener("blur", onBlur);
@@ -318,6 +400,7 @@ export class EditorSurface {
     this.host.addEventListener("paste", onPaste);
 
     this.cleanups.push(() => {
+      resizeObserver?.disconnect();
       this.host.removeEventListener("focus", onFocus);
       this.host.removeEventListener("blur", onBlur);
       this.host.removeEventListener("scroll", onScroll);
@@ -366,7 +449,22 @@ export class EditorSurface {
     if (key === "a") {
       event.preventDefault();
       this.controller.selectAll();
-      this.renderAndSync(true);
+      this.renderAndSync(false, true);
+      return;
+    }
+    if (key === "home") {
+      event.preventDefault();
+      const anchor = event.shiftKey ? this.controller.selection.anchor : 0;
+      this.controller.setSelection(createSelection(anchor, 0));
+      this.revealSelection();
+      return;
+    }
+    if (key === "end") {
+      event.preventDefault();
+      const end = this.controller.text.length;
+      const anchor = event.shiftKey ? this.controller.selection.anchor : end;
+      this.controller.setSelection(createSelection(anchor, end));
+      this.revealSelection();
     }
   }
 
@@ -410,6 +508,9 @@ export class EditorSurface {
         this.controller.replaceSelection("\n");
         break;
       case "Tab":
+        if (shift) {
+          return;
+        }
         event.preventDefault();
         this.controller.replaceSelection("  ");
         break;
@@ -425,7 +526,7 @@ export class EditorSurface {
         return;
     }
     this.renderer.ensureOffsetVisible(this.controller.text, this.controller.selection.head);
-    this.renderAndSync(true);
+    this.renderAndSync(true, false);
   }
 
   private syncEditContext(forceTextSync: boolean): void {
@@ -456,20 +557,55 @@ export class EditorSurface {
     }
   }
 
-  private renderAndSync(forceEditContextSync: boolean): void {
-    const visible = this.renderer.render({
+  private emitSelectionIfChanged(): void {
+    const current = this.controller.selection;
+    if (
+      this.lastReportedSelection &&
+      this.lastReportedSelection.anchor === current.anchor &&
+      this.lastReportedSelection.head === current.head
+    ) {
+      return;
+    }
+    this.lastReportedSelection = current;
+    this.options.onSelectionChange?.(current);
+  }
+
+  private scheduleViewportReport(immediate: boolean): void {
+    if (!this.options.onViewportChange) {
+      return;
+    }
+    const reportNow = (): void => {
+      if (this.viewportTimer !== undefined) {
+        clearTimeout(this.viewportTimer);
+        this.viewportTimer = undefined;
+      }
+      const visible = this.renderer.visibleRange;
+      const snapshot = this.controller.buildViewportSnapshot(
+        visible.firstVisibleLine,
+        visible.lastVisibleLine,
+      );
+      this.options.onViewportChange?.(snapshot);
+    };
+    if (immediate) {
+      reportNow();
+      return;
+    }
+    if (this.viewportTimer !== undefined) {
+      clearTimeout(this.viewportTimer);
+    }
+    this.viewportTimer = setTimeout(reportNow, VIEWPORT_REPORT_DEBOUNCE_MS);
+  }
+
+  private renderAndSync(forceEditContextSync: boolean, reportViewportNow: boolean): void {
+    this.renderer.render({
       text: this.controller.text,
       selection: this.controller.selection,
       compositionRange: this.compositionRange,
       focused: this.focused,
     });
     this.syncEditContext(forceEditContextSync);
-    this.options.onSelectionChange?.(this.controller.selection);
-    const snapshot = this.controller.buildViewportSnapshot(
-      visible.firstVisibleLine,
-      visible.lastVisibleLine,
-    );
-    this.options.onViewportChange?.(snapshot);
+    this.emitSelectionIfChanged();
+    this.scheduleViewportReport(reportViewportNow);
   }
 }
 

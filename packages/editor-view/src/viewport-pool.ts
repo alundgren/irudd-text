@@ -1,6 +1,11 @@
 import { normalizeSelection, type SelectionRange, type Text } from "@irudd-text/core";
+import { snapToCodePointBoundary } from "./controller.ts";
 
 const DEFAULT_OVERSCAN_LINES = 8;
+const HIGH_SURROGATE_START = 0xd800;
+const HIGH_SURROGATE_END = 0xdbff;
+const LOW_SURROGATE_START = 0xdc00;
+const LOW_SURROGATE_END = 0xdfff;
 
 export interface VisibleLineRange {
   readonly firstVisibleLine: number;
@@ -26,7 +31,7 @@ export function computeVisibleLineRange(options: {
     1,
     Math.ceil(Math.max(safeLineHeight, options.viewportHeight) / safeLineHeight),
   );
-  const lastVisibleLine = Math.min(options.totalLines, firstVisibleLine + visibleCount);
+  const lastVisibleLine = Math.min(options.totalLines, firstVisibleLine + visibleCount - 1);
   const renderStartLine = Math.max(1, firstVisibleLine - overscan);
   const renderEndLine = Math.min(options.totalLines, lastVisibleLine + overscan);
   return { firstVisibleLine, lastVisibleLine, renderStartLine, renderEndLine };
@@ -37,6 +42,8 @@ interface PooledRow {
   readonly gutter: HTMLSpanElement;
   readonly content: HTMLSpanElement;
   lineNumber: number;
+  lastText: string;
+  visible: boolean;
 }
 
 interface HighlightRegistryLike {
@@ -62,6 +69,19 @@ function getHighlightApi():
   return { registry: cssGlobal.highlights, HighlightCtor: highlightCtor };
 }
 
+function codeUnitStepAt(lineText: string, column: number): number {
+  if (
+    column + 1 < lineText.length &&
+    lineText.charCodeAt(column) >= HIGH_SURROGATE_START &&
+    lineText.charCodeAt(column) <= HIGH_SURROGATE_END &&
+    lineText.charCodeAt(column + 1) >= LOW_SURROGATE_START &&
+    lineText.charCodeAt(column + 1) <= LOW_SURROGATE_END
+  ) {
+    return 2;
+  }
+  return 1;
+}
+
 export class PooledLineRenderer {
   private readonly host: HTMLElement;
   private readonly spacer: HTMLDivElement;
@@ -70,6 +90,7 @@ export class PooledLineRenderer {
   private readonly lineHeight: number;
   private readonly pool: PooledRow[] = [];
   private readonly activeByLine = new Map<number, PooledRow>();
+  private lastTotalHeight = 0;
   private lastVisibleRange: VisibleLineRange = {
     firstVisibleLine: 1,
     lastVisibleLine: 1,
@@ -118,10 +139,14 @@ export class PooledLineRenderer {
   }): VisibleLineRange {
     const { text, selection, compositionRange, focused } = options;
     const totalHeight = Math.max(this.lineHeight, text.lines * this.lineHeight);
-    this.spacer.style.height = `${totalHeight}px`;
+    if (totalHeight !== this.lastTotalHeight) {
+      this.spacer.style.height = `${totalHeight}px`;
+      this.lastTotalHeight = totalHeight;
+    }
 
+    const effectiveScrollTop = Math.max(0, this.host.scrollTop - this.spacer.offsetTop);
     const range = computeVisibleLineRange({
-      scrollTop: this.host.scrollTop,
+      scrollTop: effectiveScrollTop,
       viewportHeight: this.host.clientHeight || this.lineHeight * 30,
       lineHeight: this.lineHeight,
       totalLines: text.lines,
@@ -136,16 +161,27 @@ export class PooledLineRenderer {
       const row = this.pool[index]!;
       const lineNumber = range.renderStartLine + index;
       if (lineNumber > range.renderEndLine) {
-        row.lineNumber = -1;
-        row.container.style.display = "none";
+        if (row.visible) {
+          row.lineNumber = -1;
+          row.visible = false;
+          row.container.style.display = "none";
+        }
         continue;
       }
       const lineInfo = text.line(lineNumber);
-      row.lineNumber = lineNumber;
-      row.container.style.display = "flex";
-      row.container.style.transform = `translateY(${(lineNumber - 1) * this.lineHeight}px)`;
-      row.gutter.textContent = String(lineNumber);
-      row.content.textContent = lineInfo.text;
+      if (!row.visible) {
+        row.visible = true;
+        row.container.style.display = "flex";
+      }
+      if (row.lineNumber !== lineNumber) {
+        row.lineNumber = lineNumber;
+        row.container.style.transform = `translateY(${(lineNumber - 1) * this.lineHeight}px)`;
+        row.gutter.textContent = String(lineNumber);
+      }
+      if (row.lastText !== lineInfo.text) {
+        row.lastText = lineInfo.text;
+        row.content.textContent = lineInfo.text;
+      }
       this.activeByLine.set(lineNumber, row);
     }
 
@@ -155,7 +191,7 @@ export class PooledLineRenderer {
   }
 
   measureOffsetRect(text: Text, offset: number): DOMRect | undefined {
-    const clamped = Math.max(0, Math.min(text.length, offset));
+    const clamped = snapToCodePointBoundary(text.toString(), offset);
     const lineInfo = text.lineAt(clamped);
     const row = this.activeByLine.get(lineInfo.number);
     if (!row) {
@@ -169,8 +205,9 @@ export class PooledLineRenderer {
     }
     const domRange = document.createRange();
     if (column < lineInfo.text.length) {
+      const step = codeUnitStepAt(lineInfo.text, column);
       domRange.setStart(textNode, column);
-      domRange.setEnd(textNode, column + 1);
+      domRange.setEnd(textNode, column + step);
       const rects = domRange.getClientRects();
       if (rects.length > 0) {
         const first = rects[0]!;
@@ -189,8 +226,8 @@ export class PooledLineRenderer {
   }
 
   hitTestPointToOffset(text: Text, clientX: number, clientY: number): number {
-    const hostRect = this.host.getBoundingClientRect();
-    const relativeY = clientY - hostRect.top + this.host.scrollTop;
+    const spacerRect = this.spacer.getBoundingClientRect();
+    const relativeY = clientY - spacerRect.top;
     const lineNumber = Math.max(
       1,
       Math.min(text.lines, Math.floor(relativeY / this.lineHeight) + 1),
@@ -205,31 +242,44 @@ export class PooledLineRenderer {
       return lineInfo.from;
     }
 
+    const boundaries: number[] = [];
+    for (let col = 0; col < lineInfo.text.length;) {
+      boundaries.push(col);
+      col += codeUnitStepAt(lineInfo.text, col);
+    }
+    boundaries.push(lineInfo.text.length);
+
     let low = 0;
-    let high = lineInfo.text.length;
+    let high = boundaries.length - 1;
     while (low < high) {
       const mid = (low + high) >>> 1;
-      const rect = this.measureOffsetRect(text, lineInfo.from + mid);
-      const midX = rect ? rect.left + rect.width / 2 : hostRect.left;
+      const column = boundaries[mid]!;
+      const rect = this.measureOffsetRect(text, lineInfo.from + column);
+      const midX = rect ? rect.left + rect.width / 2 : spacerRect.left;
       if (clientX > midX) {
         low = mid + 1;
       } else {
         high = mid;
       }
     }
-    return lineInfo.from + low;
+    return lineInfo.from + boundaries[low]!;
   }
 
-  ensureOffsetVisible(text: Text, offset: number): void {
+  ensureOffsetVisible(text: Text, offset: number, align: "nearest" | "center" = "nearest"): void {
     const lineInfo = text.lineAt(Math.max(0, Math.min(text.length, offset)));
-    const lineTop = (lineInfo.number - 1) * this.lineHeight;
+    const lineTop = this.spacer.offsetTop + (lineInfo.number - 1) * this.lineHeight;
     const lineBottom = lineTop + this.lineHeight;
+    const viewHeight = this.host.clientHeight;
+    if (align === "center" && viewHeight > 0) {
+      this.host.scrollTop = Math.max(0, lineTop - Math.floor(viewHeight / 2));
+      return;
+    }
     const viewTop = this.host.scrollTop;
-    const viewBottom = viewTop + this.host.clientHeight;
+    const viewBottom = viewTop + viewHeight;
     if (lineTop < viewTop) {
       this.host.scrollTop = lineTop;
     } else if (lineBottom > viewBottom) {
-      this.host.scrollTop = Math.max(0, lineBottom - this.host.clientHeight);
+      this.host.scrollTop = Math.max(0, lineBottom - viewHeight);
     }
   }
 
@@ -269,7 +319,14 @@ export class PooledLineRenderer {
       container.appendChild(gutter);
       container.appendChild(content);
       this.rowsLayer.appendChild(container);
-      this.pool.push({ container, gutter, content, lineNumber: -1 });
+      this.pool.push({
+        container,
+        gutter,
+        content,
+        lineNumber: -1,
+        lastText: "",
+        visible: false,
+      });
     }
   }
 

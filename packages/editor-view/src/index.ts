@@ -1,10 +1,12 @@
 export {
   EditorController,
+  snapToCodePointBoundary,
   type EditorControllerOptions,
   type IncomingCommit,
 } from "./controller.ts";
 export {
   computeEditWindow,
+  selectionFitsInWindow,
   shouldRecenterWindow,
   toDocumentOffset,
   toWindowOffset,

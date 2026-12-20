@@ -6,6 +6,7 @@ import {
   app,
   dialog,
   ipcMain,
+  session,
   type IpcMainInvokeEvent,
   type MenuItemConstructorOptions,
 } from "electron";
@@ -25,7 +26,8 @@ let quitting = false;
 
 function assertShellSender(event: IpcMainInvokeEvent): void {
   const senderUrl = event.senderFrame?.url;
-  if (senderUrl !== SHELL_URL) {
+  const mainFrame = mainWindow?.webContents.mainFrame;
+  if (senderUrl !== SHELL_URL || (mainFrame && event.senderFrame !== mainFrame)) {
     throw new Error(`Rejected IPC from unexpected frame: ${senderUrl ?? "unknown"}`);
   }
 }
@@ -117,7 +119,11 @@ function installMenu(): void {
         { role: "cut" },
         { role: "copy" },
         { role: "paste" },
-        { role: "selectAll" },
+        {
+          label: "Select All",
+          accelerator: "CmdOrCtrl+A",
+          click: () => sendMenuAction("selectAll"),
+        },
       ],
     },
   ];
@@ -158,8 +164,41 @@ function createMainWindow(): BrowserWindow {
   return win;
 }
 
+async function openInitialBuffer(host: AuthorityHost): Promise<void> {
+  const initialFile = process.env["IRUDD_OPEN_FILE"];
+  if (initialFile) {
+    try {
+      await host.client.openFile(initialFile);
+      return;
+    } catch {
+      process.stderr.write(`Could not open initial file: ${initialFile}\n`);
+    }
+  }
+  const existingState = await host.client.getEditorState();
+  if (existingState.buffers.length === 0) {
+    await host.client.createUntitled("");
+  }
+}
+
 async function boot(): Promise<void> {
+  const headlessTest = process.env["IRUDD_HEADLESS_TEST"] === "1";
+  if (!headlessTest && !app.requestSingleInstanceLock()) {
+    app.quit();
+    return;
+  }
+  app.on("second-instance", () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) {
+        mainWindow.restore();
+      }
+      mainWindow.focus();
+    }
+  });
+
   await app.whenReady();
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+    callback(false);
+  });
 
   const host = await startAuthorityHost({
     daemonEntryPath: DAEMON_ENTRY,
@@ -175,19 +214,18 @@ async function boot(): Promise<void> {
         mainWindow.webContents.send("irudd:authorityEvent", event);
       }
     },
+    onUnexpectedExit: (code) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(
+          "irudd:authorityLost",
+          `Authority process exited unexpectedly (code ${code}).`,
+        );
+      }
+    },
   });
   authorityHost = host;
 
-  const initialFile = process.env["IRUDD_OPEN_FILE"];
-  if (initialFile) {
-    await host.client.openFile(initialFile);
-  } else {
-    const existingState = await host.client.getEditorState();
-    if (existingState.buffers.length === 0) {
-      await host.client.createUntitled("");
-    }
-  }
-
+  await openInitialBuffer(host);
   registerIpcHandlers(host);
   installMenu();
 

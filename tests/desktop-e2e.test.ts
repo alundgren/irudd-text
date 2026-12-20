@@ -9,6 +9,7 @@ import { AuthorityIpcClient, resolveLocalIpcEndpoint } from "../packages/authori
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 const DESKTOP_MAIN_ENTRY = path.join(REPO_ROOT, "apps/desktop/src/main.ts");
 const tempRoots: string[] = [];
+const MOD_KEY = process.platform === "darwin" ? "Meta" : "Control";
 
 async function makeTempDir(prefix: string): Promise<string> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
@@ -48,7 +49,7 @@ afterEach(async () => {
 });
 
 describe("Electron 46 desktop shell E2E", () => {
-  it("opens, edits, saves, pools 5k lines, co-edits live over local IPC, handles disk conflict, and survives mid-IME remote edit", async () => {
+  it("handles rapid edit+save, hit-test padding, Enter, undo after agent edit, IME queueing, disk conflict, and 5k-line virtualization", async () => {
     const root = await makeTempDir("irudd-desktop-e2e-");
     const stateDir = path.join(root, "state");
     const filePath = path.join(root, "hello.txt");
@@ -90,21 +91,24 @@ describe("Electron 46 desktop shell E2E", () => {
       });
 
       const firstRow = page.locator(".irudd-editor-line-text").first();
-      await firstRow.click({ position: { x: 1, y: 10 } });
+      await firstRow.click({ position: { x: 1, y: 18 } });
       await page.keyboard.type("HELLO ");
-      await waitForCondition(async () => {
-        const text = await page.locator(".irudd-editor-line-text").first().textContent();
-        return text === "HELLO alpha";
-      });
-
-      await page.click("#saveButton");
+      await page.keyboard.press(`${MOD_KEY}+s`);
       await waitForCondition(
         async () => (await fs.readFile(filePath, "utf8")) === "HELLO alpha\nbeta\ngamma\n",
       );
 
+      await page.keyboard.press("Enter");
+      await waitForCondition(async () => {
+        const snap = await agentClient.getBufferSnapshot(
+          (await agentClient.getEditorState()).activeUri!,
+        );
+        return snap?.content === "HELLO \nalpha\nbeta\ngamma\n";
+      });
+
       const state = await agentClient.getEditorState();
       expect(state.windowAttached).toBe(true);
-      expect(state.viewport?.visibleLines[0]?.text).toBe("HELLO alpha");
+      expect(state.viewport?.visibleLines[0]?.text).toBe("HELLO ");
       const activeUri = state.activeUri!;
 
       const agentEdit = await agentClient.editBuffer({
@@ -120,6 +124,12 @@ describe("Electron 46 desktop shell E2E", () => {
         return lines.includes("GAMMA_LIVE");
       });
 
+      await page.keyboard.press(`${MOD_KEY}+z`);
+      await waitForCondition(async () => {
+        const snap = await agentClient.getBufferSnapshot(activeUri);
+        return snap?.content === "HELLO alpha\nbeta\nGAMMA_LIVE\n";
+      });
+
       const cdp = await page.context().newCDPSession(page);
       await cdp.send("Input.imeSetComposition", {
         text: "漢",
@@ -132,10 +142,18 @@ describe("Electron 46 desktop shell E2E", () => {
         baseRev: revBeforeRemote,
         edits: [{ kind: "match", oldText: "GAMMA_LIVE", newText: "GAMMA_REMOTE" }],
       });
+      const linesDuringIme = await page.locator(".irudd-editor-line-text").allTextContents();
+      expect(linesDuringIme.includes("GAMMA_LIVE")).toBe(true);
+
       await cdp.send("Input.insertText", { text: "漢字" });
       await waitForCondition(async () => {
         const snap = await agentClient.getBufferSnapshot(activeUri);
-        return Boolean(snap?.content.includes("漢字") && snap?.content.includes("GAMMA_REMOTE"));
+        const domLines = await page.locator(".irudd-editor-line-text").allTextContents();
+        return Boolean(
+          snap?.content.includes("漢字") &&
+          snap?.content.includes("GAMMA_REMOTE") &&
+          domLines.includes("GAMMA_REMOTE"),
+        );
       });
 
       await fs.writeFile(filePath, "EXTERNAL_DISK_CHANGE\n", "utf8");
@@ -149,14 +167,45 @@ describe("Electron 46 desktop shell E2E", () => {
         return firstLine === "EXTERNAL_DISK_CHANGE" && visible === "false";
       });
 
-      await agentClient.openFile(bigFilePath);
+      const openedBig = await agentClient.openFile(bigFilePath, { line: 500, column: 1 });
       await waitForCondition(async () => {
-        const firstLine = await page.locator(".irudd-editor-line-text").first().textContent();
-        return firstLine === "line-1-content";
+        const lines = await page.locator(".irudd-editor-line-text").allTextContents();
+        return lines.includes("line-500-content");
       });
       const renderedRows = await page.locator(".irudd-editor-row").count();
       expect(renderedRows).toBeLessThan(120);
       expect(renderedRows).toBeGreaterThan(10);
+
+      await page.keyboard.type("AT500 ");
+      await waitForCondition(async () => {
+        const read = await agentClient.readBuffer({
+          uri: openedBig.uri,
+          startLine: 500,
+          endLine: 500,
+        });
+        return read.lines[0]?.text === "AT500 line-500-content";
+      });
+
+      await page.keyboard.press(`${MOD_KEY}+a`);
+      await page.keyboard.press("Backspace");
+      await waitForCondition(async () => {
+        const snap = await agentClient.getBufferSnapshot(openedBig.uri);
+        return snap?.content === "";
+      });
+
+      await page.keyboard.type("CLIP_OK");
+      await page.keyboard.press(`${MOD_KEY}+a`);
+      await page.keyboard.press(`${MOD_KEY}+c`);
+      await waitForCondition(async () => {
+        const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
+        return copied === "CLIP_OK";
+      });
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press(`${MOD_KEY}+v`);
+      await waitForCondition(async () => {
+        const snap = await agentClient.getBufferSnapshot(openedBig.uri);
+        return snap?.content === "CLIP_OKCLIP_OK";
+      });
     } finally {
       agentClient.close();
       await app.close();

@@ -1,4 +1,4 @@
-import { normalizeSelection, type SelectionRange, type Text } from "@irudd-text/core";
+import type { SelectionRange, Text } from "@irudd-text/core";
 
 const DEFAULT_PADDING_LINES = 30;
 const RECENTER_MARGIN_LINES = 8;
@@ -16,11 +16,10 @@ export function computeEditWindow(
   selection: SelectionRange,
   paddingLines: number = DEFAULT_PADDING_LINES,
 ): EditContextWindow {
-  const normalized = normalizeSelection(selection);
-  const fromLine = text.lineAt(Math.max(0, Math.min(text.length, normalized.from))).number;
-  const toLine = text.lineAt(Math.max(0, Math.min(text.length, normalized.to))).number;
-  const startLine = Math.max(1, fromLine - paddingLines);
-  const endLine = Math.min(text.lines, toLine + paddingLines);
+  const clampedHead = Math.max(0, Math.min(text.length, selection.head));
+  const headLine = text.lineAt(clampedHead).number;
+  const startLine = Math.max(1, headLine - paddingLines);
+  const endLine = Math.min(text.lines, headLine + paddingLines);
   const startOffset = text.line(startLine).from;
   const endOffset = text.line(endLine).to;
   return {
@@ -32,21 +31,29 @@ export function computeEditWindow(
   };
 }
 
+export function selectionFitsInWindow(
+  selection: SelectionRange,
+  window: EditContextWindow,
+): boolean {
+  const from = Math.min(selection.anchor, selection.head);
+  const to = Math.max(selection.anchor, selection.head);
+  return from >= window.startOffset && to <= window.endOffset;
+}
+
 export function shouldRecenterWindow(
   text: Text,
   selection: SelectionRange,
   current: EditContextWindow,
 ): boolean {
-  const normalized = normalizeSelection(selection);
-  const fromLine = text.lineAt(Math.max(0, Math.min(text.length, normalized.from))).number;
-  const toLine = text.lineAt(Math.max(0, Math.min(text.length, normalized.to))).number;
-  if (normalized.from < current.startOffset || normalized.to > current.endOffset) {
+  const clampedHead = Math.max(0, Math.min(text.length, selection.head));
+  const headLine = text.lineAt(clampedHead).number;
+  if (clampedHead < current.startOffset || clampedHead > current.endOffset) {
     return true;
   }
-  if (current.startLine > 1 && fromLine - current.startLine < RECENTER_MARGIN_LINES) {
+  if (current.startLine > 1 && headLine - current.startLine < RECENTER_MARGIN_LINES) {
     return true;
   }
-  if (current.endLine < text.lines && current.endLine - toLine < RECENTER_MARGIN_LINES) {
+  if (current.endLine < text.lines && current.endLine - headLine < RECENTER_MARGIN_LINES) {
     return true;
   }
   return false;
