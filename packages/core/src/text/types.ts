@@ -4,6 +4,8 @@ export type DocumentUri = `${DocumentScheme}:${string}`;
 
 export type LineEnding = "lf" | "crlf" | "cr" | "mixed";
 
+export type SaveLineEnding = "lf" | "crlf";
+
 export type MapBias = -1 | 1;
 
 export type PositionAssociation = -1 | 1;

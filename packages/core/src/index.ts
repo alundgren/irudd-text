@@ -6,11 +6,17 @@ export type {
   LineInfo,
   MapBias,
   PositionAssociation,
+  SaveLineEnding,
   Text,
   TextChange,
 } from "./text/types.ts";
 export { createChangeSet } from "./text/change-set.ts";
-export { StringText, detectLineEnding, normalizeLineEndings } from "./text/string-text.ts";
+export {
+  StringText,
+  detectLineEnding,
+  detectSaveLineEnding,
+  normalizeLineEndings,
+} from "./text/string-text.ts";
 export { computeMinimalChangeSet } from "./diff/minimal-diff.ts";
 export {
   DISK_ACTOR_ID,
@@ -52,6 +58,7 @@ export {
   applyDiskUpdate,
   applyEdit,
   createDocumentState,
+  isDirty,
   markDocumentSaved,
   markDocumentSavedAt,
   reconstructTextAtRev,

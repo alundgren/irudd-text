@@ -9,6 +9,7 @@ import {
   createDocumentState,
   createOptimisticReplica,
   createSelection,
+  isDirty,
   markDocumentSaved,
   reconcileAuthorityCommit,
   redoActor,
@@ -105,7 +106,7 @@ describe("document state concurrency and per-actor undo", () => {
     if (diskOutcome.kind !== "applied") return;
     state = diskOutcome.state;
 
-    expect(state.dirty).toBe(false);
+    expect(isDirty(state)).toBe(false);
     expect(state.sessions[HUMAN_ACTOR_ID]?.selection).toEqual({ anchor: 12, head: 12 });
 
     const undone = undoActor(state, HUMAN_ACTOR_ID, 3_000);
@@ -137,15 +138,15 @@ describe("document state concurrency and per-actor undo", () => {
 
     const kept = resolveDiskConflictKeepBuffer(conflict.state);
     expect(kept.diskConflict).toBeUndefined();
-    expect(kept.dirty).toBe(true);
+    expect(isDirty(kept)).toBe(true);
 
     const reloaded = resolveDiskConflictReload(conflict.state, 6_000);
     expect(reloaded.kind).toBe("applied");
     expect(reloaded.state.text.toString()).toBe("external disk write\n");
-    expect(reloaded.state.dirty).toBe(false);
+    expect(isDirty(reloaded.state)).toBe(false);
   });
 
-  it("ignores disk updates that still match lastSavedContent while the buffer is dirty", () => {
+  it("ignores disk updates that still match knownFileText while the buffer is dirty", () => {
     let state = createDocumentState({
       uri: "file:///workspace/echo.txt",
       loadId: "load-echo",
@@ -164,7 +165,7 @@ describe("document state concurrency and per-actor undo", () => {
     const echo = applyDiskUpdate(state, "saved\n", 9_000);
     expect(echo.kind).toBe("unchanged");
     expect(echo.state.diskConflict).toBeUndefined();
-    expect(echo.state.dirty).toBe(true);
+    expect(isDirty(echo.state)).toBe(true);
   });
 
   it("normalizes CRLF inserts in applyEdit", () => {

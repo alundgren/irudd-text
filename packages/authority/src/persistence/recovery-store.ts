@@ -15,7 +15,7 @@ export interface PersistedFolderRecord {
 export interface PersistedRecoveryBuffer {
   readonly uri: DocumentUri;
   readonly content: string;
-  readonly lastSavedContent: string;
+  readonly knownFileText: string;
   readonly lineEnding: LineEnding;
   readonly hasBom: boolean;
   readonly dirty: boolean;
@@ -129,7 +129,7 @@ export class RecoveryStore {
     statement.run(
       record.uri,
       record.content,
-      record.lastSavedContent,
+      record.knownFileText,
       record.lineEnding,
       record.hasBom ? 1 : 0,
       record.dirty ? 1 : 0,
@@ -175,7 +175,7 @@ export class RecoveryStore {
     return {
       uri: row.uri as DocumentUri,
       content: row.content,
-      lastSavedContent: row.last_saved_content,
+      knownFileText: row.last_saved_content,
       lineEnding: row.line_ending as LineEnding,
       hasBom: row.has_bom === 1,
       dirty: row.dirty === 1,

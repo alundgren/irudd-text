@@ -1,4 +1,4 @@
-import type { ChangeSet, DocumentUri, LineEnding, Text, TextChange } from "../text/types.ts";
+import type { ChangeSet, DocumentUri, SaveLineEnding, Text, TextChange } from "../text/types.ts";
 
 export type ActorId = string;
 
@@ -67,11 +67,9 @@ export interface DocumentState {
   readonly readOnly: boolean;
   readonly text: Text;
   readonly rev: number;
-  readonly lineEnding: LineEnding;
+  readonly lineEnding: SaveLineEnding;
   readonly hasBom: boolean;
-  readonly dirty: boolean;
-  readonly lastSavedRev: number;
-  readonly lastSavedContent: string;
+  readonly knownFileText: string;
   readonly diskConflict: DiskConflict | undefined;
   readonly commits: readonly RevisionCommit[];
   readonly sessions: Readonly<Record<ActorId, ActorSession>>;
