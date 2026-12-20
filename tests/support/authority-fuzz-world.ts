@@ -2,25 +2,33 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { vi } from "vite-plus/test";
+import { AuthorityService, type AuthorityEvent } from "../../packages/authority/src/index.ts";
 import {
-  AuthorityService,
-  type AuthorityEvent,
-  type StructuredBufferEdit,
-} from "../../packages/authority/src/index.ts";
-import { HUMAN_ACTOR_ID, type DocumentUri } from "../../packages/core/src/index.ts";
+  createSelection,
+  HUMAN_ACTOR_ID,
+  type DocumentUri,
+} from "../../packages/core/src/index.ts";
 import {
+  buildAgentEdit,
   FUZZ_FILE_COUNT,
   MAX_REVISIONS_BEHIND,
   type AuthorityFuzzAction,
-  type FuzzActor,
 } from "./authority-fuzz-actions.ts";
 import { InvariantViolation, requireInvariant } from "./fuzz-runner.ts";
+import { quote, withUnixLineEndings } from "./fuzz-text.ts";
 
 const AGENT_ACTOR_ID = "agent-fuzz";
 const WRITER_OF_LOADED_TEXT = "disk";
 const INITIAL_FILE_CONTENT = "a\nb\n";
 const FUZZ_CLOCK_START_MS = Date.UTC(2026, 0, 1);
 
+type HistoryAction = "undo" | "redo";
+interface EditBase {
+  readonly baseRev: number;
+  readonly baseText: string;
+  readonly from: number;
+  readonly to: number;
+}
 type CommitEvent = Extract<AuthorityEvent, { readonly kind: "buffer_committed" }>;
 type ActionOf<Kind extends AuthorityFuzzAction["kind"]> = Extract<
   AuthorityFuzzAction,
@@ -34,33 +42,31 @@ interface BufferModel {
   text: string;
   lastWriterOfEachCharacter: string[];
   readonly textAtRevision: Map<number, string>;
+  latestCommit:
+    | {
+        readonly actorId: string;
+        readonly cause: HistoryAction | "edit";
+        readonly textBefore: string;
+      }
+    | undefined;
 }
 
 interface FileModel {
   readonly path: string;
   buffer: BufferModel | undefined;
-  diskAsAuthorityLastSawIt: string | undefined;
+  savedText: string | undefined;
+  fileTextThatRaisedConflict: string | undefined;
   unsavedTextKeptForRecovery: string | undefined;
   readonly earlierLoadIds: string[];
-}
-
-function withUnixLineEndings(raw: string): string {
-  return raw.replace(/\r\n?/g, "\n");
-}
-
-function quote(text: string | undefined): string {
-  return text === undefined ? "nothing" : JSON.stringify(text);
-}
-
-function actorIdOf(actor: FuzzActor): string {
-  return actor === "human" ? HUMAN_ACTOR_ID : AGENT_ACTOR_ID;
 }
 
 class AuthorityFuzzWorld {
   private authority: AuthorityService;
   private clockMs = FUZZ_CLOCK_START_MS;
   private nextClientEditNumber = 1;
-  private actorPressingUndoOrRedo: string | undefined;
+  private historyActionInProgress:
+    | { readonly actorId: string; readonly direction: HistoryAction }
+    | undefined;
   private failureInsideEvent: unknown;
   private readonly openedContentByUri = new Map<
     DocumentUri,
@@ -85,12 +91,15 @@ class AuthorityFuzzWorld {
       files.push({
         path: filePath,
         buffer: undefined,
-        diskAsAuthorityLastSawIt: undefined,
+        savedText: undefined,
+        fileTextThatRaisedConflict: undefined,
         unsavedTextKeptForRecovery: undefined,
         earlierLoadIds: [],
       });
     }
-    return new AuthorityFuzzWorld(root, files);
+    const world = new AuthorityFuzzWorld(root, files);
+    await world.open(files[0]!);
+    return world;
   }
 
   async dispose(): Promise<void> {
@@ -143,20 +152,37 @@ class AuthorityFuzzWorld {
         Math.min(selection.anchor, selection.head) >= 0,
       () => `The human selection ${JSON.stringify(selection)} is outside ${quote(content)}.`,
     );
-    if (summary.hasDiskConflict) {
-      return;
+    const shouldBeDirty = content !== file.savedText;
+    requireInvariant(
+      summary.dirty === shouldBeDirty,
+      () =>
+        `dirty should be ${shouldBeDirty}: the buffer holds ${quote(content)} and the text the authority last read from or wrote to the file, or the human accepted, is ${quote(file.savedText)}. Got dirty=${summary.dirty}.`,
+    );
+    const shouldHaveConflict = file.fileTextThatRaisedConflict !== undefined;
+    requireInvariant(
+      summary.hasDiskConflict === shouldHaveConflict,
+      () =>
+        `The conflict flag should be ${shouldHaveConflict} (file text that raised it: ${quote(file.fileTextThatRaisedConflict)}), got ${summary.hasDiskConflict}.`,
+    );
+  }
+
+  private expectedTextOnceFileIsRead(file: FileModel, textBefore: string, disk: string): string {
+    if (disk === textBefore) {
+      file.savedText = disk;
+      file.fileTextThatRaisedConflict = undefined;
+      return textBefore;
     }
-    const disk = file.diskAsAuthorityLastSawIt;
-    requireInvariant(
-      summary.dirty || content === disk,
-      () =>
-        `The buffer is marked as saved, but it holds ${quote(content)} and the file held ${quote(disk)} when the authority last read or wrote it.`,
-    );
-    requireInvariant(
-      !summary.dirty || content !== disk,
-      () =>
-        `The buffer is marked as unsaved, but it holds exactly what is on disk: ${quote(disk)}.`,
-    );
+    if (disk === file.savedText) {
+      file.fileTextThatRaisedConflict = undefined;
+      return textBefore;
+    }
+    if (textBefore !== file.savedText) {
+      file.fileTextThatRaisedConflict = disk;
+      return textBefore;
+    }
+    file.savedText = disk;
+    file.fileTextThatRaisedConflict = undefined;
+    return disk;
   }
 
   private startAuthority(): AuthorityService {
@@ -199,7 +225,8 @@ class AuthorityFuzzWorld {
       event.rev === model.rev + 1,
       () => `Commit rev ${event.rev} was announced after rev ${model.rev}.`,
     );
-    const undoingActor = this.actorPressingUndoOrRedo;
+    const undoingActor = this.historyActionInProgress?.actorId;
+    const textBefore = model.text;
     let nextText = "";
     const nextWriters: string[] = [];
     let cursor = 0;
@@ -228,6 +255,11 @@ class AuthorityFuzzWorld {
     model.text = nextText;
     model.lastWriterOfEachCharacter = nextWriters;
     model.rev = event.rev;
+    model.latestCommit = {
+      actorId: event.actorId,
+      cause: this.historyActionInProgress?.direction ?? "edit",
+      textBefore,
+    };
     model.textAtRevision.set(event.rev, nextText);
     model.textAtRevision.delete(event.rev - MAX_REVISIONS_BEHIND - 1);
     requireInvariant(
@@ -295,7 +327,9 @@ class AuthorityFuzzWorld {
     for (const file of this.files) {
       if (file.buffer) {
         const snapshot = this.snapshotOf(file.buffer);
-        file.unsavedTextKeptForRecovery = snapshot.summary.dirty ? snapshot.content : undefined;
+        file.unsavedTextKeptForRecovery =
+          snapshot.content === file.savedText ? undefined : snapshot.content;
+        file.fileTextThatRaisedConflict = undefined;
         file.earlierLoadIds.push(file.buffer.loadId);
         file.buffer = undefined;
       }
@@ -320,18 +354,23 @@ class AuthorityFuzzWorld {
       () => `Opening ${result.uri} did not announce the buffer.`,
     );
     const recovered = file.unsavedTextKeptForRecovery;
+    file.fileTextThatRaisedConflict = undefined;
     if (recovered === undefined) {
       requireInvariant(
-        opened.content === disk && !result.dirty && !result.recoveredFromStore,
+        opened.content === disk && !result.recoveredFromStore,
         () =>
-          `A file with no unsaved work to recover must open showing the disk text ${quote(disk)}, got ${quote(opened.content)} (dirty=${result.dirty}, recovered=${result.recoveredFromStore}).`,
+          `A file with no unsaved work to recover must open showing the disk text ${quote(disk)}, got ${quote(opened.content)} (recovered=${result.recoveredFromStore}).`,
       );
+      file.savedText = disk;
     } else {
       requireInvariant(
         opened.content === recovered && result.recoveredFromStore,
         () =>
           `Unsaved text ${quote(recovered)} should come back after a restart, got ${quote(opened.content)} (recovered=${result.recoveredFromStore}).`,
       );
+      if (file.savedText !== disk) {
+        this.expectedTextOnceFileIsRead(file, recovered, disk);
+      }
     }
     file.buffer = {
       uri: result.uri,
@@ -340,9 +379,9 @@ class AuthorityFuzzWorld {
       text: opened.content,
       lastWriterOfEachCharacter: Array.from(opened.content, () => WRITER_OF_LOADED_TEXT),
       textAtRevision: new Map([[opened.rev, opened.content]]),
+      latestCommit: undefined,
     };
     file.unsavedTextKeptForRecovery = undefined;
-    file.diskAsAuthorityLastSawIt = disk;
   }
 
   private close(file: FileModel, model: BufferModel): void {
@@ -350,6 +389,7 @@ class AuthorityFuzzWorld {
     file.earlierLoadIds.push(model.loadId);
     file.buffer = undefined;
     file.unsavedTextKeptForRecovery = undefined;
+    file.fileTextThatRaisedConflict = undefined;
   }
 
   private baseOf(
@@ -359,12 +399,7 @@ class AuthorityFuzzWorld {
       readonly positionFraction: number;
       readonly deleteLength: number;
     },
-  ): {
-    readonly baseRev: number;
-    readonly baseText: string;
-    readonly from: number;
-    readonly to: number;
-  } {
+  ): EditBase {
     let baseRev = model.rev;
     for (let behind = edit.revisionsBehind; behind > 0; behind--) {
       if (model.textAtRevision.has(model.rev - behind)) {
@@ -382,30 +417,55 @@ class AuthorityFuzzWorld {
   }
 
   private humanEdit(model: BufferModel, action: ActionOf<"humanEdit">): void {
-    const { baseRev, from, to } = this.baseOf(model, action);
+    const caret = this.snapshotOf(model).selection.head;
+    const { baseRev, baseText, from, to }: EditBase = action.atCaret
+      ? { baseRev: model.rev, baseText: model.text, from: caret, to: caret }
+      : this.baseOf(model, action);
+    if (from === to && action.insert === "") {
+      return;
+    }
+    const madeAgainstCurrentText = baseRev === model.rev;
+    const caretAfter = from + action.insert.length;
     const outcome = this.authority.applyRawChanges({
       uri: model.uri,
       actorId: HUMAN_ACTOR_ID,
       baseRev,
       changes: [{ from, to, insert: action.insert }],
       clientEditId: `fuzz-${this.nextClientEditNumber++}`,
+      selectionAfter: madeAgainstCurrentText ? createSelection(caretAfter, caretAfter) : undefined,
       groupable: action.groupable,
     });
     requireInvariant(
       outcome.applied,
       () => `Human typing against rev ${baseRev} was refused: ${outcome.error}`,
     );
+    if (madeAgainstCurrentText) {
+      const expectedText = baseText.slice(0, from) + action.insert + baseText.slice(to);
+      this.requireTextAfterEdit(model, "Human typing", expectedText);
+    }
+  }
+
+  private requireTextAfterEdit(model: BufferModel, editName: string, expectedText: string): void {
+    const content = this.snapshotOf(model).content;
+    requireInvariant(
+      content === expectedText,
+      () => `${editName} should have produced ${quote(expectedText)}, got ${quote(content)}.`,
+    );
   }
 
   private agentEdit(file: FileModel, model: BufferModel, action: ActionOf<"agentEdit">): void {
     const { baseRev, baseText, from, to } = this.baseOf(model, action);
+    const { edit, editedText } = buildAgentEdit(baseText, from, to, action);
+    if (editedText === baseText) {
+      return;
+    }
     const staleLoadId = action.useStaleLoadId ? file.earlierLoadIds.at(-1) : undefined;
     const outcome = this.authority.editBuffer({
       uri: model.uri,
       actorId: AGENT_ACTOR_ID,
       loadId: staleLoadId ?? model.loadId,
       baseRev,
-      edits: [buildAgentEdit(baseText, from, to, action)],
+      edits: [edit],
     });
     if (staleLoadId !== undefined) {
       requireInvariant(
@@ -414,92 +474,106 @@ class AuthorityFuzzWorld {
       );
       return;
     }
+    if (baseRev === model.rev) {
+      requireInvariant(
+        outcome.applied,
+        () => `An agent edit against the current rev ${baseRev} was refused: ${outcome.error}`,
+      );
+      this.requireTextAfterEdit(model, "The agent edit", editedText);
+      return;
+    }
     requireInvariant(
-      outcome.applied || (outcome.conflict && baseRev < model.rev),
+      outcome.applied || outcome.conflict,
       () =>
         `An agent edit against rev ${baseRev} (current ${model.rev}) was refused without a conflict: ${outcome.error}`,
     );
   }
 
   private undoOrRedo(model: BufferModel, action: ActionOf<"undo" | "redo">): void {
-    const actorId = actorIdOf(action.actor);
-    this.actorPressingUndoOrRedo = actorId;
+    const actorId = action.actor === "human" ? HUMAN_ACTOR_ID : AGENT_ACTOR_ID;
+    const commitBefore = model.latestCommit;
+    const ownCommitCameLast = commitBefore?.actorId === actorId ? commitBefore : undefined;
+    this.historyActionInProgress = { actorId, direction: action.kind };
+    const revBefore = model.rev;
+    let applied: boolean;
     try {
-      if (action.kind === "undo") {
-        this.authority.undo(model.uri, actorId);
-      } else {
-        this.authority.redo(model.uri, actorId);
-      }
+      applied =
+        action.kind === "undo"
+          ? this.authority.undo(model.uri, actorId).applied
+          : this.authority.redo(model.uri, actorId).applied;
     } finally {
-      this.actorPressingUndoOrRedo = undefined;
+      this.historyActionInProgress = undefined;
+    }
+    if (ownCommitCameLast === undefined) {
+      return;
+    }
+    const mustApply =
+      action.kind === "undo"
+        ? ownCommitCameLast.cause !== "undo"
+        : ownCommitCameLast.cause === "undo";
+    const mustNotApply = action.kind === "redo" && ownCommitCameLast.cause === "edit";
+    requireInvariant(
+      !mustApply || (applied && model.rev === revBefore + 1),
+      () =>
+        `${actorId} pressed ${action.kind} right after their own ${ownCommitCameLast.cause} and nothing happened.`,
+    );
+    requireInvariant(
+      !mustNotApply || !applied,
+      () => `${actorId} pressed redo right after a fresh edit of their own and something changed.`,
+    );
+    const exactlyReversesLatestCommit =
+      applied && ownCommitCameLast.cause !== "edit" && ownCommitCameLast.cause !== action.kind;
+    if (exactlyReversesLatestCommit) {
+      const content = this.snapshotOf(model).content;
+      requireInvariant(
+        content === ownCommitCameLast.textBefore,
+        () =>
+          `${action.kind} right after ${ownCommitCameLast.cause} should bring back ${quote(ownCommitCameLast.textBefore)}, got ${quote(content)}.`,
+      );
     }
   }
 
   private async save(file: FileModel, model: BufferModel, action: ActionOf<"save">): Promise<void> {
-    const before = this.snapshotOf(model);
+    const textBefore = model.text;
     const rawDiskBefore = await this.readDisk(file);
-    const diskChangedBehindAuthority =
-      withUnixLineEndings(rawDiskBefore) !== file.diskAsAuthorityLastSawIt;
-    const mustRefuse =
-      !action.force && (before.summary.hasDiskConflict || diskChangedBehindAuthority);
+    const diskBefore = withUnixLineEndings(rawDiskBefore);
+    const conflictAlreadyPending = file.fileTextThatRaisedConflict !== undefined;
+    const mustRefuse = !action.force && (conflictAlreadyPending || diskBefore !== file.savedText);
 
     const result = await this.authority.saveBuffer(model.uri, { force: action.force });
     const rawDiskAfter = await this.readDisk(file);
-    const after = this.snapshotOf(model).summary;
 
     if (mustRefuse) {
       requireInvariant(
-        !result.saved && result.conflict && rawDiskAfter === rawDiskBefore && after.hasDiskConflict,
+        !result.saved && result.conflict && rawDiskAfter === rawDiskBefore,
         () =>
-          `Save had to refuse because the file changed to ${quote(rawDiskBefore)} behind the editor. Result ${JSON.stringify(result)}, file now ${quote(rawDiskAfter)}, conflict flag ${after.hasDiskConflict}.`,
+          `Save had to refuse because the file changed to ${quote(rawDiskBefore)} behind the editor. Result ${JSON.stringify(result)}, file now ${quote(rawDiskAfter)}.`,
       );
-    } else {
-      requireInvariant(
-        result.saved &&
-          withUnixLineEndings(rawDiskAfter) === before.content &&
-          !after.dirty &&
-          !after.hasDiskConflict,
-        () =>
-          `Save had to write ${quote(before.content)}. Result ${JSON.stringify(result)}, file now ${quote(rawDiskAfter)}, dirty=${after.dirty}, conflict=${after.hasDiskConflict}.`,
-      );
+      if (!conflictAlreadyPending) {
+        file.fileTextThatRaisedConflict = diskBefore;
+      }
+      return;
     }
-    const authorityTouchedDisk = action.force || !before.summary.hasDiskConflict;
-    if (authorityTouchedDisk) {
-      file.diskAsAuthorityLastSawIt = withUnixLineEndings(rawDiskAfter);
-    }
+    requireInvariant(
+      result.saved && withUnixLineEndings(rawDiskAfter) === textBefore,
+      () =>
+        `Save had to write ${quote(textBefore)}. Result ${JSON.stringify(result)}, file now ${quote(rawDiskAfter)}.`,
+    );
+    file.savedText = textBefore;
+    file.fileTextThatRaisedConflict = undefined;
   }
 
   private async syncFromDisk(file: FileModel, model: BufferModel): Promise<void> {
-    const before = this.snapshotOf(model);
-    const diskAsLastSeen = file.diskAsAuthorityLastSawIt;
+    const textBefore = model.text;
     const disk = withUnixLineEndings(await this.readDisk(file));
+    const expectedText = this.expectedTextOnceFileIsRead(file, textBefore, disk);
 
     await this.authority.syncFileFromDisk(model.uri);
-    file.diskAsAuthorityLastSawIt = disk;
-    const after = this.snapshotOf(model);
-
-    if (!before.summary.dirty && !before.summary.hasDiskConflict) {
-      requireInvariant(
-        after.content === disk && !after.summary.dirty && !after.summary.hasDiskConflict,
-        () =>
-          `A saved buffer must follow the file to ${quote(disk)}, got ${quote(after.content)} (dirty=${after.summary.dirty}, conflict=${after.summary.hasDiskConflict}).`,
-      );
-      return;
-    }
-    if (!before.summary.dirty) {
-      return;
-    }
-    requireInvariant(
-      after.content === before.content,
-      () =>
-        `A file change replaced unsaved text ${quote(before.content)} with ${quote(after.content)}.`,
-    );
-    const fileNowDiffersFromEverythingKnown =
-      disk !== before.content && disk !== diskAsLastSeen && !before.summary.hasDiskConflict;
-    requireInvariant(
-      !fileNowDiffersFromEverythingKnown || after.summary.hasDiskConflict,
-      () =>
-        `The file changed to ${quote(disk)} under unsaved text ${quote(before.content)} and no conflict was raised.`,
+    const content = this.snapshotOf(model).content;
+    requireInvariant(content === expectedText, () =>
+      expectedText === textBefore
+        ? `A file change to ${quote(disk)} replaced the buffer text ${quote(textBefore)} with ${quote(content)}.`
+        : `A saved buffer must follow the file to ${quote(disk)}, got ${quote(content)}.`,
     );
   }
 
@@ -508,47 +582,29 @@ class AuthorityFuzzWorld {
     model: BufferModel,
     action: ActionOf<"resolveConflict">,
   ): Promise<void> {
-    const before = this.snapshotOf(model);
+    const textBefore = model.text;
     const disk = withUnixLineEndings(await this.readDisk(file));
     await this.authority.resolveDiskConflict(model.uri, action.resolution);
-    const after = this.snapshotOf(model);
+    const content = this.snapshotOf(model).content;
 
     if (action.resolution === "keep_buffer") {
       requireInvariant(
-        after.content === before.content && !after.summary.hasDiskConflict,
-        () =>
-          `Keeping the buffer must leave ${quote(before.content)} in place with no conflict, got ${quote(after.content)} (conflict=${after.summary.hasDiskConflict}).`,
+        content === textBefore,
+        () => `Keeping the buffer must leave ${quote(textBefore)} in place, got ${quote(content)}.`,
       );
+      if (file.fileTextThatRaisedConflict !== undefined) {
+        file.savedText = file.fileTextThatRaisedConflict;
+        file.fileTextThatRaisedConflict = undefined;
+      }
       return;
     }
-    file.diskAsAuthorityLastSawIt = disk;
     requireInvariant(
-      after.content === disk && !after.summary.dirty && !after.summary.hasDiskConflict,
-      () =>
-        `Reloading from disk must show ${quote(disk)} as saved, got ${quote(after.content)} (dirty=${after.summary.dirty}, conflict=${after.summary.hasDiskConflict}).`,
+      content === disk,
+      () => `Reloading from disk must show ${quote(disk)}, got ${quote(content)}.`,
     );
+    file.savedText = disk;
+    file.fileTextThatRaisedConflict = undefined;
   }
-}
-
-function buildAgentEdit(
-  baseText: string,
-  from: number,
-  to: number,
-  action: ActionOf<"agentEdit">,
-): StructuredBufferEdit {
-  const editedText = baseText.slice(0, from) + action.insert + baseText.slice(to);
-  const lines = baseText.split("\n");
-  const lineOccurringOnce = lines.find(
-    (line) => line.length > 0 && baseText.split(line).length === 2,
-  );
-  if (action.asLineMatch && lineOccurringOnce !== undefined) {
-    return {
-      kind: "match",
-      oldText: lineOccurringOnce,
-      newText: `${lineOccurringOnce}${action.insert}`,
-    };
-  }
-  return { kind: "replace", text: editedText };
 }
 
 export async function runAuthorityScenario(

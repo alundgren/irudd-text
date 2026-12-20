@@ -1,3 +1,4 @@
+import type { StructuredBufferEdit } from "../../packages/authority/src/index.ts";
 import { createSeededRandom, type SeededRandom } from "./seeded-random.ts";
 
 export const FUZZ_FILE_COUNT = 2;
@@ -21,7 +22,11 @@ export type AuthorityFuzzAction = ClockAdvance &
   (
     | { readonly kind: "open"; readonly file: number }
     | { readonly kind: "close"; readonly file: number }
-    | ({ readonly kind: "humanEdit"; readonly groupable: boolean } & TextEdit)
+    | ({
+        readonly kind: "humanEdit";
+        readonly groupable: boolean;
+        readonly atCaret: boolean;
+      } & TextEdit)
     | ({
         readonly kind: "agentEdit";
         readonly useStaleLoadId: boolean;
@@ -57,7 +62,7 @@ const ACTION_WEIGHTS: readonly (readonly [ActionKind, number])[] = [
 const TOTAL_ACTION_WEIGHT = ACTION_WEIGHTS.reduce((total, [, weight]) => total + weight, 0);
 
 const DISK_CONTENTS = ["", "a\n", "b\n", "a\nb\n", "ab", "a\r\nb\r\n"] as const;
-const INSERTED_TEXTS = ["a", "b", "\n", "ab", " "] as const;
+const INSERTED_TEXTS = ["a", "b", "\n", "ab", " ", ""] as const;
 const CLOCK_ADVANCES_MS = [0, 200, 1_500] as const;
 const MAX_DELETE_LENGTH = 2;
 const STALE_REVISION_CHANCE = 0.3;
@@ -65,6 +70,7 @@ const STALE_LOAD_ID_CHANCE = 0.15;
 const LINE_MATCH_CHANCE = 0.4;
 const FORCE_SAVE_CHANCE = 0.15;
 const GROUPABLE_TYPING_CHANCE = 0.7;
+const TYPING_AT_CARET_CHANCE = 0.5;
 const AGENT_ACTS_CHANCE = 0.4;
 const FIRST_FILE_CHANCE = 0.75;
 
@@ -101,6 +107,7 @@ function generateAction(random: SeededRandom): AuthorityFuzzAction {
         kind,
         clockAdvanceMs,
         groupable: random.chance(GROUPABLE_TYPING_CHANCE),
+        atCaret: random.chance(TYPING_AT_CARET_CHANCE),
         ...generateTextEdit(random, file),
       };
     case "agentEdit":
@@ -143,4 +150,24 @@ export function generateAuthorityActions(
 ): readonly AuthorityFuzzAction[] {
   const random = createSeededRandom(seed);
   return Array.from({ length: stepCount }, () => generateAction(random));
+}
+
+export function buildAgentEdit(
+  baseText: string,
+  from: number,
+  to: number,
+  action: { readonly asLineMatch: boolean; readonly insert: string },
+): { readonly edit: StructuredBufferEdit; readonly editedText: string } {
+  const lineOccurringOnce = baseText
+    .split("\n")
+    .find((line) => line.length > 0 && baseText.split(line).length === 2);
+  if (action.asLineMatch && lineOccurringOnce !== undefined) {
+    const newText = `${lineOccurringOnce}${action.insert}`;
+    return {
+      edit: { kind: "match", oldText: lineOccurringOnce, newText },
+      editedText: baseText.replace(lineOccurringOnce, () => newText),
+    };
+  }
+  const editedText = baseText.slice(0, from) + action.insert + baseText.slice(to);
+  return { edit: { kind: "replace", text: editedText }, editedText };
 }
