@@ -5,7 +5,10 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "ready": "vp fmt --check && vp lint && vp test run",
+    "build:desktop": "vp run @irudd-text/desktop#build",
+    "build:renderer": "vp run @irudd-text/desktop#build:renderer",
+    "ready": "vp run @irudd-text/desktop#build && vp fmt --check && vp lint && vp test run",
+    "look": "vp run @irudd-text/desktop#build && node tools/look-at-app.ts",
     "check": "vp fmt --check && vp lint",
     "fmt": "vp fmt",
     "lint": "vp lint",
@@ -14,9 +17,12 @@
   "devDependencies": {
     "@irudd-text/authority": "workspace:*",
     "@irudd-text/core": "workspace:*",
+    "@irudd-text/editor-view": "workspace:*",
     "@irudd-text/mcp-bridge": "workspace:*",
+    "@playwright/test": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:",
+    "electron": "catalog:",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
   },

@@ -1,0 +1,258 @@
+import type { SelectionRange, Text } from "@irudd-text/core";
+import { clearEditorHighlights, paintEditorHighlights } from "./highlights.ts";
+import { HORIZONTAL_REVEAL_MARGIN_PX, computeRevealScrollLeft } from "./horizontal-reveal.ts";
+import { hitTestTextPointToOffset, measureTextOffsetRect } from "./text-geometry.ts";
+import { computeVisibleLineRange, type VisibleLineRange } from "./visible-range.ts";
+
+interface PooledRow {
+  readonly container: HTMLDivElement;
+  readonly gutter: HTMLSpanElement;
+  readonly content: HTMLSpanElement;
+  lineNumber: number;
+  lastText: string;
+  visible: boolean;
+}
+
+export class PooledLineRenderer {
+  private readonly host: HTMLElement;
+  private readonly spacer: HTMLDivElement;
+  private readonly rowsLayer: HTMLDivElement;
+  private readonly caretElement: HTMLDivElement;
+  private readonly lineHeight: number;
+  private readonly pool: PooledRow[] = [];
+  private readonly activeByLine = new Map<number, PooledRow>();
+  private lastTotalHeight = 0;
+  private pendingHorizontalRevealOffset: number | undefined;
+  private lastVisibleRange: VisibleLineRange = {
+    firstVisibleLine: 1,
+    lastVisibleLine: 1,
+    renderStartLine: 1,
+    renderEndLine: 1,
+  };
+
+  constructor(host: HTMLElement, lineHeight: number) {
+    this.host = host;
+    this.lineHeight = lineHeight;
+
+    this.spacer = document.createElement("div");
+    this.spacer.className = "irudd-editor-spacer";
+    this.spacer.style.position = "relative";
+    this.spacer.style.minWidth = "100%";
+
+    this.rowsLayer = document.createElement("div");
+    this.rowsLayer.className = "irudd-editor-rows";
+    this.rowsLayer.style.position = "absolute";
+    this.rowsLayer.style.top = "0";
+    this.rowsLayer.style.left = "0";
+    this.rowsLayer.style.right = "0";
+
+    this.caretElement = document.createElement("div");
+    this.caretElement.className = "irudd-editor-caret";
+    this.caretElement.style.position = "absolute";
+    this.caretElement.style.width = "2px";
+    this.caretElement.style.height = `${lineHeight}px`;
+    this.caretElement.style.pointerEvents = "none";
+    this.caretElement.style.display = "none";
+
+    this.spacer.appendChild(this.rowsLayer);
+    this.spacer.appendChild(this.caretElement);
+    this.host.appendChild(this.spacer);
+  }
+
+  get visibleRange(): VisibleLineRange {
+    return this.lastVisibleRange;
+  }
+
+  render(options: {
+    readonly text: Text;
+    readonly selection: SelectionRange;
+    readonly compositionRange?: { readonly from: number; readonly to: number } | undefined;
+    readonly focused: boolean;
+  }): VisibleLineRange {
+    const { text, selection, compositionRange, focused } = options;
+    const totalHeight = Math.max(this.lineHeight, text.lines * this.lineHeight);
+    if (totalHeight !== this.lastTotalHeight) {
+      this.spacer.style.height = `${totalHeight}px`;
+      this.lastTotalHeight = totalHeight;
+    }
+
+    const effectiveScrollTop = Math.max(0, this.host.scrollTop - this.spacer.offsetTop);
+    const range = computeVisibleLineRange({
+      scrollTop: effectiveScrollTop,
+      viewportHeight: this.host.clientHeight || this.lineHeight * 30,
+      lineHeight: this.lineHeight,
+      totalLines: text.lines,
+    });
+    this.lastVisibleRange = range;
+
+    const neededRows = range.renderEndLine - range.renderStartLine + 1;
+    this.ensurePoolSize(neededRows);
+    this.activeByLine.clear();
+
+    for (let index = 0; index < this.pool.length; index++) {
+      const row = this.pool[index]!;
+      const lineNumber = range.renderStartLine + index;
+      if (lineNumber > range.renderEndLine) {
+        if (row.visible) {
+          row.lineNumber = -1;
+          row.visible = false;
+          row.container.style.display = "none";
+        }
+        continue;
+      }
+      const lineInfo = text.line(lineNumber);
+      if (!row.visible) {
+        row.visible = true;
+        row.container.style.display = "flex";
+      }
+      if (row.lineNumber !== lineNumber) {
+        row.lineNumber = lineNumber;
+        row.container.style.transform = `translateY(${(lineNumber - 1) * this.lineHeight}px)`;
+        row.gutter.textContent = String(lineNumber);
+      }
+      if (row.lastText !== lineInfo.text) {
+        row.lastText = lineInfo.text;
+        row.content.textContent = lineInfo.text;
+      }
+      this.activeByLine.set(lineNumber, row);
+    }
+
+    this.revealPendingOffsetHorizontally(text);
+    paintEditorHighlights({
+      text,
+      activeByLine: this.activeByLine,
+      visibleRange: this.lastVisibleRange,
+      selection,
+      compositionRange,
+    });
+    this.updateCaret(text, selection, focused);
+    return range;
+  }
+
+  measureOffsetRect(text: Text, offset: number): DOMRect | undefined {
+    return measureTextOffsetRect({
+      text,
+      offset,
+      activeByLine: this.activeByLine,
+      lineHeight: this.lineHeight,
+    });
+  }
+
+  hitTestPointToOffset(text: Text, clientX: number, clientY: number): number {
+    return hitTestTextPointToOffset({
+      text,
+      spacer: this.spacer,
+      activeByLine: this.activeByLine,
+      lineHeight: this.lineHeight,
+      clientX,
+      clientY,
+    });
+  }
+
+  ensureOffsetVisible(text: Text, offset: number, align: "nearest" | "center" = "nearest"): void {
+    const clampedOffset = Math.max(0, Math.min(text.length, offset));
+    this.pendingHorizontalRevealOffset = clampedOffset;
+    const lineInfo = text.lineAt(clampedOffset);
+    const lineTop = this.spacer.offsetTop + (lineInfo.number - 1) * this.lineHeight;
+    const lineBottom = lineTop + this.lineHeight;
+    const viewHeight = this.host.clientHeight;
+    if (align === "center" && viewHeight > 0) {
+      this.host.scrollTop = Math.max(0, lineTop - Math.floor(viewHeight / 2));
+      return;
+    }
+    const viewTop = this.host.scrollTop;
+    const viewBottom = viewTop + viewHeight;
+    if (lineTop < viewTop) {
+      this.host.scrollTop = lineTop;
+    } else if (lineBottom > viewBottom) {
+      this.host.scrollTop = Math.max(0, lineBottom - viewHeight);
+    }
+  }
+
+  destroy(): void {
+    clearEditorHighlights();
+    this.spacer.remove();
+  }
+
+  private ensurePoolSize(needed: number): void {
+    while (this.pool.length < needed) {
+      const container = document.createElement("div");
+      container.className = "irudd-editor-row";
+      container.style.position = "absolute";
+      container.style.top = "0";
+      container.style.left = "0";
+      container.style.right = "0";
+      container.style.height = `${this.lineHeight}px`;
+      container.style.lineHeight = `${this.lineHeight}px`;
+      container.style.display = "none";
+      container.style.whiteSpace = "pre";
+
+      const gutter = document.createElement("span");
+      gutter.className = "irudd-editor-gutter";
+      gutter.style.display = "inline-block";
+      gutter.style.minWidth = "4ch";
+      gutter.style.paddingRight = "1ch";
+      gutter.style.textAlign = "right";
+      gutter.style.userSelect = "none";
+
+      const content = document.createElement("span");
+      content.className = "irudd-editor-line-text";
+
+      const trailingScrollRoom = document.createElement("span");
+      trailingScrollRoom.style.flex = `0 0 ${HORIZONTAL_REVEAL_MARGIN_PX}px`;
+
+      container.appendChild(gutter);
+      container.appendChild(content);
+      container.appendChild(trailingScrollRoom);
+      this.rowsLayer.appendChild(container);
+      this.pool.push({
+        container,
+        gutter,
+        content,
+        lineNumber: -1,
+        lastText: "",
+        visible: false,
+      });
+    }
+  }
+
+  private revealPendingOffsetHorizontally(text: Text): void {
+    const pendingOffset = this.pendingHorizontalRevealOffset;
+    if (pendingOffset === undefined) {
+      return;
+    }
+    this.pendingHorizontalRevealOffset = undefined;
+    const offset = Math.min(text.length, pendingOffset);
+    const row = this.activeByLine.get(text.lineAt(offset).number);
+    const caretRect = this.measureOffsetRect(text, offset);
+    if (!row || !caretRect) {
+      return;
+    }
+    const scrolledContentLeft =
+      this.host.getBoundingClientRect().left + this.host.clientLeft - this.host.scrollLeft;
+    const targetScrollLeft = computeRevealScrollLeft({
+      caretX: caretRect.left - scrolledContentLeft,
+      lineTextStartX: row.content.getBoundingClientRect().left - scrolledContentLeft,
+      scrollLeft: this.host.scrollLeft,
+      viewportWidth: this.host.clientWidth,
+    });
+    if (targetScrollLeft !== this.host.scrollLeft) {
+      this.host.scrollLeft = targetScrollLeft;
+    }
+  }
+
+  private updateCaret(text: Text, selection: SelectionRange, focused: boolean): void {
+    if (!focused) {
+      this.caretElement.style.display = "none";
+      return;
+    }
+    const caretRect = this.measureOffsetRect(text, selection.head);
+    if (!caretRect) {
+      this.caretElement.style.display = "none";
+      return;
+    }
+    const spacerRect = this.spacer.getBoundingClientRect();
+    this.caretElement.style.display = "block";
+    this.caretElement.style.transform = `translate(${caretRect.left - spacerRect.left}px, ${caretRect.top - spacerRect.top}px)`;
+  }
+}

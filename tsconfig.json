@@ -1,15 +1,7 @@
 {
+  "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2026",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "noEmit": true,
-    "strict": true,
-    "skipLibCheck": true,
-    "allowImportingTsExtensions": true,
-    "esModuleInterop": true,
-    "jsx": "react-jsx",
     "lib": ["ES2026", "DOM", "DOM.Iterable"]
   },
-  "include": ["apps", "packages", "tests", "tools", "vite.config.ts"]
+  "include": ["tests", "tools", "vite.config.ts"]
 }

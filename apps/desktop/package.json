@@ -1,0 +1,22 @@
+{
+  "name": "@irudd-text/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vp run build:renderer && vp run build:preload",
+    "build:preload": "vp build --config vite.preload.config.ts",
+    "build:renderer": "vp build",
+    "start": "vp run build && electron ./src/main/main.ts"
+  },
+  "dependencies": {
+    "@irudd-text/authority": "workspace:*",
+    "@irudd-text/core": "workspace:*",
+    "@irudd-text/editor-view": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "electron": "catalog:",
+    "vite": "catalog:"
+  }
+}

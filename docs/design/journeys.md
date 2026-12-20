@@ -15,11 +15,11 @@ editing and previewing modes.
 
 Start: open a file from disk.
 
-| Step | What they do                                                              | Where they might get stuck                                                   |
-| ---- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| 1    | Open the file and place the cursor                                        | Startup or modal prompts delay typing                                        |
-| 2    | Type code or prose, including AltGr/dead-key characters (`{ [ ] } \ @ ~`) | Special characters fail, trigger shortcuts instead, or lag behind keystrokes |
-| 3    | Wrap, scroll, copy/paste, and undo                                        | Long lines overflow, clipboard fails, or undo jumps unpredictably            |
+| Step | What they do                                                                        | Where they might get stuck                                                             |
+| ---- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| 1    | Open the file and place the cursor                                                  | Startup or modal prompts delay typing                                                  |
+| 2    | Type code or prose, including AltGr/dead-key characters (`{ [ ] } \ @ ~`)           | Special characters fail, trigger shortcuts instead, or lag behind keystrokes           |
+| 3    | Scroll, copy/paste, and undo; the editor never wraps, so long lines scroll sideways | The caret leaves the view on a long line, clipboard fails, or undo jumps unpredictably |
 
 ### 2. Previewing: edit and preview a file whose rendered view differs from its source
 

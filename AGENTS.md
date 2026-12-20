@@ -30,9 +30,41 @@ tradeoff and confirm first.
 - **Verify OS-facing changes on both target platforms:** process and window
   lifecycle, native APIs, file paths and watching, keyboard shortcuts, and text
   input (IME, AltGr, dead keys).
+- **Look at UI changes in the running app.** `vp run look` saves a picture of
+  it; `vp run look --help` lists what it can do and what it cannot see.
 - **Keep experiments in `spikes/`** and delete each once its question is
   answered.
 - **Run `vp run ready` before reporting work complete or pushing.**
 - **Use Conventional Commits and land changes through pull requests.**
 - **Keep durable docs evergreen.** State purpose, principles, and boundaries
   without duplicating facts declared in code, config, or other docs.
+
+## File conventions
+
+Group modules by **feature** inside packages rather than horizontal layer
+folders. Only split top-level directories by runtime where OS processes differ
+(e.g. `apps/desktop/src/main/`, `preload/`, `renderer/`).
+
+### Runtime zones
+
+The folder a file lives in decides what it may use: nothing but the language
+(pure), Node, or the browser. Each package and runtime folder declares its zone
+in its own `tsconfig.json` and its allowed workspace imports in the lint config,
+so a browser global in Node code, or an import that points up the layers, fails
+`vp lint`. A new package fails the checks until it declares both.
+
+### Role suffixes
+
+Use a suffix when a file cleanly matches one; plain `*.ts` is normal otherwise.
+Each suffix is a promise that lint checks:
+
+- `*.contract.ts` — types and constant literals only, so any zone can import
+  it.
+- `index.ts` — a package's public barrel: re-exports only.
+
+### Process entrypoints
+
+Keep `main.ts` and `bin/*.ts` to boot composition, process lifecycle hooks
+(`second-instance`, shutdown, fatal exit), and wiring modules together. Keep
+security policies, IPC handler tables, menu templates, and domain logic in
+dedicated modules.

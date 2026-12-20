@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vite-plus/test";
+import { parseLookOptions } from "../tools/look-at-app-options.ts";
+
+describe("look at app options", () => {
+  it("keeps steps in the order they were given", () => {
+    const options = parseLookOptions([
+      "--type",
+      "first",
+      "--click",
+      "200,90",
+      "--press",
+      "Control+a",
+      "--wait",
+      "250",
+      "--type",
+      "last",
+    ]);
+
+    expect(options.steps).toEqual([
+      { kind: "type", text: "first" },
+      { kind: "click", x: 200, y: 90 },
+      { kind: "press", keys: "Control+a" },
+      { kind: "wait", milliseconds: 250 },
+      { kind: "type", text: "last" },
+    ]);
+  });
+
+  it("reads the file to open and where to save the picture", () => {
+    const options = parseLookOptions(["--open", "notes.txt", "--out", "look.png"]);
+
+    expect(options).toEqual({
+      showHelp: false,
+      openFilePath: "notes.txt",
+      picturePath: "look.png",
+      steps: [],
+    });
+  });
+
+  it("needs nothing to take a picture of an empty untitled buffer", () => {
+    expect(parseLookOptions([])).toEqual({
+      showHelp: false,
+      openFilePath: undefined,
+      picturePath: undefined,
+      steps: [],
+    });
+  });
+
+  it("rejects a click that is not two whole pixel numbers", () => {
+    expect(() => parseLookOptions(["--click", "200"])).toThrow("--click needs <x>,<y>");
+    expect(() => parseLookOptions(["--click", "20.5,90"])).toThrow("--click needs <x>,<y>");
+  });
+
+  it("rejects a wait that is not a bounded whole number", () => {
+    expect(() => parseLookOptions(["--wait", "soon"])).toThrow("--wait needs whole milliseconds");
+    expect(() => parseLookOptions(["--wait", "60000"])).toThrow("--wait needs whole milliseconds");
+  });
+
+  it("rejects options it does not know", () => {
+    expect(() => parseLookOptions(["--record-video"])).toThrow();
+  });
+});
