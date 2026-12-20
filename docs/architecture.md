@@ -11,7 +11,7 @@ revision stream, and command model.
   persistence, and commands. Runs out-of-process from the UI shell so blocking
   I/O never stalls typing and headless clients or tests run without a window.
 - **Local agent bridge:** Connects local coding agents to the authority over
-  local IPC with no network listener.
+  local IPC.
 
 ## Architectural boundaries
 
@@ -41,15 +41,15 @@ from operations that require an attached window.
 
 ### Security boundaries
 
-- **Local IPC only:** The authority opens no network port, keeping browsers and
-  remote callers unreachable.
+- **No network listener:** The authority uses OS-level local IPC rather than a
+  TCP port, keeping browsers and remote callers unreachable.
 - **Attachment is trust:** Connecting a local agent grants user-level editor
   access (opening folders and files, reading and editing buffers, inspecting
-  view state) rather than imposing a workspace-trust sandbox inside the editor.
+  view state).
 - **Isolated previews:** Rendered previews run isolated from editor privileges
   and local IPC.
 
-### Extensibility without a plugin host
+### Extensible views
 
 Panes and list views consume abstractions rather than raw filesystem reads so
 filtered views, repo-level views, and sandboxed custom previews fit cleanly
