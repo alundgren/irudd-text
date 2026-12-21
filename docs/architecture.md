@@ -57,7 +57,7 @@ state, layouts, and caches survive path changes.
 
 ### View ownership
 
-Measured layout (font metrics, visible viewport, hit-testing) belongs to the
+Measured layout belongs to the
 renderer, which publishes viewport snapshots to the authority so agents can
 inspect what is on screen. Commands distinguish headless document operations
 from operations that require an attached window.
