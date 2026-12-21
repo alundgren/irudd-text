@@ -9,9 +9,8 @@ prerequisites.
   boundaries, concurrency, persistence, or agent/preview isolation
 - [docs/design/journeys.md](docs/design/journeys.md) — read before scoping UI
   features or changing user-facing workflows
-- [docs/design/shell.md](docs/design/shell.md) — read before building or
-  changing window layout, tabs, sidebar, drawer, find, previews, or status and
-  error surfaces
+- [docs/design/shell.md](docs/design/shell.md) — wireframe-level UI shell
+  direction and notes (linked to the interactive wireframe)
 
 Add a local `AGENTS.md` inside a package only when it has rules that differ from
 this file.
