@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vite-plus/test";
-import { StringText, createChangeSet, detectLineEnding, type TextChange } from "@irudd-text/core";
+import {
+  RopeText,
+  createChangeSet,
+  detectLineEnding,
+  type Text,
+  type TextChange,
+} from "@irudd-text/core";
 
 const LCG_MULTIPLIER = 1664525;
 const LCG_INCREMENT = 1013904223;
 const UINT32_MODULUS = 0x100000000;
 const LOWERCASE_A_CHAR_CODE = 97;
 const RANDOM_CONVERGENCE_TRIALS = 500;
+const RANDOM_DOCUMENT_ROUNDS = 12;
+const EDITS_PER_DOCUMENT = 120;
 const INSERT_FRAGMENTS = ["a", "b", "\n", "\r\n", "å", "ö", "😀", "xyz"];
 
 function createSeededRandom(seed: number): () => number {
@@ -50,21 +58,72 @@ function buildRandomChanges(baseLength: number, nextRandom: () => number): TextC
   return changes;
 }
 
-describe("StringText", () => {
-  it("indexes LF, CRLF, and UTF-16 surrogate pairs accurately", () => {
-    const document = StringText.of("alpha\r\nbeta 😀\ngamma");
+describe("RopeText", () => {
+  it("indexes lines and UTF-16 surrogate pairs accurately", () => {
+    const document = RopeText.of("alpha\nbeta 😀\ngamma");
     expect(document.lines).toBe(3);
     expect(document.line(1)).toEqual({ number: 1, from: 0, to: 5, text: "alpha" });
-    expect(document.line(2)).toEqual({ number: 2, from: 7, to: 14, text: "beta 😀" });
-    expect(document.line(3)).toEqual({ number: 3, from: 15, to: 20, text: "gamma" });
-    expect(document.lineAt(6).number).toBe(1);
-    expect(document.lineAt(7).number).toBe(2);
-    expect(document.lineAt(20).number).toBe(3);
-    expect(detectLineEnding(document.toString())).toBe("mixed");
+    expect(document.line(2)).toEqual({ number: 2, from: 6, to: 13, text: "beta 😀" });
+    expect(document.line(3)).toEqual({ number: 3, from: 14, to: 19, text: "gamma" });
+    expect(document.lineAt(5).number).toBe(1);
+    expect(document.lineAt(6).number).toBe(2);
+    expect(document.lineAt(19).number).toBe(3);
+  });
+
+  it("matches a plain string through random edits of every size, and leaves older versions alone", () => {
+    const nextRandom = createSeededRandom(1712);
+    const randomBelow = (limit: number): number => Math.floor(nextRandom() * limit);
+    const passage = (length: number): string => {
+      let output = "";
+      while (output.length < length) {
+        output += nextRandom() < 0.1 ? "\n" : INSERT_FRAGMENTS[randomBelow(2) * 6]!;
+        if (nextRandom() < 0.02) output += "x".repeat(randomBelow(5_000));
+      }
+      return output;
+    };
+    for (let round = 0; round < RANDOM_DOCUMENT_ROUNDS; round++) {
+      let expected = passage(randomBelow(120_000));
+      let actual: Text = RopeText.of(expected);
+      const older: { readonly text: Text; readonly content: string }[] = [];
+      for (let step = 0; step < EDITS_PER_DOCUMENT; step++) {
+        const from = randomBelow(expected.length + 1);
+        const reach = nextRandom() < 0.1 ? expected.length : 30;
+        const to = Math.min(expected.length, from + randomBelow(reach + 1));
+        const insert = passage(nextRandom() < 0.1 ? randomBelow(60_000) : randomBelow(12));
+        older.push({ text: actual, content: expected });
+        actual = actual.apply(createChangeSet(expected.length, [{ from, to, insert }]));
+        expected = expected.slice(0, from) + insert + expected.slice(to);
+
+        const offset = randomBelow(expected.length + 1);
+        const lineFrom = expected.lastIndexOf("\n", offset - 1) + 1;
+        const nextBreak = expected.indexOf("\n", offset);
+        const lineTo = nextBreak < 0 ? expected.length : nextBreak;
+        const line = actual.lineAt(offset);
+        expect(actual.length).toBe(expected.length);
+        expect([line.from, line.to]).toEqual([offset === 0 ? 0 : lineFrom, lineTo]);
+        expect(line.text === expected.slice(line.from, line.to)).toBe(true);
+        expect(actual.line(line.number).from).toBe(line.from);
+        expect(actual.charCodeAt(offset)).toBe(expected.charCodeAt(offset));
+      }
+      expect(actual.toString() === expected).toBe(true);
+      expect(actual.lines).toBe(expected.split("\n").length);
+      expect(actual.equals(RopeText.of(expected))).toBe(true);
+      for (const version of older) {
+        expect(version.text.toString() === version.content).toBe(true);
+        expect(version.text.equals(actual)).toBe(version.content === expected);
+      }
+    }
+  });
+
+  it("tells two texts of the same length and line count apart", () => {
+    const content = "some words\n".repeat(5_000);
+    const changed = `${content.slice(0, 30_000)}#${content.slice(30_001)}`;
+    expect(RopeText.of(content).equals(RopeText.of(changed))).toBe(false);
+    expect(RopeText.of(content).equals(RopeText.of(content))).toBe(true);
   });
 
   it("handles an empty document as a single empty line", () => {
-    const document = StringText.of("");
+    const document = RopeText.of("");
     expect(document.length).toBe(0);
     expect(document.lines).toBe(1);
     expect(document.line(1)).toEqual({ number: 1, from: 0, to: 0, text: "" });
@@ -82,7 +141,7 @@ describe("StringText", () => {
     ] as const;
 
     for (const sample of samples) {
-      const document = StringText.of(sample.content);
+      const document = RopeText.of(sample.content);
       expect(detectLineEnding(document.toString())).toBe(sample.expectedEnding);
       expect(document.toString()).toBe(sample.content);
 
@@ -162,7 +221,7 @@ describe("ChangeSet algebra", () => {
   it("satisfies invert, compose, and OT map convergence across random trials", () => {
     const nextRandom = createSeededRandom(20261219);
     for (let trial = 0; trial < RANDOM_CONVERGENCE_TRIALS; trial++) {
-      const document = StringText.of(buildRandomText(24, nextRandom));
+      const document = RopeText.of(buildRandomText(24, nextRandom));
       const firstChangeSet = createChangeSet(
         document.length,
         buildRandomChanges(document.length, nextRandom),

@@ -23,13 +23,18 @@ export interface TextChange {
   readonly insert: string;
 }
 
-export interface Text {
+export interface CodeUnits {
   readonly length: number;
+  charCodeAt(offset: number): number;
+}
+
+export interface Text extends CodeUnits {
   readonly lines: number;
   toString(): string;
   slice(from: number, to?: number): string;
   line(lineNumber: number): LineInfo;
   lineAt(offset: number): LineInfo;
+  equals(other: Text): boolean;
   apply(changeSet: ChangeSet): Text;
 }
 

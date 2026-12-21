@@ -41,6 +41,7 @@ import {
 import {
   executeSafeBufferSave,
   loadInitialFileState,
+  persistCommitForRecovery,
   persistDocumentRecovery,
   tryReadDiskFile,
 } from "./buffer-file-ops.ts";
@@ -560,8 +561,9 @@ export class AuthorityService {
   }
 
   private commitState(state: DocumentState, commit: RevisionCommit): void {
+    const previous = this.buffers.get(state.uri);
     this.buffers.set(state.uri, state);
-    persistDocumentRecovery(this.store, state);
+    persistCommitForRecovery(this.store, previous, state, commit);
     this.emit({
       kind: "buffer_committed",
       uri: state.uri,

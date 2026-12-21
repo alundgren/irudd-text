@@ -6,6 +6,7 @@ import {
   markDocumentSavedAt,
   type DocumentState,
   type DocumentUri,
+  type RevisionCommit,
 } from "@irudd-text/core";
 import {
   readDiskFile,
@@ -75,7 +76,7 @@ export function persistDocumentRecovery(store: RecoveryStore, state: DocumentSta
     store.saveRecoveryBuffer({
       uri: state.uri,
       content: state.text.toString(),
-      knownFileText: state.knownFileText,
+      knownFileText: state.knownFileText.toString(),
       lineEnding: state.lineEnding,
       hasBom: state.hasBom,
       dirty: true,
@@ -85,6 +86,27 @@ export function persistDocumentRecovery(store: RecoveryStore, state: DocumentSta
   } else {
     store.deleteRecoveryBuffer(state.uri);
   }
+}
+
+export function persistCommitForRecovery(
+  store: RecoveryStore,
+  previous: DocumentState | undefined,
+  state: DocumentState,
+  commit: RevisionCommit,
+): void {
+  const onlyTextChanged =
+    previous !== undefined &&
+    previous.knownFileText === state.knownFileText &&
+    previous.lineEnding === state.lineEnding &&
+    previous.hasBom === state.hasBom;
+  if (
+    onlyTextChanged &&
+    isDirty(state) &&
+    store.appendRecoveryEdit(state.uri, commit.rev, commit.changes)
+  ) {
+    return;
+  }
+  persistDocumentRecovery(store, state);
 }
 
 export interface SaveExecutionContext {
@@ -128,7 +150,7 @@ export async function executeSafeBufferSave(
       error: "Buffer has an unresolved disk conflict; reload or pass force to overwrite.",
     };
   }
-  const writtenContent = initial.text.toString();
+  const writtenText = initial.text;
   const savedRev = initial.rev;
   const lineEnding = initial.lineEnding;
   const hasBom = initial.hasBom;
@@ -139,7 +161,7 @@ export async function executeSafeBufferSave(
 
   if (!context.force) {
     const currentDisk = await tryReadDiskFile(context.diskFiles, context.filePath);
-    if (currentDisk && currentDisk.content !== initial.knownFileText) {
+    if (currentDisk && currentDisk.content !== initial.knownFileText.toString()) {
       if (getStateOfThisLoad()) {
         context.onConflictDetected(currentDisk.content, Date.now(), currentDisk.readOnly);
       }
@@ -157,7 +179,7 @@ export async function executeSafeBufferSave(
 
   await writeDiskFileAtomic(
     context.filePath,
-    writtenContent,
+    writtenText.toString(),
     { lineEnding, hasBom },
     context.diskFiles,
   );
@@ -172,7 +194,7 @@ export async function executeSafeBufferSave(
       conflict: false,
     };
   }
-  const updatedState = markDocumentSavedAt(latestAfterWrite, writtenContent);
+  const updatedState = markDocumentSavedAt(latestAfterWrite, writtenText);
   context.onSavedState(updatedState);
   return {
     uri: context.uri,

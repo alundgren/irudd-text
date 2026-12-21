@@ -74,29 +74,6 @@ class TextChangeSet implements ChangeSet {
     this.empty = operations.every((operation) => operation.kind === "retain");
   }
 
-  applyToString(baseContent: string): string {
-    if (baseContent.length !== this.baseLength) {
-      throw new RangeError(
-        `ChangeSet baseLength (${this.baseLength}) does not match document length (${baseContent.length}).`,
-      );
-    }
-    if (this.empty) return baseContent;
-
-    let result = "";
-    let position = 0;
-    for (const operation of this.operations) {
-      if (operation.kind === "retain") {
-        result += baseContent.slice(position, position + operation.length);
-        position += operation.length;
-      } else if (operation.kind === "delete") {
-        position += operation.length;
-      } else {
-        result += operation.text;
-      }
-    }
-    return result;
-  }
-
   compose(next: ChangeSet): ChangeSet {
     if (!(next instanceof TextChangeSet)) {
       throw new TypeError("ChangeSet.compose requires a compatible ChangeSet instance.");
@@ -250,12 +227,4 @@ export function createChangeSet(baseLength: number, changes: readonly TextChange
   newLength += trailingRetainLength;
 
   return new TextChangeSet(builder.build(), baseLength, newLength);
-}
-
-export function applyChangeSetToString(baseContent: string, changeSet: ChangeSet): string {
-  if (changeSet instanceof TextChangeSet) {
-    return changeSet.applyToString(baseContent);
-  }
-  const normalized = createChangeSet(changeSet.baseLength, changeSet.toChanges());
-  return (normalized as TextChangeSet).applyToString(baseContent);
 }

@@ -1,3 +1,5 @@
+import type { CodeUnits } from "@irudd-text/core";
+
 const HIGH_SURROGATE_START = 0xd800;
 const HIGH_SURROGATE_END = 0xdbff;
 const LOW_SURROGATE_START = 0xdc00;
@@ -11,7 +13,7 @@ export function isLowSurrogate(codeUnit: number): boolean {
   return codeUnit >= LOW_SURROGATE_START && codeUnit <= LOW_SURROGATE_END;
 }
 
-export function codeUnitStepAt(content: string, offset: number): number {
+export function codeUnitStepAt(content: CodeUnits, offset: number): number {
   if (
     offset + 1 < content.length &&
     isHighSurrogate(content.charCodeAt(offset)) &&
@@ -22,7 +24,7 @@ export function codeUnitStepAt(content: string, offset: number): number {
   return 1;
 }
 
-export function snapToCodePointBoundary(content: string, offset: number): number {
+export function snapToCodePointBoundary(content: CodeUnits, offset: number): number {
   const clamped = Math.max(0, Math.min(content.length, Math.trunc(offset)));
   if (
     clamped > 0 &&
@@ -35,7 +37,7 @@ export function snapToCodePointBoundary(content: string, offset: number): number
   return clamped;
 }
 
-export function stepBackwardCodePoint(content: string, offset: number): number {
+export function stepBackwardCodePoint(content: CodeUnits, offset: number): number {
   if (offset <= 0) {
     return 0;
   }
@@ -49,7 +51,7 @@ export function stepBackwardCodePoint(content: string, offset: number): number {
   return offset - 1;
 }
 
-export function stepForwardCodePoint(content: string, offset: number): number {
+export function stepForwardCodePoint(content: CodeUnits, offset: number): number {
   if (offset >= content.length) {
     return content.length;
   }

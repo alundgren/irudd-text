@@ -1,7 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { DocumentUri, LineEnding } from "@irudd-text/core";
+import {
+  RopeText,
+  createChangeSet,
+  type DocumentUri,
+  type LineEnding,
+  type Text,
+  type TextChange,
+} from "@irudd-text/core";
 import type { PersistedFolderRecord } from "../ipc/authority-api.ts";
 
 export interface PersistedRecoveryBuffer {
@@ -22,6 +29,11 @@ interface RawFolderRow {
   readonly is_git_repo: number;
   readonly is_worktree: number;
   readonly opened_at_ms: number;
+}
+
+interface RawEditRow {
+  readonly rev: number;
+  readonly changes: string;
 }
 
 interface RawBufferRow {
@@ -55,10 +67,18 @@ CREATE TABLE IF NOT EXISTS recovery_buffers (
   rev INTEGER NOT NULL,
   updated_at_ms INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS recovery_edits (
+  uri TEXT NOT NULL,
+  rev INTEGER NOT NULL,
+  changes TEXT NOT NULL,
+  PRIMARY KEY (uri, rev)
+);
 `;
 
 export class RecoveryStore {
   private readonly database: DatabaseSync;
+  private readonly lastRecordedRevs = new Map<DocumentUri, number>();
 
   constructor(databasePath: string) {
     fs.mkdirSync(path.dirname(databasePath), { recursive: true });
@@ -104,6 +124,26 @@ export class RecoveryStore {
   }
 
   saveRecoveryBuffer(record: PersistedRecoveryBuffer): void {
+    this.lastRecordedRevs.delete(record.uri);
+    this.runInTransaction(() => {
+      this.replaceRecoveryBuffer(record);
+      this.deleteRecoveryEdits(record.uri);
+    });
+    this.lastRecordedRevs.set(record.uri, record.rev);
+  }
+
+  appendRecoveryEdit(uri: DocumentUri, rev: number, changes: readonly TextChange[]): boolean {
+    if (this.lastRecordedRevs.get(uri) !== rev - 1) {
+      return false;
+    }
+    this.database
+      .prepare("INSERT INTO recovery_edits (uri, rev, changes) VALUES (?, ?, ?)")
+      .run(uri, rev, JSON.stringify(changes));
+    this.lastRecordedRevs.set(uri, rev);
+    return true;
+  }
+
+  private replaceRecoveryBuffer(record: PersistedRecoveryBuffer): void {
     const statement = this.database.prepare(`
       INSERT INTO recovery_buffers (
         uri, content, last_saved_content, line_ending, has_bom, dirty, rev, updated_at_ms
@@ -145,11 +185,30 @@ export class RecoveryStore {
   }
 
   deleteRecoveryBuffer(uri: DocumentUri): void {
-    this.database.prepare("DELETE FROM recovery_buffers WHERE uri = ?").run(uri);
+    this.lastRecordedRevs.delete(uri);
+    this.runInTransaction(() => {
+      this.database.prepare("DELETE FROM recovery_buffers WHERE uri = ?").run(uri);
+      this.deleteRecoveryEdits(uri);
+    });
   }
 
   close(): void {
     this.database.close();
+  }
+
+  private deleteRecoveryEdits(uri: DocumentUri): void {
+    this.database.prepare("DELETE FROM recovery_edits WHERE uri = ?").run(uri);
+  }
+
+  private runInTransaction(work: () => void): void {
+    this.database.exec("BEGIN IMMEDIATE");
+    try {
+      work();
+      this.database.exec("COMMIT");
+    } catch (error) {
+      this.database.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   private mapFolderRow(row: RawFolderRow): PersistedFolderRecord {
@@ -164,14 +223,23 @@ export class RecoveryStore {
   }
 
   private mapBufferRow(row: RawBufferRow): PersistedRecoveryBuffer {
+    const edits = this.database
+      .prepare("SELECT rev, changes FROM recovery_edits WHERE uri = ? ORDER BY rev ASC")
+      .all(row.uri) as unknown as RawEditRow[];
+    let text: Text = RopeText.of(row.content);
+    for (const edit of edits) {
+      text = text.apply(
+        createChangeSet(text.length, JSON.parse(edit.changes) as readonly TextChange[]),
+      );
+    }
     return {
       uri: row.uri as DocumentUri,
-      content: row.content,
+      content: text.toString(),
       knownFileText: row.last_saved_content,
       lineEnding: row.line_ending as LineEnding,
       hasBom: row.has_bom === 1,
       dirty: row.dirty === 1,
-      rev: row.rev,
+      rev: edits[edits.length - 1]?.rev ?? row.rev,
       updatedAtMs: row.updated_at_ms,
     };
   }

@@ -1,6 +1,7 @@
 import { computeMinimalChangeSet } from "../diff/minimal-diff.ts";
 import { createChangeSet } from "../text/change-set.ts";
-import { StringText, detectSaveLineEnding, normalizeLineEndings } from "../text/string-text.ts";
+import { detectSaveLineEnding, normalizeLineEndings } from "../text/line-endings.ts";
+import { RopeText } from "../text/rope-text.ts";
 import type {
   ChangeSet,
   DocumentUri,
@@ -49,7 +50,7 @@ function resolveSaveLineEnding(content: string, lineEnding?: LineEnding): SaveLi
 }
 
 export function isDirty(state: DocumentState): boolean {
-  return state.text.toString() !== state.knownFileText;
+  return !state.text.equals(state.knownFileText);
 }
 
 export interface CreateDocumentOptions {
@@ -66,12 +67,12 @@ export interface CreateDocumentOptions {
 export function createDocumentState(options: CreateDocumentOptions): DocumentState {
   const normalizedContent = normalizeLineEndings(options.content);
   const lineEnding = resolveSaveLineEnding(options.content, options.lineEnding);
-  const text = StringText.of(normalizedContent);
+  const text = RopeText.of(normalizedContent);
   const rev = options.initialRev ?? 0;
   const knownFileText =
     options.knownFileText !== undefined
-      ? normalizeLineEndings(options.knownFileText)
-      : normalizedContent;
+      ? RopeText.of(normalizeLineEndings(options.knownFileText))
+      : text;
 
   return {
     uri: options.uri,
@@ -396,13 +397,13 @@ export function applyDiskUpdate(
         readOnly: format.readOnly,
         lineEnding: format.lineEnding,
         hasBom: format.hasBom,
-        knownFileText: normalizedDisk,
+        knownFileText: state.text,
         diskConflict: undefined,
       },
     };
   }
 
-  if (normalizedDisk === state.knownFileText) {
+  if (normalizedDisk === state.knownFileText.toString()) {
     if (state.diskConflict === undefined && format.formatUnchanged) {
       return { kind: "unchanged", state };
     }
@@ -450,7 +451,7 @@ export function applyDiskUpdate(
     readOnly: format.readOnly,
     lineEnding: format.lineEnding,
     hasBom: format.hasBom,
-    knownFileText: normalizedDisk,
+    knownFileText: editResult.state.text,
     diskConflict: undefined,
   };
   return { kind: "applied", state: nextState, commit: editResult.commit };
@@ -581,13 +582,13 @@ export function updateActorSelection(
 }
 
 export function markDocumentSaved(state: DocumentState): DocumentState {
-  return markDocumentSavedAt(state, state.text.toString());
+  return markDocumentSavedAt(state, state.text);
 }
 
-export function markDocumentSavedAt(state: DocumentState, savedContent: string): DocumentState {
+export function markDocumentSavedAt(state: DocumentState, savedText: Text): DocumentState {
   return {
     ...state,
-    knownFileText: normalizeLineEndings(savedContent),
+    knownFileText: savedText,
     diskConflict: undefined,
   };
 }
@@ -600,7 +601,7 @@ export function replaceTextWithDiskContent(
 ): DiskUpdateOutcome {
   const asIfCurrentTextWereSaved: DocumentState = {
     ...state,
-    knownFileText: state.text.toString(),
+    knownFileText: state.text,
     diskConflict: undefined,
   };
   return applyDiskUpdate(asIfCurrentTextWereSaved, rawDiskContent, timestampMs, options);
@@ -636,7 +637,7 @@ export function resolveDiskConflictKeepBuffer(state: DocumentState): DocumentSta
   }
   return {
     ...state,
-    knownFileText: state.diskConflict.diskContent,
+    knownFileText: RopeText.of(state.diskConflict.diskContent),
     diskConflict: undefined,
   };
 }

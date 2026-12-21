@@ -1,5 +1,6 @@
 export type {
   ChangeSet,
+  CodeUnits,
   DocumentScheme,
   DocumentUri,
   LineEnding,
@@ -11,12 +12,12 @@ export type {
   TextChange,
 } from "./text/types.ts";
 export { createChangeSet } from "./text/change-set.ts";
+export { RopeText } from "./text/rope-text.ts";
 export {
-  StringText,
   detectLineEnding,
   detectSaveLineEnding,
   normalizeLineEndings,
-} from "./text/string-text.ts";
+} from "./text/line-endings.ts";
 export { computeMinimalChangeSet } from "./diff/minimal-diff.ts";
 export {
   DISK_ACTOR_ID,

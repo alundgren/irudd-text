@@ -1,5 +1,5 @@
 import {
-  StringText,
+  RopeText,
   computeMinimalChangeSet,
   normalizeLineEndings,
   type Text,
@@ -69,7 +69,7 @@ function translateMatchEdit(
   }
   const from = positions[matchIndex]!;
   const normalizedNew = normalizeLineEndings(edit.newText);
-  const diff = computeMinimalChangeSet(StringText.of(normalizedOld), normalizedNew);
+  const diff = computeMinimalChangeSet(RopeText.of(normalizedOld), normalizedNew);
   const changes = diff.toChanges().map((change) => ({
     from: from + change.from,
     to: from + change.to,
