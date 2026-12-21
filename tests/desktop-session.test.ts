@@ -161,4 +161,32 @@ describe("desktop session against a real in-process authority", () => {
     expect(editor.typeText("ignored")).toBe(false);
     expect(editor.editorText()).toBe(THREE_LINES);
   });
+
+  it("undoes text typed before undo and keeps text typed right after while typing is unconfirmed", async () => {
+    const editor = await openEditor();
+
+    editor.typeText("A");
+    const undoing = editor.session.undo();
+    editor.typeText("B");
+    await undoing;
+    await editor.controller().whenSettled();
+
+    expect(editor.editorText()).toBe(`B${THREE_LINES}`);
+  });
+
+  it("does not merge buffered typing across an undo barrier or drop repeated undo interleavings", async () => {
+    const editor = await openEditor();
+
+    editor.typeText("A1");
+    editor.typeText("A2");
+    const firstUndo = editor.session.undo();
+    editor.typeText("B");
+    const secondUndo = editor.session.undo();
+    editor.typeText("C");
+    await firstUndo;
+    await secondUndo;
+    await editor.controller().whenSettled();
+
+    expect(editor.editorText()).toBe(`C${THREE_LINES}`);
+  });
 });

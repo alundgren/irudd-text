@@ -242,4 +242,12 @@ export const WINDOW_TIMING_CASES: readonly WindowTimingCase[] = [
       { kind: "deliverNamed", clockAdvanceMs: 1500, label: "event active_buffer_changed" },
     ],
   },
+  {
+    name: "keeps text typed after undo is pressed while earlier typing is still unconfirmed",
+    steps: [
+      { kind: "humanType", clockAdvanceMs: 0, positionFraction: 0, newline: false },
+      { kind: "humanMenu", clockAdvanceMs: 0, menu: "undo" },
+      { kind: "humanType", clockAdvanceMs: 0, positionFraction: 0, newline: false },
+    ],
+  },
 ];

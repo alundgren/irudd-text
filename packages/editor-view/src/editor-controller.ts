@@ -4,11 +4,14 @@ import {
   createChangeSet,
   createOptimisticReplica,
   createSelection,
+  hasPendingReplicaEdits,
   normalizeSelection,
+  queueReplicaBarrier,
   reconcileAuthorityCommit,
   resyncReplica,
   setReplicaSelection,
   takeOutboundReplicaEdit,
+  takeReplicaBarrier,
   type DocumentUri,
   type OptimisticReplica,
   type OutboundLocalEdit,
@@ -41,6 +44,13 @@ export interface EditorControllerOptions {
   readonly onRequestResync: () => void;
 }
 
+interface QueuedOrderedAction {
+  readonly id: string;
+  readonly run: () => Promise<void>;
+  readonly resolve: () => void;
+  readonly reject: (error: unknown) => void;
+}
+
 export class EditorController {
   readonly uri: DocumentUri;
   private readOnlyFlag: boolean;
@@ -54,7 +64,10 @@ export class EditorController {
     | { readonly content: string; readonly rev: number; readonly selection?: SelectionRange }
     | undefined;
   private readonly settleWaiters: Array<() => void> = [];
+  private readonly queuedActions = new Map<string, QueuedOrderedAction>();
+  private inFlightAction: QueuedOrderedAction | undefined;
   private nextEditSequence = 1;
+  private nextActionSequence = 1;
 
   constructor(options: EditorControllerOptions) {
     this.uri = options.uri;
@@ -90,7 +103,15 @@ export class EditorController {
   }
 
   get hasPendingEdits(): boolean {
-    return this.replica.inFlight !== undefined || this.replica.buffered !== undefined;
+    return (
+      this.replica.inFlight !== undefined ||
+      this.replica.pending.length > 0 ||
+      this.inFlightAction !== undefined
+    );
+  }
+
+  get hasUnconfirmedLocalEdits(): boolean {
+    return hasPendingReplicaEdits(this.replica);
   }
 
   setReadOnly(readOnly: boolean): void {
@@ -103,6 +124,17 @@ export class EditorController {
     }
     return new Promise<void>((resolve) => {
       this.settleWaiters.push(resolve);
+    });
+  }
+
+  enqueueOrderedAction(run: () => Promise<void>): Promise<void> {
+    const id = String(this.nextActionSequence++);
+    return new Promise<void>((resolve, reject) => {
+      this.queuedActions.set(id, { id, run, resolve, reject });
+      this.replica = queueReplicaBarrier(this.replica, id);
+      if (!this.composing) {
+        this.flushOutbound();
+      }
     });
   }
 
@@ -152,6 +184,7 @@ export class EditorController {
       for (const commit of commitsAfterResync) {
         this.applyCommitNow(commit);
       }
+      this.dropQueuedActions();
       this.notifySettledIfIdle();
       return true;
     }
@@ -276,6 +309,7 @@ export class EditorController {
     this.queuedCommits = [];
     this.pendingResync = undefined;
     this.replica = resyncReplica(content, rev, selection ?? this.replica.selection);
+    this.dropQueuedActions();
     this.notifySettledIfIdle();
   }
 
@@ -318,12 +352,71 @@ export class EditorController {
   }
 
   private flushOutbound(): void {
+    if (
+      this.composing ||
+      this.inFlightAction !== undefined ||
+      this.replica.inFlight !== undefined
+    ) {
+      return;
+    }
     const clientEditId = `${this.sessionPrefix}-${this.nextEditSequence}`;
     const taken = takeOutboundReplicaEdit(this.replica, clientEditId);
     if (taken.outbound) {
       this.nextEditSequence++;
       this.replica = taken.replica;
       this.onSendEdit(taken.outbound);
+      return;
+    }
+    const barrier = takeReplicaBarrier(this.replica);
+    if (barrier.barrierId === undefined) {
+      return;
+    }
+    this.replica = barrier.replica;
+    const entry = this.queuedActions.get(barrier.barrierId);
+    if (!entry) {
+      this.flushOutbound();
+      return;
+    }
+    this.queuedActions.delete(barrier.barrierId);
+    this.startInFlightAction(entry);
+  }
+
+  private startInFlightAction(entry: QueuedOrderedAction): void {
+    this.inFlightAction = entry;
+    let execution: Promise<void>;
+    try {
+      execution = Promise.resolve(entry.run());
+    } catch (error) {
+      execution = Promise.reject(error);
+    }
+    void execution.then(
+      () => {
+        this.completeInFlightAction(entry);
+        entry.resolve();
+      },
+      (error: unknown) => {
+        this.completeInFlightAction(entry);
+        entry.reject(error);
+      },
+    );
+  }
+
+  private completeInFlightAction(entry: QueuedOrderedAction): void {
+    if (this.inFlightAction === entry) {
+      this.inFlightAction = undefined;
+    }
+    this.flushOutbound();
+    this.notifySettledIfIdle();
+  }
+
+  private dropQueuedActions(): void {
+    if (this.queuedActions.size === 0) {
+      return;
+    }
+    const pending = [...this.queuedActions.values()];
+    this.queuedActions.clear();
+    for (const entry of pending) {
+      entry.resolve();
     }
   }
 

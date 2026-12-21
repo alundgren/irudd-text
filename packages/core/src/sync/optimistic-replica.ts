@@ -16,13 +16,33 @@ export interface OutboundLocalEdit {
   readonly changes: readonly TextChange[];
 }
 
+export type PendingReplicaItem =
+  | { readonly kind: "edit"; readonly changeSet: ChangeSet }
+  | { readonly kind: "barrier"; readonly barrierId: string };
+
 export interface OptimisticReplica {
   readonly baseRev: number;
   readonly baseText: Text;
   readonly displayText: Text;
   readonly inFlight: InFlightLocalEdit | undefined;
   readonly buffered: ChangeSet | undefined;
+  readonly pending: readonly PendingReplicaItem[];
   readonly selection: SelectionRange;
+}
+
+function firstBufferedEdit(pending: readonly PendingReplicaItem[]): ChangeSet | undefined {
+  const first = pending[0];
+  return first?.kind === "edit" ? first.changeSet : undefined;
+}
+
+function applyPendingEdits(text: Text, pending: readonly PendingReplicaItem[]): Text {
+  let result = text;
+  for (const item of pending) {
+    if (item.kind === "edit") {
+      result = result.apply(item.changeSet);
+    }
+  }
+  return result;
 }
 
 export function createOptimisticReplica(
@@ -37,6 +57,7 @@ export function createOptimisticReplica(
     displayText: text,
     inFlight: undefined,
     buffered: undefined,
+    pending: [],
     selection: clampSelection(selection, text.length),
   };
 }
@@ -58,16 +79,40 @@ export function applyLocalReplicaEdit(
   const nextSelection = options.selectionAfter
     ? clampSelection(options.selectionAfter, nextDisplay.length)
     : mapSelection(replica.selection, changeSet);
-  const nextBuffered = replica.buffered ? replica.buffered.compose(changeSet) : changeSet;
+  const nextPending = [...replica.pending];
+  const last = nextPending[nextPending.length - 1];
+  if (last?.kind === "edit") {
+    const merged = last.changeSet.compose(changeSet);
+    if (merged.empty) {
+      nextPending.pop();
+    } else {
+      nextPending[nextPending.length - 1] = { kind: "edit", changeSet: merged };
+    }
+  } else if (!changeSet.empty) {
+    nextPending.push({ kind: "edit", changeSet });
+  }
 
   return {
     changeSet,
     replica: {
       ...replica,
       displayText: nextDisplay,
-      buffered: nextBuffered.empty ? undefined : nextBuffered,
+      buffered: firstBufferedEdit(nextPending),
+      pending: nextPending,
       selection: nextSelection,
     },
+  };
+}
+
+export function queueReplicaBarrier(
+  replica: OptimisticReplica,
+  barrierId: string,
+): OptimisticReplica {
+  const nextPending: PendingReplicaItem[] = [...replica.pending, { kind: "barrier", barrierId }];
+  return {
+    ...replica,
+    buffered: firstBufferedEdit(nextPending),
+    pending: nextPending,
   };
 }
 
@@ -78,26 +123,52 @@ export function takeOutboundReplicaEdit(
   readonly replica: OptimisticReplica;
   readonly outbound: OutboundLocalEdit | undefined;
 } {
-  if (replica.inFlight !== undefined || replica.buffered === undefined || replica.buffered.empty) {
+  const first = replica.pending[0];
+  if (replica.inFlight !== undefined || first?.kind !== "edit" || first.changeSet.empty) {
     return { replica, outbound: undefined };
   }
+  const remaining = replica.pending.slice(1);
   const inFlight: InFlightLocalEdit = {
     clientEditId,
     baseRev: replica.baseRev,
-    changeSet: replica.buffered,
+    changeSet: first.changeSet,
   };
   return {
     replica: {
       ...replica,
       inFlight,
-      buffered: undefined,
+      buffered: firstBufferedEdit(remaining),
+      pending: remaining,
     },
     outbound: {
       clientEditId,
       baseRev: replica.baseRev,
-      changes: replica.buffered.toChanges(),
+      changes: first.changeSet.toChanges(),
     },
   };
+}
+
+export function takeReplicaBarrier(replica: OptimisticReplica): {
+  readonly replica: OptimisticReplica;
+  readonly barrierId: string | undefined;
+} {
+  const first = replica.pending[0];
+  if (replica.inFlight !== undefined || first?.kind !== "barrier") {
+    return { replica, barrierId: undefined };
+  }
+  const remaining = replica.pending.slice(1);
+  return {
+    replica: {
+      ...replica,
+      buffered: firstBufferedEdit(remaining),
+      pending: remaining,
+    },
+    barrierId: first.barrierId,
+  };
+}
+
+export function hasPendingReplicaEdits(replica: OptimisticReplica): boolean {
+  return replica.inFlight !== undefined || replica.pending.some((item) => item.kind === "edit");
 }
 
 export function reconcileAuthorityCommit(
@@ -119,20 +190,20 @@ export function reconcileAuthorityCommit(
     commit.clientEditId !== undefined &&
     replica.inFlight.clientEditId === commit.clientEditId
   ) {
-    const nextDisplay = replica.buffered ? nextBaseText.apply(replica.buffered) : nextBaseText;
+    const nextDisplay = applyPendingEdits(nextBaseText, replica.pending);
     return {
       baseRev: commit.rev,
       baseText: nextBaseText,
       displayText: nextDisplay,
       inFlight: undefined,
-      buffered: replica.buffered,
+      buffered: firstBufferedEdit(replica.pending),
+      pending: replica.pending,
       selection: clampSelection(replica.selection, nextDisplay.length),
     };
   }
 
   let incoming = commit.changeSet;
   let nextInFlight = replica.inFlight;
-  let nextBuffered = replica.buffered;
   let nextDisplay = nextBaseText;
 
   if (nextInFlight !== undefined) {
@@ -145,12 +216,17 @@ export function reconcileAuthorityCommit(
     nextDisplay = nextDisplay.apply(mappedInFlight);
   }
 
-  if (nextBuffered !== undefined) {
-    const mappedBuffered = nextBuffered.map(incoming, 1);
-    incoming = incoming.map(nextBuffered, -1);
-    nextBuffered = mappedBuffered.empty ? undefined : mappedBuffered;
-    if (nextBuffered !== undefined) {
-      nextDisplay = nextDisplay.apply(nextBuffered);
+  const nextPending: PendingReplicaItem[] = [];
+  for (const item of replica.pending) {
+    if (item.kind === "barrier") {
+      nextPending.push(item);
+      continue;
+    }
+    const mapped = item.changeSet.map(incoming, 1);
+    incoming = incoming.map(item.changeSet, -1);
+    if (!mapped.empty) {
+      nextPending.push({ kind: "edit", changeSet: mapped });
+      nextDisplay = nextDisplay.apply(mapped);
     }
   }
 
@@ -159,7 +235,8 @@ export function reconcileAuthorityCommit(
     baseText: nextBaseText,
     displayText: nextDisplay,
     inFlight: nextInFlight,
-    buffered: nextBuffered,
+    buffered: firstBufferedEdit(nextPending),
+    pending: nextPending,
     selection: mapSelection(replica.selection, incoming),
   };
 }

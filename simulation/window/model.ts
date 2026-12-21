@@ -30,7 +30,11 @@ export class WindowModel {
     this.typedCharactersByBuffer.delete(uri);
   }
 
-  recordHistoryOrReloadRequested(uri: DocumentUri): void {
+  recordHistoryRequested(uri: DocumentUri): void {
+    this.typedCharactersByBuffer.delete(uri);
+  }
+
+  recordReloadRequested(uri: DocumentUri): void {
     this.typedCharactersByBuffer.delete(uri);
     this.buffersWhereTypingMayBeReplaced.add(uri);
   }

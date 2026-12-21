@@ -441,7 +441,7 @@ export class WindowWorld {
   private humanMenu(step: StepOf<"humanMenu">): void {
     const shownUri = this.window?.status?.uri;
     if ((step.menu === "undo" || step.menu === "redo") && shownUri !== undefined) {
-      this.model.recordHistoryOrReloadRequested(shownUri);
+      this.model.recordHistoryRequested(shownUri);
     }
     for (const listener of this.menuListeners) {
       listener(step.menu);
@@ -454,7 +454,7 @@ export class WindowWorld {
       return;
     }
     if (step.resolution === "reload_disk") {
-      this.model.recordHistoryOrReloadRequested(status.uri);
+      this.model.recordReloadRequested(status.uri);
     }
     void this.window?.session.resolveDiskConflict(step.resolution);
   }
