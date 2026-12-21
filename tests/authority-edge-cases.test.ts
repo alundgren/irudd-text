@@ -553,3 +553,110 @@ describe("line endings changed by another program", () => {
     }
   });
 });
+
+describe("read-only binary files and disk sync", () => {
+  const prepend = (
+    authority: AuthorityService,
+    uri: Parameters<AuthorityService["applyRawChanges"]>[0]["uri"],
+    baseRev: number,
+    insert: string,
+  ) =>
+    authority.applyRawChanges({
+      uri,
+      actorId: HUMAN_ACTOR_ID,
+      baseRev,
+      changes: [{ from: 0, to: 0, insert }],
+    });
+
+  it("syncs content and readOnly both ways between binary and plain text via sync or reload", async () => {
+    const root = await makeTempDir("irudd-ro-sync-");
+    const authority = new AuthorityService({
+      stateDir: path.join(root, "state"),
+      enableDiskWatcher: false,
+    });
+    try {
+      for (const action of ["sync", "reload"] as const) {
+        const filePath = path.join(root, `sample-${action}.bin`);
+        await fs.writeFile(filePath, Buffer.from([0x62, 0x61, 0x64, 0x00]));
+        const opened = await authority.openFile(filePath);
+        expect(opened.readOnly).toBe(true);
+        await fs.writeFile(filePath, "good\n", "utf8");
+        if (action === "sync") await authority.syncFileFromDisk(opened.uri);
+        else await authority.resolveDiskConflict(opened.uri, "reload_disk");
+
+        const snapshot = authority.getBufferSnapshot(opened.uri)!;
+        expect(snapshot.content).toBe("good\n");
+        expect(snapshot.summary.readOnly).toBe(false);
+        expect(prepend(authority, opened.uri, snapshot.summary.rev, "ok-").applied).toBe(true);
+        expect((await authority.saveBuffer(opened.uri)).saved).toBe(true);
+        expect(await fs.readFile(filePath, "utf8")).toBe("ok-good\n");
+      }
+
+      const textPath = path.join(root, "turns-binary.txt");
+      await fs.writeFile(textPath, "a\nb\n", "utf8");
+      const openedText = await authority.openFile(textPath);
+      await fs.writeFile(textPath, Buffer.from([0x61, 0x00, 0x62]));
+      await authority.syncFileFromDisk(openedText.uri);
+
+      const binSnapshot = authority.getBufferSnapshot(openedText.uri)!;
+      expect(binSnapshot.content).toBe("a\0b");
+      expect(binSnapshot.summary.readOnly).toBe(true);
+      expect(prepend(authority, openedText.uri, binSnapshot.summary.rev, "x").applied).toBe(false);
+      expect((await authority.saveBuffer(openedText.uri, { force: true })).saved).toBe(false);
+    } finally {
+      authority.close();
+    }
+  });
+
+  it("keeps dirty text editable on binary conflict, supports reload/keep, and recovers across restart", async () => {
+    const root = await makeTempDir("irudd-dirty-to-bin-");
+    const stateDir = path.join(root, "state");
+    const authority = new AuthorityService({ stateDir, enableDiskWatcher: false });
+    const restartPath = path.join(root, "restart.txt");
+    try {
+      for (const resolution of ["reload_disk", "keep_buffer"] as const) {
+        const filePath = path.join(root, `${resolution}.txt`);
+        await fs.writeFile(filePath, "a\nb\n", "utf8");
+        const opened = await authority.openFile(filePath);
+        prepend(authority, opened.uri, opened.rev, "draft-");
+        await fs.writeFile(filePath, Buffer.from([0x61, 0x00, 0x62]));
+        await authority.syncFileFromDisk(opened.uri);
+
+        const conflicted = authority.getBufferSnapshot(opened.uri)!;
+        expect(conflicted.content).toBe("draft-a\nb\n");
+        expect(conflicted.summary.readOnly).toBe(false);
+        expect(conflicted.summary.hasDiskConflict).toBe(true);
+
+        const resolved = await authority.resolveDiskConflict(opened.uri, resolution);
+        expect(resolved.hasDiskConflict).toBe(false);
+        if (resolution === "reload_disk") {
+          expect(resolved.readOnly).toBe(true);
+          expect(authority.getBufferSnapshot(opened.uri)?.content).toBe("a\0b");
+        } else {
+          expect(resolved.readOnly).toBe(false);
+          await authority.syncFileFromDisk(opened.uri);
+          expect(authority.getBufferSnapshot(opened.uri)?.summary.readOnly).toBe(false);
+          expect((await authority.saveBuffer(opened.uri)).saved).toBe(true);
+          expect(await fs.readFile(filePath, "utf8")).toBe("draft-a\nb\n");
+        }
+      }
+      await fs.writeFile(restartPath, "a\nb\n", "utf8");
+      const openedRestart = await authority.openFile(restartPath);
+      prepend(authority, openedRestart.uri, openedRestart.rev, "draft-");
+    } finally {
+      authority.close();
+    }
+
+    await fs.writeFile(restartPath, Buffer.from([0x61, 0x00, 0x62]));
+    const after = new AuthorityService({ stateDir, enableDiskWatcher: false });
+    try {
+      const reopened = await after.openFile(restartPath);
+      expect(reopened.recoveredFromStore).toBe(true);
+      expect(reopened.readOnly).toBe(false);
+      expect(after.getBufferSnapshot(reopened.uri)?.content).toBe("draft-a\nb\n");
+      expect(after.getBufferSnapshot(reopened.uri)?.summary.hasDiskConflict).toBe(true);
+    } finally {
+      after.close();
+    }
+  });
+});

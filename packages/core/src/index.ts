@@ -69,6 +69,7 @@ export {
   undoActor,
   updateActorSelection,
   type CreateDocumentOptions,
+  type DiskUpdateOptions,
   type DiskUpdateOutcome,
   type UndoRedoOutcome,
 } from "./state/document-state.ts";

@@ -36,6 +36,26 @@ interface EditBase {
   readonly from: number;
   readonly to: number;
 }
+
+interface DiskSnapshot {
+  readonly rawBytes: Buffer;
+  readonly text: string;
+  readonly readOnly: boolean;
+}
+
+function decodeDiskBytes(rawBytes: Buffer): DiskSnapshot {
+  const hasNul = rawBytes.includes(0);
+  try {
+    const decoded = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(rawBytes);
+    const withoutBom = decoded.startsWith("\uFEFF") ? decoded.slice(1) : decoded;
+    return { rawBytes, text: withUnixLineEndings(withoutBom), readOnly: hasNul };
+  } catch {
+    const decoded = new TextDecoder("utf-8", { fatal: false, ignoreBOM: true }).decode(rawBytes);
+    const withoutBom = decoded.startsWith("\uFEFF") ? decoded.slice(1) : decoded;
+    return { rawBytes, text: withUnixLineEndings(withoutBom), readOnly: true };
+  }
+}
+
 type StepOf<Kind extends AuthorityStep["kind"]> = Extract<AuthorityStep, { readonly kind: Kind }>;
 
 class AuthorityWorld {
@@ -45,7 +65,12 @@ class AuthorityWorld {
   private failureInsideEvent: unknown;
   private readonly openedContentByUri = new Map<
     DocumentUri,
-    { readonly loadId: string; readonly rev: number; readonly content: string }
+    {
+      readonly loadId: string;
+      readonly rev: number;
+      readonly content: string;
+      readonly readOnly: boolean;
+    }
   >();
 
   private readonly root: string;
@@ -133,6 +158,11 @@ class AuthorityWorld {
       () =>
         `The conflict flag should be ${shouldHaveConflict} (file text that raised it: ${quote(file.fileTextThatRaisedConflict)}), got ${summary.hasDiskConflict}.`,
     );
+    requireRule(
+      summary.readOnly === model.readOnly && model.announcedReadOnly === model.readOnly,
+      () =>
+        `readOnly should be ${model.readOnly}, got snapshot=${summary.readOnly} announced=${model.announcedReadOnly}.`,
+    );
   }
 
   private startAuthority(): AuthorityService {
@@ -156,7 +186,15 @@ class AuthorityWorld {
         loadId: event.buffer.loadId,
         rev: event.buffer.rev,
         content: event.content,
+        readOnly: event.buffer.readOnly,
       });
+      return;
+    }
+    if (event.kind === "buffer_status_changed") {
+      const model = this.files.find((file) => file.buffer?.uri === event.uri)?.buffer;
+      if (model) {
+        model.announcedReadOnly = event.readOnly;
+      }
       return;
     }
     if (event.kind !== "buffer_committed") {
@@ -176,8 +214,8 @@ class AuthorityWorld {
     return snapshot;
   }
 
-  private async readDisk(file: FileModel): Promise<string> {
-    return fs.readFile(file.path, "utf8");
+  private async readDisk(file: FileModel): Promise<DiskSnapshot> {
+    return decodeDiskBytes(await fs.readFile(file.path));
   }
 
   private async dispatch(step: AuthorityStep): Promise<void> {
@@ -191,7 +229,8 @@ class AuthorityWorld {
       return;
     }
     if (step.kind === "externalWrite") {
-      await fs.writeFile(file.path, step.content, "utf8");
+      const data = typeof step.content === "string" ? step.content : Buffer.from(step.content);
+      await fs.writeFile(file.path, data);
       return;
     }
     const model = file.buffer;
@@ -234,7 +273,7 @@ class AuthorityWorld {
   }
 
   private async open(file: FileModel): Promise<void> {
-    const disk = withUnixLineEndings(await this.readDisk(file));
+    const disk = await this.readDisk(file);
     const result = await this.authority.openFile(file.path, { activate: false });
     if (file.buffer) {
       requireRule(
@@ -255,9 +294,11 @@ class AuthorityWorld {
         loadId: result.loadId,
         rev: opened.rev,
         content: opened.content,
+        readOnly: opened.readOnly,
         recoveredFromStore: result.recoveredFromStore === true,
       },
-      disk,
+      disk.text,
+      disk.readOnly,
     );
   }
 
@@ -304,6 +345,11 @@ class AuthorityWorld {
       selectionAfter: madeAgainstCurrentText ? createSelection(caretAfter, caretAfter) : undefined,
       groupable: step.groupable,
     });
+    if (model.readOnly) {
+      requireRule(!outcome.applied, () => "Human typing on a read-only buffer was accepted.");
+      this.requireTextAfterEdit(model, "Refused human typing", model.text);
+      return;
+    }
     requireRule(
       outcome.applied,
       () => `Human typing against rev ${baseRev} was refused: ${outcome.error}`,
@@ -344,6 +390,11 @@ class AuthorityWorld {
       );
       return;
     }
+    if (model.readOnly) {
+      requireRule(!outcome.applied, () => "An agent edit on a read-only buffer was accepted.");
+      this.requireTextAfterEdit(model, "Refused agent edit", model.text);
+      return;
+    }
     if (madeAgainstCurrentText) {
       requireRule(
         outcome.applied,
@@ -373,6 +424,13 @@ class AuthorityWorld {
     } finally {
       this.historyActionInProgress = undefined;
     }
+    if (model.readOnly) {
+      requireRule(
+        !applied,
+        () => `${actorId} ran ${step.kind} on a read-only buffer and it was accepted.`,
+      );
+      return;
+    }
     if (expectation === undefined) {
       return;
     }
@@ -397,41 +455,61 @@ class AuthorityWorld {
 
   private async save(file: FileModel, model: BufferModel, step: StepOf<"save">): Promise<void> {
     const textBefore = model.text;
-    const rawDiskBefore = await this.readDisk(file);
-    const diskBefore = withUnixLineEndings(rawDiskBefore);
-    const mustRefuse = saveMustRefuse(file, diskBefore, step.force);
+    const diskBefore = await this.readDisk(file);
+    const mustRefuseForConflict =
+      !model.readOnly && saveMustRefuse(file, diskBefore.text, step.force);
 
     const result = await this.authority.saveBuffer(model.uri, { force: step.force });
-    const rawDiskAfter = await this.readDisk(file);
+    const diskAfter = await this.readDisk(file);
 
-    if (mustRefuse) {
+    if (model.readOnly) {
       requireRule(
-        !result.saved && result.conflict && rawDiskAfter === rawDiskBefore,
+        !result.saved && !result.conflict && diskAfter.rawBytes.equals(diskBefore.rawBytes),
         () =>
-          `Save had to refuse because the file changed to ${quote(rawDiskBefore)} behind the editor. Result ${JSON.stringify(result)}, file now ${quote(rawDiskAfter)}.`,
+          `Save on a read-only buffer had to refuse without conflict or modifying the file. Result ${JSON.stringify(result)}.`,
       );
-      recordSaveRefused(file, diskBefore);
+      return;
+    }
+    if (mustRefuseForConflict) {
+      requireRule(
+        !result.saved && result.conflict && diskAfter.rawBytes.equals(diskBefore.rawBytes),
+        () =>
+          `Save had to refuse because the file changed to ${quote(diskBefore.text)} behind the editor. Result ${JSON.stringify(result)}, file now ${quote(diskAfter.text)}.`,
+      );
+      recordSaveRefused(file, diskBefore.text);
       return;
     }
     requireRule(
-      result.saved && withUnixLineEndings(rawDiskAfter) === textBefore,
+      result.saved && diskAfter.text === textBefore,
       () =>
-        `Save had to write ${quote(textBefore)}. Result ${JSON.stringify(result)}, file now ${quote(rawDiskAfter)}.`,
+        `Save had to write ${quote(textBefore)}. Result ${JSON.stringify(result)}, file now ${quote(diskAfter.text)}.`,
     );
     recordSaved(file, textBefore);
   }
 
   private async syncFromDisk(file: FileModel, model: BufferModel): Promise<void> {
     const textBefore = model.text;
-    const disk = withUnixLineEndings(await this.readDisk(file));
-    const expectedText = recordFileRead(file, textBefore, disk);
+    const disk = await this.readDisk(file);
+    const { expectedText, expectedReadOnly } = recordFileRead(
+      file,
+      textBefore,
+      model.readOnly,
+      disk.text,
+      disk.readOnly,
+    );
+    model.readOnly = expectedReadOnly;
 
     await this.authority.syncFileFromDisk(model.uri);
-    const content = this.snapshotOf(model).content;
-    requireRule(content === expectedText, () =>
+    const snapshot = this.snapshotOf(model);
+    requireRule(snapshot.content === expectedText, () =>
       expectedText === textBefore
-        ? `A file change to ${quote(disk)} replaced the buffer text ${quote(textBefore)} with ${quote(content)}.`
-        : `A saved buffer must follow the file to ${quote(disk)}, got ${quote(content)}.`,
+        ? `A file change to ${quote(disk.text)} replaced the buffer text ${quote(textBefore)} with ${quote(snapshot.content)}.`
+        : `A saved buffer must follow the file to ${quote(disk.text)}, got ${quote(snapshot.content)}.`,
+    );
+    requireRule(
+      snapshot.summary.readOnly === expectedReadOnly,
+      () =>
+        `After syncing from disk, readOnly should be ${expectedReadOnly}, got ${snapshot.summary.readOnly}.`,
     );
   }
 
@@ -441,23 +519,25 @@ class AuthorityWorld {
     step: StepOf<"resolveConflict">,
   ): Promise<void> {
     const textBefore = model.text;
-    const disk = withUnixLineEndings(await this.readDisk(file));
+    const disk = await this.readDisk(file);
     await this.authority.resolveDiskConflict(model.uri, step.resolution);
-    const content = this.snapshotOf(model).content;
+    const snapshot = this.snapshotOf(model);
 
     if (step.resolution === "keep_buffer") {
       requireRule(
-        content === textBefore,
-        () => `Keeping the buffer must leave ${quote(textBefore)} in place, got ${quote(content)}.`,
+        snapshot.content === textBefore,
+        () =>
+          `Keeping the buffer must leave ${quote(textBefore)} in place, got ${quote(snapshot.content)}.`,
       );
       recordKeptBuffer(file);
       return;
     }
     requireRule(
-      content === disk,
-      () => `Reloading from disk must show ${quote(disk)}, got ${quote(content)}.`,
+      snapshot.content === disk.text && snapshot.summary.readOnly === disk.readOnly,
+      () =>
+        `Reloading from disk must show ${quote(disk.text)} (readOnly=${disk.readOnly}), got ${quote(snapshot.content)} (readOnly=${snapshot.summary.readOnly}).`,
     );
-    recordReloaded(file, disk);
+    recordReloaded(file, model, disk.text, disk.readOnly);
   }
 }
 

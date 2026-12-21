@@ -360,6 +360,7 @@ export class AuthorityService {
     const outcome = freshDisk
       ? replaceTextWithDiskContent(latest, freshDisk.rawContent, Date.now(), {
           hasBom: freshDisk.hasBom,
+          readOnly: freshDisk.readOnly,
         })
       : resolveDiskConflictReload(latest);
     if (outcome.kind === "applied") {
@@ -508,12 +509,12 @@ export class AuthorityService {
       filePath,
       force,
       getLatestState: () => this.buffers.get(uri),
-      onConflictDetected: (diskContent, detectedAtMs) => {
+      onConflictDetected: (diskContent, detectedAtMs, readOnly) => {
         const latest = this.buffers.get(uri);
         if (!latest) return;
         const conflicted: DocumentState = {
           ...latest,
-          diskConflict: { diskContent, detectedAtMs },
+          diskConflict: { diskContent, detectedAtMs, readOnly },
         };
         this.buffers.set(uri, conflicted);
         persistDocumentRecovery(this.store, conflicted);
@@ -543,6 +544,7 @@ export class AuthorityService {
     }
     const outcome = applyDiskUpdate(latestState, diskFile.rawContent, Date.now(), {
       hasBom: diskFile.hasBom,
+      readOnly: diskFile.readOnly,
     });
     if (outcome.kind === "applied") {
       this.commitState(outcome.state, outcome.commit);
@@ -570,6 +572,7 @@ export class AuthorityService {
       clientEditId: commit.clientEditId,
       changes: commit.changes,
       dirty: isDirty(state),
+      readOnly: state.readOnly,
       hasDiskConflict: state.diskConflict !== undefined,
       humanSelection: state.sessions[HUMAN_ACTOR_ID]?.selection ?? createSelection(0, 0),
     });
@@ -581,11 +584,16 @@ export class AuthorityService {
     const hadDiskConflict = previous.diskConflict !== undefined;
     const hasDiskConflict = next.diskConflict !== undefined;
     const nextDirty = isDirty(next);
-    if (isDirty(previous) !== nextDirty || hadDiskConflict !== hasDiskConflict) {
+    if (
+      isDirty(previous) !== nextDirty ||
+      previous.readOnly !== next.readOnly ||
+      hadDiskConflict !== hasDiskConflict
+    ) {
       this.emit({
         kind: "buffer_status_changed",
         uri: next.uri,
         dirty: nextDirty,
+        readOnly: next.readOnly,
         hasDiskConflict,
       });
     }

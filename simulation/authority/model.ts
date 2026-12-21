@@ -18,6 +18,8 @@ export interface BufferModel {
   readonly loadId: string;
   rev: number;
   text: string;
+  readOnly: boolean;
+  announcedReadOnly: boolean;
   lastWriterOfEachCharacter: string[];
   readonly textAtRevision: Map<number, string>;
   latestCommit:
@@ -43,6 +45,7 @@ export interface OpenedBuffer {
   readonly loadId: string;
   readonly rev: number;
   readonly content: string;
+  readonly readOnly: boolean;
   readonly recoveredFromStore: boolean;
 }
 
@@ -76,28 +79,40 @@ export function mustShowConflict(file: FileModel): boolean {
   return file.fileTextThatRaisedConflict !== undefined;
 }
 
-export function recordFileRead(file: FileModel, bufferText: string, fileText: string): string {
+export function recordFileRead(
+  file: FileModel,
+  bufferText: string,
+  bufferReadOnly: boolean,
+  fileText: string,
+  fileReadOnly: boolean,
+): { readonly expectedText: string; readonly expectedReadOnly: boolean } {
   if (fileText === bufferText) {
     file.savedText = fileText;
     file.fileTextThatRaisedConflict = undefined;
-    return bufferText;
+    return { expectedText: bufferText, expectedReadOnly: fileReadOnly };
   }
   if (fileText === file.savedText) {
     file.fileTextThatRaisedConflict = undefined;
-    return bufferText;
+    return { expectedText: bufferText, expectedReadOnly: bufferReadOnly };
   }
   if (bufferText !== file.savedText) {
     file.fileTextThatRaisedConflict = fileText;
-    return bufferText;
+    return { expectedText: bufferText, expectedReadOnly: bufferReadOnly };
   }
   file.savedText = fileText;
   file.fileTextThatRaisedConflict = undefined;
-  return fileText;
+  return { expectedText: fileText, expectedReadOnly: fileReadOnly };
 }
 
-export function recordOpened(file: FileModel, opened: OpenedBuffer, fileText: string): void {
+export function recordOpened(
+  file: FileModel,
+  opened: OpenedBuffer,
+  fileText: string,
+  fileReadOnly: boolean,
+): void {
   const recovered = file.unsavedTextKeptForRecovery;
   file.fileTextThatRaisedConflict = undefined;
+  let expectedReadOnly = fileReadOnly;
   if (recovered === undefined) {
     requireRule(
       opened.content === fileText && !opened.recoveredFromStore,
@@ -111,15 +126,22 @@ export function recordOpened(file: FileModel, opened: OpenedBuffer, fileText: st
       () =>
         `Unsaved text ${quote(recovered)} should come back after a restart, got ${quote(opened.content)} (recovered=${opened.recoveredFromStore}).`,
     );
-    if (file.savedText !== fileText) {
-      recordFileRead(file, recovered, fileText);
-    }
+    expectedReadOnly =
+      file.savedText !== fileText
+        ? recordFileRead(file, recovered, false, fileText, fileReadOnly).expectedReadOnly
+        : false;
   }
+  requireRule(
+    opened.readOnly === expectedReadOnly,
+    () => `Opening ${opened.uri} should set readOnly=${expectedReadOnly}, got ${opened.readOnly}.`,
+  );
   file.buffer = {
     uri: opened.uri,
     loadId: opened.loadId,
     rev: opened.rev,
     text: opened.content,
+    readOnly: expectedReadOnly,
+    announcedReadOnly: opened.readOnly,
     lastWriterOfEachCharacter: Array.from(opened.content, () => WRITER_OF_LOADED_TEXT),
     textAtRevision: new Map([[opened.rev, opened.content]]),
     latestCommit: undefined,
@@ -167,9 +189,15 @@ export function recordKeptBuffer(file: FileModel): void {
   }
 }
 
-export function recordReloaded(file: FileModel, fileText: string): void {
+export function recordReloaded(
+  file: FileModel,
+  buffer: BufferModel,
+  fileText: string,
+  fileReadOnly: boolean,
+): void {
   file.savedText = fileText;
   file.fileTextThatRaisedConflict = undefined;
+  buffer.readOnly = fileReadOnly;
 }
 
 export function expectationForHistoryAction(
@@ -227,6 +255,7 @@ export function followCommit(
   nextWriters.push(...buffer.lastWriterOfEachCharacter.slice(cursor));
 
   buffer.text = nextText;
+  buffer.announcedReadOnly = event.readOnly;
   buffer.lastWriterOfEachCharacter = nextWriters;
   buffer.rev = event.rev;
   const cause = historyActionInProgress?.direction ?? "edit";
