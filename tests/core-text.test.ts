@@ -115,6 +115,15 @@ describe("RopeText", () => {
     }
   });
 
+  it("reads a very long line once, however often its text is used", () => {
+    const line = RopeText.of("x".repeat(100_000)).line(1);
+    let visited = 0;
+    while (visited < line.text.length) {
+      visited++;
+    }
+    expect(visited).toBe(100_000);
+  }, 1_000);
+
   it("tells two texts of the same length and line count apart", () => {
     const content = "some words\n".repeat(5_000);
     const changed = `${content.slice(0, 30_000)}#${content.slice(30_001)}`;

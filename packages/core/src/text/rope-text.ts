@@ -322,7 +322,8 @@ export class RopeText implements Text {
     const from =
       lineNumber === FIRST_LINE_NUMBER ? 0 : offsetOfLineBreak(this.root, lineNumber - 1) + 1;
     const to = lineNumber === this.lines ? this.length : offsetOfLineBreak(this.root, lineNumber);
-    const readText = (): string => this.slice(from, to);
+    let cachedText: string | undefined;
+    const readText = (): string => (cachedText ??= this.slice(from, to));
     return {
       number: lineNumber,
       from,
