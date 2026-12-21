@@ -1,0 +1,1664 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>irudd-text — Unified UI Shell Wireframe</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: #111214;
+        color: var(--foreground, #e5e7eb);
+        font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+        font-size: 13px;
+        line-height: 1.45;
+      }
+
+      .wrap {
+        max-width: 960px;
+        margin: 20px auto;
+        padding: 0 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        align-items: center;
+      }
+      .tb-label {
+        font-size: 11px;
+        color: var(--muted-foreground, #9ca3af);
+        margin-right: 2px;
+      }
+      .tb-sep {
+        width: 1px;
+        height: 16px;
+        background: var(--border, rgba(148, 163, 184, 0.25));
+        margin: 0 3px;
+      }
+
+      button.pill {
+        appearance: none;
+        border: 1px solid var(--border, rgba(148, 163, 184, 0.25));
+        background: transparent;
+        color: var(--foreground, #e5e7eb);
+        font: inherit;
+        font-size: 11.5px;
+        padding: 3px 8px;
+        border-radius: var(--radius, 6px);
+        cursor: pointer;
+      }
+      button.pill:hover {
+        background: var(--secondary, rgba(148, 163, 184, 0.12));
+      }
+      button.pill[aria-pressed="true"] {
+        background: var(--primary, #e5e7eb);
+        color: var(--primary-foreground, #111827);
+        border-color: transparent;
+        font-weight: 600;
+      }
+      button.pill.sub[aria-pressed="true"] {
+        background: var(--secondary, rgba(148, 163, 184, 0.22));
+        color: var(--foreground, #e5e7eb);
+        border-color: var(--ring, rgba(148, 163, 184, 0.65));
+      }
+
+      .hint {
+        font-size: 11.5px;
+        color: var(--muted-foreground, #9ca3af);
+        margin: 0;
+      }
+
+      .app-win {
+        --wf-bg: #17181a;
+        --wf-bg-dim: #131416;
+        --wf-chrome: #1c1e21;
+        --wf-title: #191b1e;
+        --wf-elev: #25282d;
+        --wf-hover: #2c3038;
+        --wf-line: #2c3037;
+        --wf-text: #e3e6eb;
+        --wf-dim: #8c93a0;
+        --wf-faint: #5c6370;
+        --wf-amber: #d8a24a;
+        --wf-amber-bg: rgba(216, 162, 74, 0.14);
+        --wf-red-bg: rgba(224, 108, 117, 0.15);
+
+        position: relative;
+        height: 452px;
+        background: var(--wf-bg);
+        color: var(--wf-text);
+        border: 1px solid var(--wf-line);
+        border-radius: var(--radius, 8px);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        font-size: 12px;
+        user-select: none;
+      }
+
+      .winbar {
+        height: 34px;
+        background: var(--wf-title);
+        border-bottom: 1px solid var(--wf-line);
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        padding: 0 8px;
+        flex-shrink: 0;
+      }
+      .mac-lights {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+        margin: 0 4px 0 2px;
+        flex-shrink: 0;
+      }
+      .mac-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        display: inline-block;
+      }
+      .mac-dot.r {
+        background: #d65d5a;
+      }
+      .mac-dot.y {
+        background: #d6a947;
+      }
+      .mac-dot.g {
+        background: #58a962;
+      }
+      .win-btns {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        margin-left: 2px;
+        flex-shrink: 0;
+        color: var(--wf-dim);
+        font-size: 11px;
+      }
+      .win-btn-ic {
+        width: 22px;
+        height: 22px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 3px;
+      }
+
+      .wf-btn {
+        height: 22px;
+        padding: 0 7px;
+        border-radius: 4px;
+        border: 1px solid var(--wf-line);
+        background: transparent;
+        color: var(--wf-text);
+        font: inherit;
+        font-size: 11px;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        white-space: nowrap;
+        flex-shrink: 0;
+        cursor: pointer;
+      }
+      .wf-btn:hover {
+        background: var(--wf-elev);
+      }
+      .wf-btn.ghost {
+        border-color: transparent;
+        color: var(--wf-dim);
+      }
+      .wf-btn.active {
+        background: var(--wf-elev);
+        border-color: #414854;
+        color: var(--wf-text);
+      }
+
+      .seg-mode {
+        display: inline-flex;
+        border: 1px solid var(--wf-line);
+        border-radius: 4px;
+        overflow: hidden;
+        flex-shrink: 0;
+      }
+      .seg-mode button {
+        height: 20px;
+        padding: 0 7px;
+        border: none;
+        background: transparent;
+        color: var(--wf-dim);
+        font: inherit;
+        font-size: 10.5px;
+        cursor: pointer;
+      }
+      .seg-mode button + button {
+        border-left: 1px solid var(--wf-line);
+      }
+      .seg-mode button.on {
+        background: var(--wf-elev);
+        color: var(--wf-text);
+        font-weight: 500;
+      }
+
+      .tab-strip {
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+      }
+      .tab {
+        height: 24px;
+        padding: 0 7px;
+        border-radius: 5px;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        color: var(--wf-dim);
+        white-space: nowrap;
+        border: 1px solid transparent;
+        font-size: 11.5px;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .tab:hover {
+        background: rgba(255, 255, 255, 0.03);
+        color: var(--wf-text);
+      }
+      .tab.active {
+        background: var(--wf-bg);
+        color: var(--wf-text);
+        border-color: var(--wf-line);
+      }
+      .tab-x {
+        color: var(--wf-faint);
+        font-size: 11px;
+        padding: 0 1px;
+        border-radius: 3px;
+      }
+      .tab-x:hover {
+        color: var(--wf-text);
+        background: var(--wf-hover);
+      }
+
+      .pair-tab {
+        height: 24px;
+        padding: 2px;
+        border-radius: 5px;
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        background: #141618;
+        border: 1px solid transparent;
+        font-size: 11.5px;
+        white-space: nowrap;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .pair-tab.active {
+        border-color: var(--wf-line);
+      }
+      .pair-half {
+        height: 18px;
+        padding: 0 6px;
+        border-radius: 3.5px;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        color: var(--wf-dim);
+      }
+      .pair-half.focused {
+        background: #23262c;
+        color: var(--wf-text);
+      }
+      .pair-div {
+        width: 1px;
+        height: 11px;
+        background: #30353e;
+      }
+
+      .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        display: inline-block;
+        flex-shrink: 0;
+      }
+      .dot.amber {
+        background: var(--wf-amber);
+      }
+      .dot.muted {
+        background: #8e96a4;
+      }
+
+      .win-banner {
+        background: var(--wf-red-bg);
+        border-bottom: 1px solid rgba(224, 108, 117, 0.35);
+        padding: 5px 10px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 11.5px;
+        flex-shrink: 0;
+      }
+      .pane-strip {
+        background: var(--wf-amber-bg);
+        border-bottom: 1px solid rgba(216, 162, 74, 0.3);
+        padding: 5px 10px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 11.5px;
+        flex-shrink: 0;
+      }
+      .banner-acts {
+        display: flex;
+        gap: 5px;
+        flex-shrink: 0;
+      }
+      .act {
+        padding: 2px 8px;
+        border-radius: 4px;
+        border: 1px solid #484f5b;
+        background: var(--wf-elev);
+        color: var(--wf-text);
+        font: inherit;
+        font-size: 11px;
+        cursor: pointer;
+      }
+      .act.primary {
+        background: #363c46;
+        border-color: #5b6474;
+        font-weight: 500;
+      }
+
+      .body {
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        position: relative;
+      }
+
+      .sidebar {
+        width: 176px;
+        flex-shrink: 0;
+        background: var(--wf-chrome);
+        border-right: 1px solid var(--wf-line);
+        display: flex;
+        flex-direction: column;
+      }
+      .sb-search-wrap {
+        padding: 6px;
+        border-bottom: 1px solid var(--wf-line);
+      }
+      .sb-search {
+        width: 100%;
+        height: 24px;
+        background: var(--wf-bg);
+        border: 1px solid var(--wf-line);
+        border-radius: 4px;
+        padding: 0 7px;
+        color: var(--wf-text);
+        font: inherit;
+        font-size: 11px;
+        outline: none;
+      }
+      .sb-search::placeholder {
+        color: var(--wf-faint);
+      }
+      .sb-tree-wrap {
+        flex: 1 1 auto;
+        min-height: 0;
+        position: relative;
+        display: flex;
+        flex-direction: column;
+      }
+      .sb-collapse-ic {
+        position: absolute;
+        top: 5px;
+        right: 6px;
+        width: 20px;
+        height: 20px;
+        border-radius: 4px;
+        border: 1px solid transparent;
+        background: rgba(28, 30, 33, 0.9);
+        color: var(--wf-dim);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        cursor: pointer;
+        z-index: 2;
+      }
+      .sb-collapse-ic:hover {
+        background: var(--wf-elev);
+        color: var(--wf-text);
+        border-color: var(--wf-line);
+      }
+      .sb-tree {
+        flex: 1 1 auto;
+        padding: 6px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        overflow: auto;
+      }
+      .sb-row {
+        padding: 3px 6px;
+        border-radius: 4px;
+        color: var(--wf-dim);
+        font-size: 11.5px;
+        white-space: nowrap;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .sb-row:hover {
+        background: rgba(255, 255, 255, 0.03);
+        color: var(--wf-text);
+      }
+      .sb-row.active {
+        background: var(--wf-elev);
+        color: var(--wf-text);
+      }
+      .indent-1 {
+        padding-left: 16px;
+      }
+      .sb-repo-foot {
+        border-top: 1px solid var(--wf-line);
+        padding: 6px 8px;
+        display: flex;
+        justify-content: space-between;
+        font-size: 11px;
+        background: var(--wf-title);
+        color: var(--wf-text);
+        cursor: context-menu;
+      }
+
+      .workspace {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        position: relative;
+      }
+      .pane {
+        flex: 1 1 50%;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        position: relative;
+        background: var(--wf-bg);
+      }
+      .pane.unfocused {
+        background: var(--wf-bg-dim);
+      }
+      .pane + .pane {
+        border-left: 1px solid var(--wf-line);
+      }
+
+      .find-bar {
+        height: 31px;
+        background: var(--wf-chrome);
+        border-bottom: 1px solid var(--wf-line);
+        padding: 0 8px;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        flex-shrink: 0;
+      }
+      .find-in {
+        height: 21px;
+        flex: 1 1 auto;
+        min-width: 80px;
+        background: var(--wf-bg);
+        border: 1px solid #3c424c;
+        border-radius: 4px;
+        padding: 0 7px;
+        color: var(--wf-text);
+        font: inherit;
+        font-size: 11px;
+        outline: none;
+      }
+      .find-meta {
+        font-size: 10.5px;
+        color: var(--wf-dim);
+        white-space: nowrap;
+      }
+      .find-ic {
+        padding: 1px 5px;
+        border-radius: 3px;
+        border: 1px solid var(--wf-line);
+        background: transparent;
+        color: var(--wf-dim);
+        font: inherit;
+        font-size: 10.5px;
+        cursor: pointer;
+      }
+      .find-ic:hover {
+        background: var(--wf-elev);
+        color: var(--wf-text);
+      }
+
+      .editor-pane {
+        flex: 1 1 auto;
+        padding: 10px 0 18px;
+        font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+        font-size: 11.5px;
+        line-height: 1.62;
+        overflow: hidden;
+        position: relative;
+      }
+      .code-line {
+        display: flex;
+        padding-right: 10px;
+        white-space: pre;
+        overflow: hidden;
+      }
+      .ln {
+        width: 32px;
+        text-align: right;
+        padding-right: 10px;
+        color: var(--wf-faint);
+        flex-shrink: 0;
+      }
+      .tok-h {
+        color: #e5c07b;
+        font-weight: 600;
+      }
+      .tok-k {
+        color: #9fb7d6;
+      }
+      .tok-s {
+        color: #98c3a5;
+      }
+      .tok-c {
+        color: #6c7380;
+        font-style: italic;
+      }
+      .hl {
+        background: rgba(216, 162, 74, 0.34);
+        color: #fff;
+        border-radius: 2px;
+        padding: 0 1px;
+      }
+      .hscroll-track {
+        position: absolute;
+        left: 32px;
+        right: 10px;
+        bottom: 5px;
+        height: 5px;
+        background: #23262c;
+        border-radius: 3px;
+      }
+      .hscroll-thumb {
+        width: 42%;
+        height: 100%;
+        background: #48505c;
+        border-radius: 3px;
+      }
+
+      .md-preview {
+        flex: 1 1 auto;
+        padding: 16px 22px;
+        overflow: auto;
+        background: var(--wf-bg);
+        color: var(--wf-text);
+      }
+      .md-preview h2 {
+        margin: 0 0 8px;
+        font-size: 16px;
+      }
+      .md-preview h3 {
+        margin: 14px 0 6px;
+        font-size: 13px;
+        color: #cfd5df;
+      }
+      .md-preview p,
+      .md-preview li {
+        font-size: 12px;
+        color: #b7beca;
+        margin: 0 0 6px;
+      }
+      .md-preview ul {
+        margin: 0;
+        padding-left: 18px;
+      }
+      .md-preview a {
+        color: #7cb3ff;
+        cursor: pointer;
+        text-decoration: underline;
+      }
+
+      .html-edge {
+        flex: 1 1 auto;
+        background: #ffffff;
+        color: #1f2328;
+        padding: 18px 24px;
+        overflow: auto;
+        position: relative;
+      }
+      .html-edge h2 {
+        margin: 0 0 8px;
+        font-size: 16px;
+        color: #111827;
+      }
+      .html-edge p {
+        margin: 0 0 10px;
+        font-size: 12.5px;
+        color: #3c434d;
+        max-width: 520px;
+      }
+      .html-edge .card {
+        background: #f6f8fa;
+        border: 1px solid #d0d7de;
+        border-radius: 6px;
+        padding: 10px 12px;
+        font-size: 12px;
+        margin-bottom: 10px;
+        max-width: 440px;
+      }
+      .html-edge a {
+        color: #0969da;
+        text-decoration: underline;
+        cursor: pointer;
+      }
+
+      .url-pill {
+        position: absolute;
+        left: 8px;
+        bottom: 8px;
+        background: rgba(25, 27, 30, 0.94);
+        border: 1px solid var(--wf-line);
+        color: var(--wf-text);
+        padding: 2px 8px;
+        border-radius: 4px;
+        font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+        font-size: 10.5px;
+        pointer-events: none;
+        z-index: 6;
+        display: none;
+      }
+      .url-pill.show {
+        display: block;
+      }
+
+      .center-stage {
+        flex: 1 1 auto;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        padding: 20px;
+      }
+      .start-actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+      .start-btn {
+        padding: 6px 13px;
+        border-radius: 6px;
+        border: 1px solid #383e48;
+        background: var(--wf-chrome);
+        color: var(--wf-text);
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .start-btn:hover {
+        background: var(--wf-elev);
+      }
+      .start-btn.primary {
+        background: #2a2f37;
+        border-color: #505866;
+        font-weight: 500;
+      }
+      .recent-box {
+        width: 100%;
+        max-width: 320px;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+      .recent-lbl {
+        font-size: 10.5px;
+        color: var(--wf-dim);
+        margin-bottom: 2px;
+      }
+      .recent-row {
+        display: flex;
+        justify-content: space-between;
+        padding: 5px 8px;
+        border-radius: 4px;
+        font-size: 11.5px;
+        color: var(--wf-text);
+        background: rgba(255, 255, 255, 0.02);
+        cursor: pointer;
+      }
+      .recent-row:hover {
+        background: var(--wf-elev);
+      }
+      .recent-row .p {
+        color: var(--wf-faint);
+        font-size: 10.5px;
+      }
+
+      .folder-canvas {
+        flex: 1 1 auto;
+        padding: 16px 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .folder-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+      }
+      .folder-tile {
+        padding: 10px;
+        border-radius: 6px;
+        background: var(--wf-chrome);
+        border: 1px solid var(--wf-line);
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        cursor: pointer;
+      }
+      .folder-tile:hover {
+        border-color: #464e5b;
+      }
+      .folder-tile .fn {
+        font-weight: 500;
+        font-size: 11.5px;
+        color: var(--wf-text);
+      }
+      .folder-tile .fm {
+        font-size: 10.5px;
+        color: var(--wf-dim);
+      }
+
+      .drawer {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: 244px;
+        background: var(--wf-chrome);
+        border-left: 1px solid #3c424d;
+        box-shadow: -12px 0 28px rgba(0, 0, 0, 0.55);
+        display: flex;
+        flex-direction: column;
+        z-index: 14;
+      }
+      .dr-head {
+        padding: 8px;
+        border-bottom: 1px solid var(--wf-line);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .dr-note {
+        font-size: 10px;
+        color: var(--wf-faint);
+      }
+      .dr-body {
+        flex: 1 1 auto;
+        overflow: auto;
+        padding: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .dr-sec-lbl {
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--wf-faint);
+        margin-bottom: 3px;
+      }
+      .dr-row {
+        padding: 4px 7px;
+        border-radius: 4px;
+        font-size: 11.5px;
+        color: var(--wf-text);
+        display: flex;
+        justify-content: space-between;
+        cursor: pointer;
+      }
+      .dr-row:hover {
+        background: var(--wf-elev);
+      }
+      .dr-row span.k {
+        color: var(--wf-faint);
+        font-size: 10.5px;
+      }
+
+      .pop-menu {
+        position: absolute;
+        min-width: 164px;
+        background: var(--wf-chrome);
+        border: 1px solid #454c58;
+        border-radius: 6px;
+        padding: 4px;
+        box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
+        z-index: 20;
+      }
+      .pop-item {
+        padding: 4px 8px;
+        border-radius: 4px;
+        font-size: 11.5px;
+        color: var(--wf-text);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        cursor: pointer;
+      }
+      .pop-item:hover {
+        background: var(--wf-elev);
+      }
+      .pop-item.danger {
+        color: #e88a92;
+      }
+      .pop-sep {
+        height: 1px;
+        background: var(--wf-line);
+        margin: 3px 0;
+      }
+
+      .tab-tip {
+        position: absolute;
+        top: 38px;
+        left: 110px;
+        background: #23262c;
+        border: 1px solid #48505e;
+        border-radius: 5px;
+        padding: 4px 8px;
+        font-size: 11px;
+        color: var(--wf-text);
+        box-shadow: 0 8px 18px rgba(0, 0, 0, 0.5);
+        z-index: 18;
+        pointer-events: none;
+        display: none;
+      }
+      .tab-tip.show {
+        display: block;
+      }
+
+      .toast-pill {
+        position: absolute;
+        top: 42px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: #262a31;
+        border: 1px solid #48505e;
+        border-radius: 999px;
+        padding: 4px 12px;
+        font-size: 11px;
+        color: var(--wf-text);
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+        z-index: 22;
+        white-space: nowrap;
+      }
+      .fs-exit {
+        position: absolute;
+        top: 8px;
+        right: 10px;
+        z-index: 16;
+        background: rgba(28, 30, 33, 0.92);
+        border: 1px solid var(--wf-line);
+        color: var(--wf-dim);
+        border-radius: 5px;
+        padding: 3px 8px;
+        font-size: 11px;
+        cursor: pointer;
+      }
+      .fs-exit:hover {
+        color: var(--wf-text);
+        background: var(--wf-elev);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="toolbar">
+        <span class="tb-label">Jump:</span>
+        <button class="pill" data-preset="editor">Editor</button>
+        <button class="pill" data-preset="paired">Paired tabs</button>
+        <button class="pill" data-preset="html">HTML preview</button>
+        <button class="pill" data-preset="folder">Folder view</button>
+        <button class="pill" data-preset="states">States &amp; errors</button>
+        <button class="pill" data-preset="cold">Cold start</button>
+        <span class="tb-sep"></span>
+        <button class="pill sub" id="btnOs">OS: macOS</button>
+        <button class="pill sub" id="btnConn">Connection lost</button>
+        <button class="pill sub" id="btnToast">Toast</button>
+      </div>
+      <p class="hint">
+        Interactive wireframe: click tabs, fold sidebar (◧), open Drawer, hover
+        <strong>journeys.md</strong> tab, right-click tree/tabs/editor, or switch modes.
+      </p>
+      <div class="app-win" id="app"></div>
+    </div>
+
+    <script>
+      const FOLDER_MODES = ["Overview", "File grid", "Recent changes", "Notes wall", "Size map"];
+
+      const CODE_LINES = [
+        [
+          "1",
+          '<span class="tok-k">export function</span> findNextMatch(lines: string[], query: string) {',
+        ],
+        [
+          "2",
+          '  <span class="tok-k">const</span> hit = scanLine(lines[0], <span class="hl">query</span>); <span class="tok-c">// unwrapped line scrolls horizontally →→→</span>',
+        ],
+        ["3", '  <span class="tok-k">if</span> (!hit) <span class="tok-k">return</span> null;'],
+        ["4", '  <span class="tok-k">return</span> keepCaretInView(hit, 72);'],
+        ["5", "}"],
+        ["6", ""],
+        ["7", '<span class="tok-c">// Clean external updates preserve scroll position</span>'],
+        ["8", '<span class="tok-k">export function</span> preserveViewport(view: View) {'],
+        [
+          "9",
+          '  <span class="tok-k">return</span> { top: view.scrollTop, left: view.scrollLeft };',
+        ],
+        ["10", "}"],
+      ];
+
+      const MD_LINES = [
+        ["1", '<span class="tok-h"># Journeys</span>'],
+        ["2", ""],
+        ["3", "Anything that can be viewed can be viewed nearly full screen."],
+        ["4", ""],
+        ["5", '<span class="tok-h">## Co-editing</span>'],
+        ["6", "- Keep reading position steady when an agent updates a saved file"],
+        ["7", "- Never steal focus while typing"],
+        ["8", "- Undo only reverts your own edits"],
+      ];
+
+      const HTML_LINES = [
+        ["1", '<span class="tok-k">&lt;!DOCTYPE html&gt;</span>'],
+        ["2", '<span class="tok-k">&lt;main&gt;</span>'],
+        [
+          "3",
+          '  <span class="tok-k">&lt;h2&gt;</span>Release Notes — v0.4<span class="tok-k">&lt;/h2&gt;</span>',
+        ],
+        [
+          "4",
+          '  <span class="tok-k">&lt;p&gt;</span>Rendered edge-to-edge under the normal top bar.<span class="tok-k">&lt;/p&gt;</span>',
+        ],
+        [
+          "5",
+          '  <span class="tok-k">&lt;a</span> href=<span class="tok-s">"https://example.com/docs"</span><span class="tok-k">&gt;</span>Read docs →<span class="tok-k">&lt;/a&gt;</span>',
+        ],
+        ["6", '<span class="tok-k">&lt;/main&gt;</span>'],
+      ];
+
+      const state = {
+        preset: "editor",
+        os: "mac",
+        sidebarOpen: true,
+        drawerOpen: false,
+        nearlyFullscreen: false,
+        activeTab: "code",
+        mdMode: "text",
+        htmlMode: "preview",
+        pairFocus: "right",
+        pairRightMode: "preview",
+        folderMode: "Overview",
+        folderMenuOpen: false,
+        overflowOpen: false,
+        findOpen: false,
+        conflictVisible: true,
+        connectionLost: false,
+        collapsedTree: false,
+        ctxMenu: null,
+        toast: null,
+        toastTimer: null,
+      };
+
+      function showToast(msg) {
+        state.toast = msg;
+        if (state.toastTimer) clearTimeout(state.toastTimer);
+        render();
+        state.toastTimer = setTimeout(() => {
+          state.toast = null;
+          render();
+        }, 2400);
+      }
+
+      function applyPreset(p) {
+        state.preset = p;
+        state.ctxMenu = null;
+        state.folderMenuOpen = false;
+        state.overflowOpen = false;
+        state.nearlyFullscreen = false;
+        state.drawerOpen = false;
+        state.connectionLost = false;
+        if (p === "editor") {
+          state.sidebarOpen = true;
+          state.activeTab = "code";
+          state.findOpen = true;
+        } else if (p === "paired") {
+          state.sidebarOpen = false;
+          state.activeTab = "pair";
+          state.pairFocus = "right";
+          state.pairRightMode = "preview";
+          state.findOpen = false;
+        } else if (p === "html") {
+          state.sidebarOpen = false;
+          state.activeTab = "html";
+          state.htmlMode = "preview";
+          state.findOpen = false;
+        } else if (p === "folder") {
+          state.sidebarOpen = true;
+          state.activeTab = "folder";
+          state.folderMenuOpen = true;
+          state.findOpen = false;
+        } else if (p === "states") {
+          state.sidebarOpen = true;
+          state.activeTab = "md";
+          state.mdMode = "text";
+          state.conflictVisible = true;
+          state.connectionLost = true;
+          state.findOpen = false;
+        } else if (p === "cold") {
+          state.sidebarOpen = false;
+          state.activeTab = null;
+          state.findOpen = false;
+        }
+        render();
+      }
+
+      function linesHtml(lines, withHscroll = true) {
+        return `
+    <div class="editor-pane" data-ctx="editor">
+      ${lines.map(([n, h]) => `<div class="code-line"><span class="ln">${n}</span><span>${h}</span></div>`).join("")}
+      ${withHscroll ? '<div class="hscroll-track"><div class="hscroll-thumb"></div></div>' : ""}
+    </div>
+  `;
+      }
+
+      function mdPreviewHtml() {
+        return `
+    <div class="md-preview">
+      <h2>Journeys</h2>
+      <p>Anything that can be viewed can be viewed nearly full screen.</p>
+      <h3>Co-editing</h3>
+      <ul>
+        <li>Keep reading position steady when an agent updates a saved file</li>
+        <li>Never steal focus while typing</li>
+        <li>Undo only reverts your own edits</li>
+      </ul>
+      <p style="margin-top:10px"><a class="ext-link" data-url="https://example.com/spec">External link example →</a></p>
+    </div>
+  `;
+      }
+
+      function htmlPreviewHtml() {
+        return `
+    <div class="html-edge">
+      <h2>Release Notes — v0.4</h2>
+      <p>Local HTML preview renders directly under the top bar.</p>
+      <div class="card"><strong>Build summary:</strong> 14 checks passed · 0 warnings</div>
+      <p><a class="ext-link" data-url="https://example.com/docs">Read external documentation →</a> (hover for URL pill; click opens OS browser)</p>
+    </div>
+  `;
+      }
+
+      function findBarHtml() {
+        return `
+    <div class="find-bar">
+      <input class="find-in" value="query" aria-label="Find in file" />
+      <span class="find-meta">1 of 3</span>
+      <button class="find-ic" title="Previous">↑</button>
+      <button class="find-ic" title="Next">↓</button>
+      <button class="find-ic" title="Match case">Aa</button>
+      <button class="find-ic" id="closeFind" title="Close">×</button>
+    </div>
+  `;
+      }
+
+      function rightModeControlHtml() {
+        if (state.activeTab === "md") {
+          return `
+      <div class="seg-mode">
+        <button class="${state.mdMode === "text" ? "on" : ""}" data-md-mode="text">Text</button>
+        <button class="${state.mdMode === "split" ? "on" : ""}" data-md-mode="split">Split</button>
+        <button class="${state.mdMode === "preview" ? "on" : ""}" data-md-mode="preview">Preview</button>
+      </div>
+    `;
+        }
+        if (state.activeTab === "html") {
+          return `
+      <div class="seg-mode">
+        <button class="${state.htmlMode === "text" ? "on" : ""}" data-html-mode="text">Text</button>
+        <button class="${state.htmlMode === "split" ? "on" : ""}" data-html-mode="split">Split</button>
+        <button class="${state.htmlMode === "preview" ? "on" : ""}" data-html-mode="preview">Preview</button>
+      </div>
+    `;
+        }
+        if (state.activeTab === "pair" && state.pairFocus === "right") {
+          return `
+      <div class="seg-mode">
+        <button class="${state.pairRightMode === "text" ? "on" : ""}" data-pair-mode="text">Text</button>
+        <button class="${state.pairRightMode === "preview" ? "on" : ""}" data-pair-mode="preview">Preview</button>
+      </div>
+    `;
+        }
+        if (state.activeTab === "folder") {
+          return `<button class="wf-btn ${state.folderMenuOpen ? "active" : ""}" id="btnFolderMode">${state.folderMode} ▾</button>`;
+        }
+        return "";
+      }
+
+      function winbarHtml() {
+        const isCold = state.activeTab === null;
+        const macLights =
+          state.os === "mac"
+            ? '<span class="mac-lights"><span class="mac-dot r"></span><span class="mac-dot y"></span><span class="mac-dot g"></span></span>'
+            : "";
+        const winBtns =
+          state.os === "win"
+            ? '<span class="win-btns"><span class="win-btn-ic">─</span><span class="win-btn-ic">□</span><span class="win-btn-ic">✕</span></span>'
+            : "";
+
+        const tabs = isCold
+          ? ""
+          : `
+    <div class="tab ${state.activeTab === "code" ? "active" : ""}" data-tab="code" data-ctx="tab">find-match.ts<span class="tab-x" data-close-tab="find-match.ts">×</span></div>
+    <div class="tab ${state.activeTab === "md" ? "active" : ""}" data-tab="md" data-ctx="tab" id="tabMd"><span class="dot amber"></span>journeys.md<span class="tab-x" data-close-tab="journeys.md">×</span></div>
+    <div class="tab ${state.activeTab === "html" ? "active" : ""}" data-tab="html" data-ctx="tab">index.html<span class="tab-x" data-close-tab="index.html">×</span></div>
+    <div class="pair-tab ${state.activeTab === "pair" ? "active" : ""}" data-tab="pair" data-ctx="pair">
+      <span class="pair-half ${state.activeTab === "pair" && state.pairFocus === "left" ? "focused" : ""}" data-pair-side="left">view.ts</span>
+      <span class="pair-div"></span>
+      <span class="pair-half ${state.activeTab === "pair" && state.pairFocus === "right" ? "focused" : ""}" data-pair-side="right">spec.md</span>
+    </div>
+    <div class="tab ${state.activeTab === "folder" ? "active" : ""}" data-tab="folder">docs<span class="tab-x" data-close-tab="docs">×</span></div>
+  `;
+
+        return `
+    <header class="winbar">
+      ${macLights}
+      <button class="wf-btn ghost ${state.sidebarOpen ? "active" : ""}" id="btnSidebar" title="Toggle sidebar">◧</button>
+      <div class="tab-strip">${tabs}</div>
+      ${isCold ? "" : `<button class="wf-btn ghost ${state.overflowOpen ? "active" : ""}" id="btnOverflow" title="More open tabs">+2 ▾</button>`}
+      ${rightModeControlHtml()}
+      <button class="wf-btn ${state.drawerOpen ? "active" : ""}" id="btnDrawer">Drawer</button>
+      ${winBtns}
+    </header>
+  `;
+      }
+
+      function sidebarHtml() {
+        if (!state.sidebarOpen || state.nearlyFullscreen) return "";
+        return `
+    <aside class="sidebar">
+      <div class="sb-search-wrap"><input class="sb-search" placeholder="Search folder…" /></div>
+      <div class="sb-tree-wrap">
+        <button class="sb-collapse-ic" id="btnCollapse" title="Collapse all folders">⊟</button>
+        <div class="sb-tree" data-ctx="tree">
+          <div class="sb-row ${state.activeTab === "folder" ? "active" : ""}" data-open="folder">${state.collapsedTree ? "▸" : "▾"} docs</div>
+          ${
+            state.collapsedTree
+              ? ""
+              : `
+            <div class="sb-row indent-1 ${state.activeTab === "md" ? "active" : ""}" data-open="md">journeys.md</div>
+            <div class="sb-row indent-1 ${state.activeTab === "html" ? "active" : ""}" data-open="html">index.html</div>
+          `
+          }
+          <div class="sb-row">${state.collapsedTree ? "▸" : "▾"} src</div>
+          ${
+            state.collapsedTree
+              ? ""
+              : `
+            <div class="sb-row indent-1 ${state.activeTab === "code" ? "active" : ""}" data-open="code">find-match.ts</div>
+            <div class="sb-row indent-1 ${state.activeTab === "binary" ? "active" : ""}" data-open="binary">logo.png</div>
+          `
+          }
+        </div>
+      </div>
+      <div class="sb-repo-foot" data-ctx="tree"><span>irudd-text</span><span style="color:var(--wf-dim)">main</span></div>
+    </aside>
+  `;
+      }
+
+      function workspaceHtml() {
+        if (state.activeTab === null) {
+          return `
+      <div class="center-stage">
+        <div class="start-actions">
+          <button class="start-btn primary" data-start="editor">Open folder…</button>
+          <button class="start-btn" data-start="editor">Open file…</button>
+          <button class="start-btn" data-start="editor">New file</button>
+        </div>
+        <div class="recent-box">
+          <div class="recent-lbl">Recent</div>
+          <div class="recent-row" data-start="editor"><span>irudd-text</span><span class="p">Folder · main</span></div>
+          <div class="recent-row" data-start="md"><span>journeys.md</span><span class="p">irudd-text/docs</span></div>
+          <div class="recent-row" data-start="html"><span>index.html</span><span class="p">irudd-text/docs</span></div>
+        </div>
+      </div>
+    `;
+        }
+
+        if (state.activeTab === "binary") {
+          return `
+      <div class="center-stage" style="gap:10px">
+        <div style="font-weight:600;color:var(--wf-text)">Binary file — can't be edited as text</div>
+        <div style="font-size:11.5px;color:var(--wf-dim)">logo.png · PNG image · 142 KB</div>
+        <div class="start-actions">
+          <button class="start-btn" data-toast="Opened logo.png in system app">Open in system app</button>
+          <button class="start-btn" data-toast="Revealed logo.png in folder">Reveal in folder</button>
+        </div>
+      </div>
+    `;
+        }
+
+        if (state.activeTab === "folder") {
+          return `
+      <div class="folder-canvas">
+        <div style="font-weight:600;font-size:13px">docs <span style="font-weight:400;color:var(--wf-dim);font-size:11.5px">— ${state.folderMode}</span></div>
+        <div class="folder-grid">
+          <div class="folder-tile" data-open="md"><span class="fn">journeys.md</span><span class="fm">Markdown · unsaved</span></div>
+          <div class="folder-tile" data-open="html"><span class="fn">index.html</span><span class="fm">HTML · 3 KB</span></div>
+          <div class="folder-tile" data-open="code"><span class="fn">find-match.ts</span><span class="fm">TypeScript · 2 KB</span></div>
+        </div>
+      </div>
+    `;
+        }
+
+        if (state.activeTab === "code") {
+          return `
+      <div class="pane">
+        ${state.findOpen ? findBarHtml() : ""}
+        ${linesHtml(CODE_LINES, true)}
+      </div>
+    `;
+        }
+
+        if (state.activeTab === "md") {
+          const strip = state.conflictVisible
+            ? `
+      <div class="pane-strip">
+        <span><strong>Changed on disk</strong> while you have unsaved edits.</span>
+        <span class="banner-acts">
+          <button class="act primary" id="btnKeep">Keep mine</button>
+          <button class="act" id="btnReload">Reload</button>
+        </span>
+      </div>
+    `
+            : "";
+          if (state.mdMode === "preview") {
+            return `<div class="pane">${strip}${mdPreviewHtml()}</div>`;
+          }
+          if (state.mdMode === "split") {
+            return `
+        <div class="pane">${strip}${state.findOpen ? findBarHtml() : ""}${linesHtml(MD_LINES, false)}</div>
+        <div class="pane">${mdPreviewHtml()}</div>
+      `;
+          }
+          return `<div class="pane">${strip}${state.findOpen ? findBarHtml() : ""}${linesHtml(MD_LINES, false)}</div>`;
+        }
+
+        if (state.activeTab === "html") {
+          if (state.htmlMode === "preview") {
+            return `<div class="pane">${htmlPreviewHtml()}</div>`;
+          }
+          if (state.htmlMode === "split") {
+            return `
+        <div class="pane">${state.findOpen ? findBarHtml() : ""}${linesHtml(HTML_LINES, false)}</div>
+        <div class="pane">${htmlPreviewHtml()}</div>
+      `;
+          }
+          return `<div class="pane">${state.findOpen ? findBarHtml() : ""}${linesHtml(HTML_LINES, false)}</div>`;
+        }
+
+        return `
+    <div class="pane ${state.pairFocus === "left" ? "" : "unfocused"}" data-focus-pane="left">
+      ${state.findOpen && state.pairFocus === "left" ? findBarHtml() : ""}
+      ${linesHtml(CODE_LINES, true)}
+    </div>
+    <div class="pane ${state.pairFocus === "right" ? "" : "unfocused"}" data-focus-pane="right">
+      ${state.findOpen && state.pairFocus === "right" && state.pairRightMode === "text" ? findBarHtml() : ""}
+      ${state.pairRightMode === "preview" ? mdPreviewHtml() : linesHtml(MD_LINES, false)}
+    </div>
+  `;
+      }
+
+      function drawerHtml() {
+        if (!state.drawerOpen) return "";
+        return `
+    <aside class="drawer">
+      <div class="dr-head">
+        <input class="sb-search" placeholder="Filter actions…" />
+        <div class="dr-note">Structure only — exact Drawer contents TBD later. No open files list, no notifications.</div>
+      </div>
+      <div class="dr-body">
+        <div>
+          <div class="dr-sec-lbl">Workspace</div>
+          <div class="dr-row" id="drFullscreen"><span>${state.nearlyFullscreen ? "Exit nearly full screen" : "Nearly full screen"}</span></div>
+        </div>
+        <div>
+          <div class="dr-sec-lbl">This file</div>
+          <div class="dr-row" id="drFind"><span>Find in file</span><span class="k">Ctrl+F</span></div>
+          <div class="dr-row" data-toast="Copied relative path"><span>Copy relative path</span></div>
+        </div>
+        <div>
+          <div class="dr-sec-lbl">This folder</div>
+          <div class="dr-row" data-toast="New file dialog"><span>New file…</span></div>
+          <div class="dr-row" data-toast="Search in folder"><span>Search in folder</span></div>
+        </div>
+        <div>
+          <div class="dr-sec-lbl">App</div>
+          <div class="dr-row" data-toast="App settings (TBD)"><span>Settings…</span></div>
+        </div>
+      </div>
+    </aside>
+  `;
+      }
+
+      function popupsHtml() {
+        let out = "";
+        if (state.folderMenuOpen && state.activeTab === "folder") {
+          out += `
+      <div class="pop-menu" style="top:36px;right:72px">
+        ${FOLDER_MODES.map((m) => `<div class="pop-item" data-pick-fmode="${m}"><span>${m}</span><span>${m === state.folderMode ? "✓" : ""}</span></div>`).join("")}
+      </div>
+    `;
+        }
+        if (state.overflowOpen) {
+          out += `
+      <div class="pop-menu" style="top:36px;right:96px">
+        <div class="pop-item" data-open="binary"><span>logo.png</span><span style="color:var(--wf-faint)">Binary</span></div>
+        <div class="pop-item" data-toast="Switched to Untitled (not yet saved)"><span>Untitled</span><span class="dot muted"></span></div>
+      </div>
+    `;
+        }
+        if (state.ctxMenu) {
+          const { type, x, y } = state.ctxMenu;
+          if (type === "tree") {
+            out += `
+        <div class="pop-menu" style="left:${x}px;top:${y}px">
+          <div class="pop-item" data-toast="Created new file">New file…</div>
+          <div class="pop-item" data-toast="Created new folder">New folder…</div>
+          <div class="pop-sep"></div>
+          <div class="pop-item" data-toast="Renamed item">Rename…</div>
+          <div class="pop-item" data-toast="Copied relative path">Copy relative path</div>
+          <div class="pop-item" data-toast="Copied full path">Copy full path</div>
+          <div class="pop-sep"></div>
+          <div class="pop-item danger" data-toast="Deleted item">Delete</div>
+        </div>
+      `;
+          } else if (type === "pair") {
+            out += `
+        <div class="pop-menu" style="left:${x}px;top:${y}px">
+          <div class="pop-item" id="ctxUnpair">Unpair tabs</div>
+          <div class="pop-item" data-toast="Closed active half">Close active file</div>
+        </div>
+      `;
+          } else if (type === "tab") {
+            out += `
+        <div class="pop-menu" style="left:${x}px;top:${y}px">
+          <div class="pop-item" id="ctxPair">Pair with current</div>
+          <div class="pop-item" data-toast="Copied relative path">Copy relative path</div>
+        </div>
+      `;
+          } else if (type === "editor") {
+            out += `
+        <div class="pop-menu" style="left:${x}px;top:${y}px">
+          <div class="pop-item" id="ctxFind">Find in file</div>
+          <div class="pop-item" data-toast="Copied selection">Copy</div>
+        </div>
+      `;
+          }
+        }
+        return out;
+      }
+
+      function render() {
+        document.querySelectorAll("[data-preset]").forEach((b) => {
+          b.setAttribute("aria-pressed", String(b.dataset.preset === state.preset));
+        });
+        const btnOs = document.getElementById("btnOs");
+        btnOs.textContent = state.os === "mac" ? "OS: macOS" : "OS: Windows";
+        document
+          .getElementById("btnConn")
+          .setAttribute("aria-pressed", String(state.connectionLost));
+
+        const app = document.getElementById("app");
+        app.innerHTML = `
+    ${state.nearlyFullscreen ? '<button class="fs-exit" id="exitFs">Exit nearly full screen</button>' : winbarHtml()}
+    ${
+      state.connectionLost && !state.nearlyFullscreen
+        ? `
+      <div class="win-banner">
+        <span><strong>Lost connection to the editor service.</strong> Editing is paused until reconnected.</span>
+        <span class="banner-acts"><button class="act primary" id="btnReconnect">Reconnect</button></span>
+      </div>
+    `
+        : ""
+    }
+    <div class="tab-tip" id="tabTip">journeys.md — Unsaved changes · Changed on disk · Opened by agent</div>
+    ${state.toast ? `<div class="toast-pill">${state.toast}</div>` : ""}
+    <div class="body">
+      ${sidebarHtml()}
+      <div class="workspace">${workspaceHtml()}</div>
+      ${drawerHtml()}
+    </div>
+    <div class="url-pill" id="urlPill"></div>
+    ${popupsHtml()}
+  `;
+
+        bindEvents();
+      }
+
+      function bindEvents() {
+        const app = document.getElementById("app");
+
+        const on = (id, fn) => {
+          const el = document.getElementById(id);
+          if (el) el.addEventListener("click", fn);
+        };
+        on("btnSidebar", () => {
+          state.sidebarOpen = !state.sidebarOpen;
+          state.ctxMenu = null;
+          render();
+        });
+        on("btnDrawer", () => {
+          state.drawerOpen = !state.drawerOpen;
+          state.ctxMenu = null;
+          state.folderMenuOpen = false;
+          state.overflowOpen = false;
+          render();
+        });
+        on("btnOverflow", (e) => {
+          e.stopPropagation();
+          state.overflowOpen = !state.overflowOpen;
+          state.folderMenuOpen = false;
+          state.ctxMenu = null;
+          render();
+        });
+        on("btnFolderMode", (e) => {
+          e.stopPropagation();
+          state.folderMenuOpen = !state.folderMenuOpen;
+          state.overflowOpen = false;
+          state.ctxMenu = null;
+          render();
+        });
+        on("btnCollapse", () => {
+          state.collapsedTree = !state.collapsedTree;
+          render();
+        });
+        on("closeFind", () => {
+          state.findOpen = false;
+          render();
+        });
+        on("btnKeep", () => {
+          state.conflictVisible = false;
+          showToast("Kept your changes");
+        });
+        on("btnReload", () => {
+          state.conflictVisible = false;
+          showToast("Reloaded from disk");
+        });
+        on("btnReconnect", () => {
+          state.connectionLost = false;
+          showToast("Reconnected to editor service");
+        });
+        on("exitFs", () => {
+          state.nearlyFullscreen = false;
+          render();
+        });
+        on("drFullscreen", () => {
+          state.nearlyFullscreen = !state.nearlyFullscreen;
+          state.drawerOpen = false;
+          render();
+        });
+        on("drFind", () => {
+          state.findOpen = true;
+          state.drawerOpen = false;
+          render();
+        });
+        on("ctxUnpair", () => {
+          state.ctxMenu = null;
+          state.activeTab = "code";
+          showToast("Unpaired into two tabs");
+        });
+        on("ctxPair", () => {
+          state.ctxMenu = null;
+          state.activeTab = "pair";
+          state.sidebarOpen = false;
+          render();
+        });
+        on("ctxFind", () => {
+          state.ctxMenu = null;
+          state.findOpen = true;
+          render();
+        });
+
+        const tabMd = document.getElementById("tabMd");
+        const tip = document.getElementById("tabTip");
+        if (tabMd && tip) {
+          tabMd.addEventListener("mouseenter", () => tip.classList.add("show"));
+          tabMd.addEventListener("mouseleave", () => tip.classList.remove("show"));
+        }
+
+        app.querySelectorAll("[data-tab]").forEach((el) =>
+          el.addEventListener("click", () => {
+            state.activeTab = el.dataset.tab;
+            state.ctxMenu = null;
+            state.folderMenuOpen = false;
+            state.overflowOpen = false;
+            render();
+          }),
+        );
+        app.querySelectorAll("[data-close-tab]").forEach((el) =>
+          el.addEventListener("click", (e) => {
+            e.stopPropagation();
+            showToast("Closed " + el.dataset.closeTab);
+          }),
+        );
+        app.querySelectorAll("[data-open]").forEach((el) =>
+          el.addEventListener("click", () => {
+            state.activeTab = el.dataset.open;
+            state.overflowOpen = false;
+            state.ctxMenu = null;
+            render();
+          }),
+        );
+        app.querySelectorAll("[data-start]").forEach((el) =>
+          el.addEventListener("click", () => {
+            state.sidebarOpen = true;
+            state.activeTab = el.dataset.start === "editor" ? "code" : el.dataset.start;
+            render();
+          }),
+        );
+        app.querySelectorAll("[data-md-mode]").forEach((el) =>
+          el.addEventListener("click", () => {
+            state.mdMode = el.dataset.mdMode;
+            render();
+          }),
+        );
+        app.querySelectorAll("[data-html-mode]").forEach((el) =>
+          el.addEventListener("click", () => {
+            state.htmlMode = el.dataset.htmlMode;
+            render();
+          }),
+        );
+        app.querySelectorAll("[data-pair-mode]").forEach((el) =>
+          el.addEventListener("click", () => {
+            state.pairRightMode = el.dataset.pairMode;
+            render();
+          }),
+        );
+        app.querySelectorAll("[data-pair-side]").forEach((el) =>
+          el.addEventListener("click", (e) => {
+            e.stopPropagation();
+            state.activeTab = "pair";
+            state.pairFocus = el.dataset.pairSide;
+            render();
+          }),
+        );
+        app.querySelectorAll("[data-focus-pane]").forEach((el) =>
+          el.addEventListener("click", () => {
+            if (state.pairFocus !== el.dataset.focusPane) {
+              state.pairFocus = el.dataset.focusPane;
+              render();
+            }
+          }),
+        );
+        app.querySelectorAll("[data-pick-fmode]").forEach((el) =>
+          el.addEventListener("click", () => {
+            state.folderMode = el.dataset.pickFmode;
+            state.folderMenuOpen = false;
+            render();
+          }),
+        );
+        app.querySelectorAll("[data-toast]").forEach((el) =>
+          el.addEventListener("click", () => {
+            state.ctxMenu = null;
+            state.drawerOpen = false;
+            showToast(el.dataset.toast);
+          }),
+        );
+
+        app.querySelectorAll("[data-ctx]").forEach((el) =>
+          el.addEventListener("contextmenu", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const rect = app.getBoundingClientRect();
+            const x = Math.min(Math.max(8, e.clientX - rect.left), rect.width - 176);
+            const y = Math.min(Math.max(36, e.clientY - rect.top), rect.height - 150);
+            state.ctxMenu = { type: el.dataset.ctx, x, y };
+            state.folderMenuOpen = false;
+            state.overflowOpen = false;
+            render();
+          }),
+        );
+
+        const urlPill = document.getElementById("urlPill");
+        app.querySelectorAll(".ext-link").forEach((a) => {
+          a.addEventListener("mouseenter", () => {
+            if (urlPill) {
+              urlPill.textContent = a.dataset.url;
+              urlPill.classList.add("show");
+            }
+          });
+          a.addEventListener("mouseleave", () => {
+            if (urlPill) {
+              urlPill.classList.remove("show");
+            }
+          });
+          a.addEventListener("click", (e) => {
+            e.preventDefault();
+            showToast("Opened " + a.dataset.url + " in OS browser");
+          });
+        });
+
+        app.addEventListener("click", () => {
+          if (state.ctxMenu || state.folderMenuOpen || state.overflowOpen) {
+            state.ctxMenu = null;
+            state.folderMenuOpen = false;
+            state.overflowOpen = false;
+            render();
+          }
+        });
+      }
+
+      document
+        .querySelectorAll("[data-preset]")
+        .forEach((b) => b.addEventListener("click", () => applyPreset(b.dataset.preset)));
+      document.getElementById("btnOs").addEventListener("click", () => {
+        state.os = state.os === "mac" ? "win" : "mac";
+        render();
+      });
+      document.getElementById("btnConn").addEventListener("click", () => {
+        state.connectionLost = !state.connectionLost;
+        render();
+      });
+      document
+        .getElementById("btnToast")
+        .addEventListener("click", () => showToast("Finished processing"));
+
+      applyPreset("editor");
+    </script>
+  </body>
+</html>

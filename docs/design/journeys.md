@@ -1,7 +1,6 @@
 # Journeys
 
-`irudd-text` serves one user across keyboard-driven workflows, including non-US
-keyboard layouts (such as Nordic AltGr and dead-key characters).
+`irudd-text` serves one user.
 
 ## Standing viewing principle
 
