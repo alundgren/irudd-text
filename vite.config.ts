@@ -68,10 +68,10 @@ function simulationImportRule(forbidden: readonly RestrictedImportPattern[]): Im
 
 export default defineConfig({
   fmt: {
-    ignorePatterns: ["docs/architecture-review.html", "**/dist/**"],
+    ignorePatterns: ["**/dist/**"],
   },
   lint: {
-    ignorePatterns: ["docs/architecture-review.html", "spikes/**", "**/dist/**"],
+    ignorePatterns: ["spikes/**", "**/dist/**"],
     jsPlugins: [{ name: "guardrails", specifier: "./tools/lint-guardrails.ts" }],
     rules: {
       "guardrails/no-comments": "error",
