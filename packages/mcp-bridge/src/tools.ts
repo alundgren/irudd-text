@@ -1,49 +1,18 @@
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import { McpServer, Tool, Toolkit } from "effect/ai";
 import type { DocumentUri } from "@irudd-text/core";
-import { AuthorityUnavailableError, type AuthorityIpcClient } from "@irudd-text/authority";
-
-const SelectionSchema = Schema.Struct({
-  anchor: Schema.Number,
-  head: Schema.Number,
-});
-
-const FolderRecordSchema = Schema.Struct({
-  folderId: Schema.String,
-  rootUri: Schema.String,
-  rootPath: Schema.String,
-  isGitRepo: Schema.Boolean,
-  isWorktree: Schema.Boolean,
-  openedAtMs: Schema.Number,
-});
-
-const BufferSummarySchema = Schema.Struct({
-  uri: Schema.String,
-  loadId: Schema.String,
-  rev: Schema.Number,
-  lineCount: Schema.Number,
-  dirty: Schema.Boolean,
-  readOnly: Schema.Boolean,
-  hasDiskConflict: Schema.Boolean,
-});
-
-const ViewportLineSchema = Schema.Struct({
-  number: Schema.Number,
-  text: Schema.String,
-});
-
-const ViewportSnapshotSchema = Schema.Struct({
-  uri: Schema.String,
-  rev: Schema.Number,
-  firstVisibleLine: Schema.Number,
-  lastVisibleLine: Schema.Number,
-  cursorLine: Schema.Number,
-  cursorColumn: Schema.Number,
-  selection: SelectionSchema,
-  visibleLines: Schema.Array(ViewportLineSchema),
-});
+import {
+  AuthorityUnavailableError,
+  BufferReadResultSchema,
+  FolderRecordSchema,
+  OpenBufferSummarySchema,
+  OpenFileResultSchema,
+  ViewportSnapshotSchema,
+  type AuthorityIpcClient,
+} from "@irudd-text/authority";
 
 const ConflictRegionSchema = Schema.Struct({
   startLine: Schema.Number,
@@ -83,17 +52,7 @@ const EditorOpenTool = Tool.make("editor_open", {
   }),
   success: Schema.Struct({
     folder: Schema.optionalKey(FolderRecordSchema),
-    file: Schema.optionalKey(
-      Schema.Struct({
-        uri: Schema.String,
-        loadId: Schema.String,
-        rev: Schema.Number,
-        lineCount: Schema.Number,
-        dirty: Schema.Boolean,
-        readOnly: Schema.Boolean,
-        recoveredFromStore: Schema.Boolean,
-      }),
-    ),
+    file: Schema.optionalKey(OpenFileResultSchema.mapFields(Struct.omit(["selection"]))),
   }),
   failure: McpToolFailureSchema,
 });
@@ -107,19 +66,7 @@ const BufferReadTool = Tool.make("buffer_read", {
     endLine: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
     maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1_024))),
   }),
-  success: Schema.Struct({
-    uri: Schema.String,
-    loadId: Schema.String,
-    rev: Schema.Number,
-    dirty: Schema.Boolean,
-    readOnly: Schema.Boolean,
-    hasDiskConflict: Schema.Boolean,
-    totalLines: Schema.Number,
-    startLine: Schema.Number,
-    endLine: Schema.Number,
-    truncated: Schema.Boolean,
-    lines: Schema.Array(ViewportLineSchema),
-  }),
+  success: BufferReadResultSchema,
   failure: McpToolFailureSchema,
 }).annotate(Tool.Readonly, true);
 
@@ -177,7 +124,7 @@ const EditorStateTool = Tool.make("editor_state", {
   parameters: Tool.EmptyParams,
   success: Schema.Struct({
     folders: Schema.Array(FolderRecordSchema),
-    buffers: Schema.Array(BufferSummarySchema),
+    buffers: Schema.Array(OpenBufferSummarySchema),
     activeUri: Schema.optionalKey(Schema.String),
     windowAttached: Schema.Boolean,
     viewport: Schema.optionalKey(ViewportSnapshotSchema),
@@ -211,9 +158,12 @@ function handleEditorOpen(
     }
     return yield* Effect.tryPromise({
       try: async () => {
-        const folder = params.folderPath ? await client.openFolder(params.folderPath) : undefined;
+        const folder = params.folderPath
+          ? await client.call("openFolder", { path: params.folderPath })
+          : undefined;
         const file = params.filePath
-          ? await client.openFile(params.filePath, {
+          ? await client.call("openFile", {
+              path: params.filePath,
               line: params.line,
               column: params.column,
             })
@@ -255,7 +205,7 @@ function handleBufferEdit(
   return Effect.gen(function* () {
     const outcome = yield* Effect.tryPromise({
       try: () =>
-        client.editBuffer({
+        client.call("editBuffer", {
           uri: params.uri as DocumentUri,
           loadId: params.loadId,
           baseRev: params.baseRev,
@@ -296,27 +246,7 @@ export function createEditorMcpRegistrations(
 
     buffer_read: (params) =>
       Effect.tryPromise({
-        try: async () => {
-          const result = await client.readBuffer({
-            uri: params.uri as DocumentUri,
-            startLine: params.startLine,
-            endLine: params.endLine,
-            maxBytes: params.maxBytes,
-          });
-          return {
-            uri: result.uri,
-            loadId: result.loadId,
-            rev: result.rev,
-            dirty: result.dirty,
-            readOnly: result.readOnly,
-            hasDiskConflict: result.hasDiskConflict,
-            totalLines: result.totalLines,
-            startLine: result.startLine,
-            endLine: result.endLine,
-            truncated: result.truncated,
-            lines: [...result.lines],
-          };
-        },
+        try: () => client.call("readBuffer", { ...params, uri: params.uri as DocumentUri }),
         catch: toToolFailure,
       }),
 
@@ -326,7 +256,8 @@ export function createEditorMcpRegistrations(
       Effect.gen(function* () {
         const result = yield* Effect.tryPromise({
           try: () =>
-            client.saveBuffer(params.uri as DocumentUri, {
+            client.call("saveBuffer", {
+              uri: params.uri as DocumentUri,
               force: params.force,
             }),
           catch: toToolFailure,
@@ -350,7 +281,7 @@ export function createEditorMcpRegistrations(
     editor_state: () =>
       Effect.tryPromise({
         try: async () => {
-          const snapshot = await client.getEditorState();
+          const snapshot = await client.call("getEditorState", {});
           return {
             folders: [...snapshot.folders],
             buffers: [...snapshot.buffers],

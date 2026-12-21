@@ -4,9 +4,9 @@ import {
   type SelectionRange,
   type ViewportSnapshot,
 } from "@irudd-text/core";
-import type { AuthorityEvent } from "@irudd-text/authority";
+import type { AuthorityEvent, BufferSnapshot } from "@irudd-text/authority";
 import { EditorController, type IncomingCommit } from "@irudd-text/editor-view";
-import type { BufferSnapshotResponse, DesktopBridge, MenuAction } from "../ipc.contract.ts";
+import type { DesktopBridge, MenuAction } from "../ipc.contract.ts";
 
 export interface DesktopSessionStatus {
   readonly uri: DocumentUri | undefined;
@@ -101,14 +101,14 @@ export class DesktopSession {
 
   async init(): Promise<void> {
     const mountsBeforeInit = this.mountSequence;
-    const state = await this.bridge.getEditorState();
+    const state = await this.bridge.getEditorState({});
     const initialUri = state.activeUri ?? state.buffers[0]?.uri;
     if (this.mountSequence === mountsBeforeInit && initialUri) {
       await this.mountBuffer(initialUri);
       return;
     }
     if (this.mountSequence === mountsBeforeInit) {
-      const created = await this.bridge.createUntitled("");
+      const created = await this.bridge.createUntitled({});
       if (this.mountSequence === mountsBeforeInit) {
         await this.mountBuffer(created.uri);
         return;
@@ -143,7 +143,7 @@ export class DesktopSession {
       return;
     }
     try {
-      await this.bridge.createUntitled("");
+      await this.bridge.createUntitled({});
     } catch (error) {
       this.emitStatus(formatError(error));
     }
@@ -159,7 +159,7 @@ export class DesktopSession {
       return;
     }
     try {
-      const result = await this.bridge.saveBuffer(targetUri);
+      const result = await this.bridge.saveBuffer({ uri: targetUri });
       if (result.saved) {
         this.emitStatus("Saved");
       } else if (result.conflict) {
@@ -185,7 +185,7 @@ export class DesktopSession {
       return;
     }
     try {
-      await this.bridge.resolveDiskConflict(this.currentUri, resolution);
+      await this.bridge.resolveDiskConflict({ uri: this.currentUri, resolution });
     } catch (error) {
       this.emitStatus(formatError(error));
     }
@@ -228,7 +228,7 @@ export class DesktopSession {
 
       this.pendingMountUri = uri;
       this.pendingMountSawChange = false;
-      const snapshot = await this.bridge.getBufferSnapshot(uri);
+      const snapshot = await this.bridge.getBufferSnapshot({ uri });
       if (token !== this.mountSequence) {
         return;
       }
@@ -275,9 +275,9 @@ export class DesktopSession {
       }
       try {
         if (direction === "undo") {
-          await this.bridge.undo(targetUri);
+          await this.bridge.undo({ uri: targetUri });
         } else {
-          await this.bridge.redo(targetUri);
+          await this.bridge.redo({ uri: targetUri });
         }
       } catch (error) {
         this.emitStatus(formatError(error));
@@ -295,7 +295,7 @@ export class DesktopSession {
     const targetUri = this.currentUri;
     this.resyncInFlight = (async () => {
       try {
-        const snapshot = await this.bridge.getBufferSnapshot(targetUri);
+        const snapshot = await this.bridge.getBufferSnapshot({ uri: targetUri });
         if (!snapshot || !this.currentSurface || this.currentUri !== targetUri) {
           return;
         }
@@ -317,7 +317,7 @@ export class DesktopSession {
 
   private installMountedBuffer(
     uri: DocumentUri,
-    snapshot: BufferSnapshotResponse,
+    snapshot: BufferSnapshot,
     jumpTarget?: JumpTarget,
   ): void {
     this.currentSurface?.destroy();
@@ -329,7 +329,7 @@ export class DesktopSession {
     const surface = this.mountSurface({
       controller,
       onSelectionChange: (selection) => {
-        void this.bridge.updateSelection(uri, selection).catch(() => undefined);
+        void this.bridge.updateSelection({ uri, selection }).catch(() => undefined);
       },
       onViewportChange: (viewport) => {
         void this.bridge.updateViewport(viewport).catch(() => undefined);
@@ -342,10 +342,7 @@ export class DesktopSession {
     this.emitStatus("");
   }
 
-  private createMountedController(
-    uri: DocumentUri,
-    snapshot: BufferSnapshotResponse,
-  ): EditorController {
+  private createMountedController(uri: DocumentUri, snapshot: BufferSnapshot): EditorController {
     const controller = new EditorController({
       uri,
       content: snapshot.content,

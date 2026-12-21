@@ -3,7 +3,7 @@ import {
   dispatchAuthorityMethod,
   documentUriToFilePath,
   filePathToDocumentUri,
-  type AuthorityService,
+  type BufferSnapshot,
   type StructuredBufferEdit,
 } from "@irudd-text/authority";
 import { HUMAN_ACTOR_ID, type DocumentUri } from "@irudd-text/core";
@@ -18,7 +18,7 @@ import { waitForPendingWork } from "../engine/delivery-scheduler.ts";
 import { BrokenRule, quote, requireRule } from "../engine/rules.ts";
 import { ScheduledWire } from "../fakes/scheduled-wire.ts";
 import { startSimulatedClock, type SimulatedClock } from "../fakes/simulated-clock.ts";
-import { HeadlessWindow } from "./headless-window.ts";
+import { HeadlessWindow, forwardAuthorityCalls } from "./headless-window.ts";
 import { WindowModel } from "./model.ts";
 import { WINDOW_WORLD_FILE_COUNT, type WindowStep } from "./steps.ts";
 
@@ -29,7 +29,6 @@ const MAX_DELIVERIES_TO_SETTLE = 5_000;
 const MAX_LOGGED_DELIVERIES = 80;
 
 type StepOf<Kind extends WindowStep["kind"]> = Extract<WindowStep, { readonly kind: Kind }>;
-type BufferSnapshot = NonNullable<ReturnType<AuthorityService["getBufferSnapshot"]>>;
 
 function fileNameOf(index: number): string {
   return `file-${index}.txt`;
@@ -314,22 +313,7 @@ export class WindowWorld {
   private createBridge(): DesktopBridge {
     const { wire } = this;
     return {
-      getEditorState: () => wire.callFromRenderer("getEditorState", {}),
-      createUntitled: (content) => wire.callFromRenderer("createUntitled", { content }),
-      getBufferSnapshot: (uri) => wire.callFromRenderer("getBufferSnapshot", { uri }),
-      applyRawChanges: (options) => wire.callFromRenderer("applyRawChanges", options),
-      saveBuffer: (uri, options) =>
-        wire.callFromRenderer("saveBuffer", { uri, force: options?.force }),
-      undo: (uri) => wire.callFromRenderer("undo", { uri }),
-      redo: (uri) => wire.callFromRenderer("redo", { uri }),
-      resolveDiskConflict: (uri, resolution) =>
-        wire.callFromRenderer("resolveDiskConflict", { uri, resolution }),
-      updateSelection: async (uri, selection) => {
-        await wire.callFromRenderer("updateSelection", { uri, selection });
-      },
-      updateViewport: async (snapshot) => {
-        await wire.callFromRenderer("updateViewport", snapshot);
-      },
+      ...forwardAuthorityCalls((method, params) => wire.callFromRenderer(method, params)),
       openFileDialog: () => Promise.resolve(null),
       onAuthorityEvent: (listener) => wire.onEventForRenderer(listener),
       onMenuAction: (listener) => {

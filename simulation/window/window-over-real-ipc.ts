@@ -2,12 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import {
-  FORWARDED_AUTHORITY_METHODS,
-  type DesktopBridge,
-  type ForwardedAuthorityCalls,
-  type MenuAction,
-} from "@irudd-text/desktop/src/ipc.contract.ts";
+import { type DesktopBridge, type MenuAction } from "@irudd-text/desktop/src/ipc.contract.ts";
 import type {
   DesktopSession,
   DesktopSessionStatus,
@@ -17,10 +12,11 @@ import {
   AuthorityService,
   resolveLocalIpcEndpoint,
   startAuthorityIpcServer,
+  type AuthorityParams,
   type OpenBufferSummary,
 } from "@irudd-text/authority";
 import type { EditorController } from "@irudd-text/editor-view";
-import { HeadlessWindow } from "./headless-window.ts";
+import { HeadlessWindow, forwardAuthorityCalls } from "./headless-window.ts";
 
 const WAIT_TIMEOUT_MS = 2_000;
 const WAIT_POLL_INTERVAL_MS = 5;
@@ -54,16 +50,6 @@ export async function waitUntil(
     await new Promise((resolve) => setTimeout(resolve, WAIT_POLL_INTERVAL_MS));
   }
   throw new Error(`Timed out waiting until ${description}.`);
-}
-
-function forwardAuthorityCalls(shellClient: AuthorityIpcClient): ForwardedAuthorityCalls {
-  const calls = Object.fromEntries(
-    FORWARDED_AUTHORITY_METHODS.map((method) => [
-      method,
-      (...args: unknown[]): unknown => Reflect.apply(shellClient[method], shellClient, args),
-    ]),
-  );
-  return calls as unknown as ForwardedAuthorityCalls;
 }
 
 function createListenerSet<Payload>(): {
@@ -113,7 +99,7 @@ export async function startWindowOverRealIpc(options: {
     subscribeEvents: true,
   });
   await shellClient.connect();
-  await shellClient.openFile(filePath(options.open));
+  await shellClient.call("openFile", { path: filePath(options.open) });
   const agent = new AuthorityIpcClient({ endpoint, clientName: "test-agent", role: "agent" });
 
   const menuActions = createListenerSet<MenuAction>();
@@ -121,7 +107,9 @@ export async function startWindowOverRealIpc(options: {
   let nextDialogFileName: string | undefined;
   let nextEditFailure: Error | undefined;
 
-  const forwardedCalls = forwardAuthorityCalls(shellClient);
+  const forwardedCalls = forwardAuthorityCalls((method, params) =>
+    shellClient.call(method, params as AuthorityParams<typeof method>),
+  );
   const bridge: DesktopBridge = {
     ...forwardedCalls,
     applyRawChanges: (payload) => {
@@ -138,7 +126,7 @@ export async function startWindowOverRealIpc(options: {
       }
       const chosen = nextDialogFileName;
       nextDialogFileName = undefined;
-      return shellClient.openFile(filePath(chosen));
+      return shellClient.call("openFile", { path: filePath(chosen) });
     },
     onAuthorityEvent: (listener) => shellClient.onEvent(listener),
     onMenuAction: menuActions.subscribe,
@@ -160,7 +148,7 @@ export async function startWindowOverRealIpc(options: {
     editorText: () => controller().text.toString(),
     typeText: (text) => controller().replaceSelection(text),
     activeBuffer: async () => {
-      const state = await agent.getEditorState();
+      const state = await agent.call("getEditorState", {});
       const buffer = state.buffers.find((candidate) => candidate.uri === state.activeUri);
       if (!buffer) {
         throw new Error("The authority has no active buffer.");

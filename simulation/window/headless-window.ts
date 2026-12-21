@@ -1,10 +1,27 @@
-import type { DesktopBridge } from "@irudd-text/desktop/src/ipc.contract.ts";
+import {
+  FORWARDED_AUTHORITY_METHODS,
+  type DesktopBridge,
+  type ForwardedAuthorityCalls,
+  type ForwardedAuthorityMethod,
+} from "@irudd-text/desktop/src/ipc.contract.ts";
 import {
   DesktopSession,
   type DesktopSessionStatus,
   type MountSurfaceOptions,
 } from "@irudd-text/desktop/src/renderer/desktop-session.ts";
 import type { EditorController } from "@irudd-text/editor-view";
+
+export function forwardAuthorityCalls(
+  send: (method: ForwardedAuthorityMethod, params: unknown) => Promise<unknown>,
+): ForwardedAuthorityCalls {
+  const calls = Object.fromEntries(
+    FORWARDED_AUTHORITY_METHODS.map((method) => [
+      method,
+      (params: unknown): Promise<unknown> => send(method, params),
+    ]),
+  );
+  return calls as unknown as ForwardedAuthorityCalls;
+}
 
 export class HeadlessWindow {
   readonly session: DesktopSession;

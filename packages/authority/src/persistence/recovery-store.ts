@@ -2,15 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { DocumentUri, LineEnding } from "@irudd-text/core";
-
-export interface PersistedFolderRecord {
-  readonly folderId: string;
-  readonly rootUri: DocumentUri;
-  readonly rootPath: string;
-  readonly isGitRepo: boolean;
-  readonly isWorktree: boolean;
-  readonly openedAtMs: number;
-}
+import type { PersistedFolderRecord } from "../ipc/authority-api.ts";
 
 export interface PersistedRecoveryBuffer {
   readonly uri: DocumentUri;

@@ -52,7 +52,7 @@ describe("desktop session against a real in-process authority", () => {
     editor.typeText("HUMAN ");
     await waitUntil("the human edit is confirmed", () => !editor.controller().hasPendingEdits);
     const buffer = await editor.activeBuffer();
-    const agentEdit = await editor.agent.editBuffer({
+    const agentEdit = await editor.agent.call("editBuffer", {
       uri: buffer.uri,
       loadId: buffer.loadId,
       baseRev: buffer.rev,
@@ -128,14 +128,18 @@ describe("desktop session against a real in-process authority", () => {
     const notesUri = editor.status().uri!;
 
     editor.typeText("TYPED ");
-    await editor.agent.openFile(editor.filePath("other.txt"), { line: 3, column: 2 });
+    await editor.agent.call("openFile", {
+      path: editor.filePath("other.txt"),
+      line: 3,
+      column: 2,
+    });
     await waitUntil("the editor shows the other file", () =>
       editor.editorText().startsWith("first"),
     );
 
     expect(editor.status().uri).toContain("other.txt");
     expect(editor.controller().selection.head).toBe("first\nsecond\nt".length);
-    const notes = await editor.agent.getBufferSnapshot(notesUri);
+    const notes = await editor.agent.call("getBufferSnapshot", { uri: notesUri });
     expect(notes?.content).toBe(`TYPED ${THREE_LINES}`);
   });
 

@@ -1,4 +1,4 @@
-import type { AuthorityEvent, AuthorityIpcClient, OpenFileResult } from "@irudd-text/authority";
+import type { AuthorityCalls, AuthorityEvent, OpenFileResult } from "@irudd-text/authority";
 
 export type MenuAction = "new" | "open" | "save" | "undo" | "redo" | "selectAll";
 
@@ -22,17 +22,13 @@ export const FORWARDED_AUTHORITY_METHODS = [
   "resolveDiskConflict",
   "updateSelection",
   "updateViewport",
-] as const;
+] as const satisfies readonly (keyof AuthorityCalls)[];
 
 export const FORWARDED_AUTHORITY_CHANNEL_PREFIX = "irudd:authority:";
 
 export type ForwardedAuthorityMethod = (typeof FORWARDED_AUTHORITY_METHODS)[number];
 
-export type ForwardedAuthorityCalls = Pick<AuthorityIpcClient, ForwardedAuthorityMethod>;
-
-export type BufferSnapshotResponse = NonNullable<
-  Awaited<ReturnType<AuthorityIpcClient["getBufferSnapshot"]>>
->;
+export type ForwardedAuthorityCalls = Pick<AuthorityCalls, ForwardedAuthorityMethod>;
 
 export interface ShellCalls {
   readonly openFileDialog: () => Promise<OpenFileResult | null>;

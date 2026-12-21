@@ -1,64 +1,14 @@
-import type {
-  ActorId,
-  DocumentUri,
-  EditConflictRegion,
-  SelectionRange,
-  TextChange,
-  ViewportSnapshot,
-} from "@irudd-text/core";
+import type { ActorId, DocumentUri, SelectionRange, TextChange } from "@irudd-text/core";
 import type { DiskFiles, WatchFile } from "../fs/file-io.ts";
-import type { PersistedFolderRecord } from "../persistence/recovery-store.ts";
+import type { OpenBufferSummary, PersistedFolderRecord } from "../ipc/authority-api.ts";
 
-export interface OpenBufferSummary {
-  readonly uri: DocumentUri;
-  readonly loadId: string;
-  readonly rev: number;
-  readonly lineCount: number;
-  readonly dirty: boolean;
-  readonly readOnly: boolean;
-  readonly hasDiskConflict: boolean;
-}
-
-export interface OpenFileResult {
-  readonly uri: DocumentUri;
-  readonly loadId: string;
-  readonly rev: number;
-  readonly lineCount: number;
-  readonly dirty: boolean;
-  readonly readOnly: boolean;
-  readonly recoveredFromStore: boolean;
-  readonly selection: SelectionRange;
-}
-
-export interface BufferEditOutcome {
-  readonly applied: boolean;
-  readonly saved: boolean;
-  readonly conflict: boolean;
-  readonly reloaded?: boolean | undefined;
-  readonly rebased: boolean;
-  readonly loadId?: string | undefined;
-  readonly rev: number;
-  readonly dirty: boolean;
-  readonly error?: string | undefined;
-  readonly conflictRegion?: EditConflictRegion | undefined;
-}
-
-export interface SaveBufferResult {
-  readonly uri: DocumentUri;
-  readonly loadId: string;
-  readonly rev: number;
-  readonly saved: boolean;
-  readonly conflict: boolean;
-  readonly error?: string | undefined;
-}
-
-export interface EditorStateSnapshot {
-  readonly folders: readonly PersistedFolderRecord[];
-  readonly buffers: readonly OpenBufferSummary[];
-  readonly activeUri: DocumentUri | undefined;
-  readonly windowAttached: boolean;
-  readonly viewport: ViewportSnapshot | undefined;
-}
+export type {
+  BufferEditOutcome,
+  EditorStateSnapshot,
+  OpenBufferSummary,
+  OpenFileResult,
+  SaveBufferResult,
+} from "../ipc/authority-api.ts";
 
 export type AuthorityEvent =
   | {

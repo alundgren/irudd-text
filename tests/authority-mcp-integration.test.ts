@@ -383,7 +383,7 @@ describe("MCP stdio bridge lifecycle", () => {
         expect(readResult.truncated).toBe(false);
         expect(readResult.lines[1]?.text).toBe("line2");
 
-        await rendererClient.applyRawChanges({
+        await rendererClient.call("applyRawChanges", {
           uri: uri as `file:${string}`,
           baseRev,
           changes: [{ from: 0, to: 5, insert: "LINE_ONE" }],

@@ -8,11 +8,10 @@ export {
   type OpenFileResult,
   type SaveBufferResult,
 } from "./authority/authority-service.ts";
-export { formatBufferRead, type BufferReadResult } from "./authority/buffer-read.ts";
+export { formatBufferRead } from "./authority/buffer-read.ts";
 export {
   translateStructuredEdits,
   type EditTranslationResult,
-  type StructuredBufferEdit,
 } from "./authority/edit-translation.ts";
 export { DiskWatcher } from "./fs/disk-watcher.ts";
 export {
@@ -42,6 +41,20 @@ export {
   type EndpointCredentials,
   type LocalIpcEndpoint,
 } from "./ipc/endpoint.ts";
+export {
+  AUTHORITY_API,
+  BufferReadResultSchema,
+  FolderRecordSchema,
+  OpenBufferSummarySchema,
+  OpenFileResultSchema,
+  ViewportSnapshotSchema,
+  type AuthorityCalls,
+  type AuthorityParams,
+  type BufferReadResult,
+  type BufferSnapshot,
+  type PersistedFolderRecord,
+  type StructuredBufferEdit,
+} from "./ipc/authority-api.ts";
 export { IPC_PROTOCOL_VERSION } from "./ipc/protocol.ts";
 export {
   AuthorityIpcClient,
@@ -53,8 +66,4 @@ export {
   startAuthorityIpcServer,
   type AuthorityIpcServer,
 } from "./ipc/rpc-server.ts";
-export {
-  RecoveryStore,
-  type PersistedFolderRecord,
-  type PersistedRecoveryBuffer,
-} from "./persistence/recovery-store.ts";
+export { RecoveryStore, type PersistedRecoveryBuffer } from "./persistence/recovery-store.ts";

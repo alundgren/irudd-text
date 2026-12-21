@@ -26,7 +26,13 @@ import {
   filePathToDocumentUri,
   normalizeTargetToFilePath,
 } from "../fs/uri.ts";
-import { RecoveryStore, type PersistedFolderRecord } from "../persistence/recovery-store.ts";
+import type {
+  BufferReadResult,
+  BufferSnapshot,
+  PersistedFolderRecord,
+  StructuredBufferEdit,
+} from "../ipc/authority-api.ts";
+import { RecoveryStore } from "../persistence/recovery-store.ts";
 import {
   applyRawChangesToState,
   applyStructuredEditToState,
@@ -47,8 +53,7 @@ import type {
   OpenFileResult,
   SaveBufferResult,
 } from "./authority-types.ts";
-import { formatBufferRead, type BufferReadResult } from "./buffer-read.ts";
-import type { StructuredBufferEdit } from "./edit-translation.ts";
+import { formatBufferRead } from "./buffer-read.ts";
 
 export type {
   AuthorityEvent,
@@ -246,14 +251,7 @@ export class AuthorityService {
     }
   }
 
-  getBufferSnapshot(uri: DocumentUri):
-    | {
-        readonly summary: OpenBufferSummary;
-        readonly content: string;
-        readonly selection: SelectionRange;
-        readonly diskConflictContent?: string | undefined;
-      }
-    | undefined {
+  getBufferSnapshot(uri: DocumentUri): BufferSnapshot | undefined {
     const state = this.buffers.get(this.resolveBufferUri(uri));
     if (!state) {
       return undefined;

@@ -13,6 +13,7 @@ import {
   resolveLocalIpcEndpoint,
   startAuthorityIpcServer,
   writeEndpointCredentialsAtomic,
+  type LocalIpcEndpoint,
 } from "../packages/authority/src/index.ts";
 
 const tempRoots: string[] = [];
@@ -29,6 +30,45 @@ afterEach(async () => {
     await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
 });
+
+async function startFakeAuthority(
+  endpoint: LocalIpcEndpoint,
+  onRequest: (
+    socket: net.Socket,
+    request: { readonly id: string; readonly method: string },
+  ) => void,
+): Promise<net.Server> {
+  const server = net.createServer((socket) => {
+    let received = "";
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk: string) => {
+      received += chunk;
+      let newlineIndex = received.indexOf("\n");
+      while (newlineIndex >= 0) {
+        const message = JSON.parse(received.slice(0, newlineIndex)) as {
+          readonly kind: string;
+          readonly id: string;
+          readonly method: string;
+        };
+        received = received.slice(newlineIndex + 1);
+        if (message.kind === "hello") {
+          socket.write(
+            `${JSON.stringify({ kind: "welcome", protocolVersion: IPC_PROTOCOL_VERSION, actorId: "a1" })}\n`,
+          );
+        } else {
+          onRequest(socket, message);
+        }
+        newlineIndex = received.indexOf("\n");
+      }
+    });
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(endpoint.socketPath, () => resolve());
+  });
+  writeEndpointCredentialsAtomic(endpoint);
+  return server;
+}
 
 describe("authority save races, conflicts, encoding, and canonical paths", () => {
   it("preserves edits made during an in-flight save and never moves rev backwards", async () => {
@@ -357,7 +397,7 @@ describe("IPC single-instance safety and non-retry of mutations", () => {
 
     try {
       await expect(startAuthorityIpcServer(secondAuthority, endpoint)).rejects.toThrow();
-      const state = await client.getEditorState();
+      const state = await client.call("getEditorState", {});
       expect(state.windowAttached).toBe(false);
     } finally {
       client.close();
@@ -374,36 +414,10 @@ describe("IPC single-instance safety and non-retry of mutations", () => {
       stateDir: path.join(root, "state"),
     });
     const receivedMethods: string[] = [];
-    const fakeServer = net.createServer((socket) => {
-      let buf = "";
-      socket.setEncoding("utf8");
-      socket.on("data", (chunk: string) => {
-        buf += chunk;
-        let idx = buf.indexOf("\n");
-        while (idx >= 0) {
-          const msg = JSON.parse(buf.slice(0, idx)) as {
-            readonly kind: string;
-            readonly method?: string;
-          };
-          buf = buf.slice(idx + 1);
-          if (msg.kind === "hello") {
-            socket.write(
-              `${JSON.stringify({ kind: "welcome", protocolVersion: IPC_PROTOCOL_VERSION, actorId: "a1" })}\n`,
-            );
-          } else if (msg.kind === "request" && msg.method) {
-            receivedMethods.push(msg.method);
-            socket.destroy();
-          }
-          idx = buf.indexOf("\n");
-        }
-      });
+    const fakeServer = await startFakeAuthority(endpoint, (socket, request) => {
+      receivedMethods.push(request.method);
+      socket.destroy();
     });
-
-    await new Promise<void>((resolve, reject) => {
-      fakeServer.once("error", reject);
-      fakeServer.listen(endpoint.socketPath, () => resolve());
-    });
-    writeEndpointCredentialsAtomic(endpoint);
 
     const client = new AuthorityIpcClient({
       endpoint,
@@ -412,8 +426,33 @@ describe("IPC single-instance safety and non-retry of mutations", () => {
     });
 
     try {
-      await expect(client.undo("untitled:missing")).rejects.toThrow();
+      await expect(client.call("undo", { uri: "untitled:missing" })).rejects.toThrow();
       expect(receivedMethods).toEqual(["undo"]);
+    } finally {
+      client.close();
+      await new Promise<void>((resolve) => fakeServer.close(() => resolve()));
+    }
+  });
+
+  it("refuses a reply that does not have the shape the call promises", async () => {
+    const root = await makeTempDir("irudd-bad-reply-");
+    const endpoint = resolveLocalIpcEndpoint({
+      profile: `br${crypto.randomBytes(4).toString("hex")}`,
+      stateDir: path.join(root, "state"),
+    });
+    const fakeServer = await startFakeAuthority(endpoint, (socket, request) => {
+      const result = {
+        uri: "untitled:1",
+        loadId: "load-1",
+        rev: "3",
+        saved: true,
+        conflict: false,
+      };
+      socket.write(`${JSON.stringify({ kind: "response", id: request.id, ok: true, result })}\n`);
+    });
+    const client = new AuthorityIpcClient({ endpoint, clientName: "bad-reply", role: "agent" });
+    try {
+      await expect(client.call("saveBuffer", { uri: "untitled:1" })).rejects.toThrow("rev");
     } finally {
       client.close();
       await new Promise<void>((resolve) => fakeServer.close(() => resolve()));
