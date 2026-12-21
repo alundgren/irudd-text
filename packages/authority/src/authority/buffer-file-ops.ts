@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import {
   applyDiskUpdate,
   createDocumentState,
+  isDirty,
   markDocumentSavedAt,
   type DocumentState,
   type DocumentUri,
@@ -22,7 +23,6 @@ export async function loadInitialFileState(
   filePath: string,
 ): Promise<{
   readonly state: DocumentState;
-  readonly diskFile: DiskFileRead;
   readonly recoveredFromStore: boolean;
 }> {
   const diskFile = await readDiskFile(filePath, diskFiles);
@@ -39,8 +39,7 @@ export async function loadInitialFileState(
       content: recovered.content,
       lineEnding: recovered.lineEnding,
       hasBom: recovered.hasBom,
-      dirty: true,
-      lastSavedContent: recovered.lastSavedContent,
+      knownFileText: recovered.knownFileText,
       initialRev: recovered.rev,
     });
     state = applyDiskUpdate(state, diskFile.rawContent, Date.now(), {
@@ -52,12 +51,11 @@ export async function loadInitialFileState(
       loadId,
       content: diskFile.rawContent,
       readOnly: diskFile.readOnly,
-      lineEnding: diskFile.lineEnding,
+      lineEnding: diskFile.preferredSaveLineEnding,
       hasBom: diskFile.hasBom,
-      dirty: false,
     });
   }
-  return { state, diskFile, recoveredFromStore };
+  return { state, recoveredFromStore };
 }
 
 export async function tryReadDiskFile(
@@ -72,11 +70,11 @@ export async function tryReadDiskFile(
 }
 
 export function persistDocumentRecovery(store: RecoveryStore, state: DocumentState): void {
-  if (state.dirty) {
+  if (isDirty(state)) {
     store.saveRecoveryBuffer({
       uri: state.uri,
       content: state.text.toString(),
-      lastSavedContent: state.lastSavedContent,
+      knownFileText: state.knownFileText,
       lineEnding: state.lineEnding,
       hasBom: state.hasBom,
       dirty: true,
@@ -94,7 +92,6 @@ export interface SaveExecutionContext {
   readonly filePath: string;
   readonly force: boolean;
   readonly getLatestState: () => DocumentState | undefined;
-  readonly getPreferredSaveEnding: () => "lf" | "crlf" | undefined;
   readonly onConflictDetected: (diskContent: string, detectedAtMs: number) => void;
   readonly onSavedState: (updatedState: DocumentState) => void;
 }
@@ -130,7 +127,6 @@ export async function executeSafeBufferSave(
   const savedRev = initial.rev;
   const lineEnding = initial.lineEnding;
   const hasBom = initial.hasBom;
-  const preferredSaveLineEnding = context.getPreferredSaveEnding();
   const getStateOfThisLoad = (): DocumentState | undefined => {
     const latest = context.getLatestState();
     return latest?.loadId === initial.loadId ? latest : undefined;
@@ -138,7 +134,7 @@ export async function executeSafeBufferSave(
 
   if (!context.force) {
     const currentDisk = await tryReadDiskFile(context.diskFiles, context.filePath);
-    if (currentDisk && currentDisk.content !== initial.lastSavedContent) {
+    if (currentDisk && currentDisk.content !== initial.knownFileText) {
       if (getStateOfThisLoad()) {
         context.onConflictDetected(currentDisk.content, Date.now());
       }
@@ -157,7 +153,7 @@ export async function executeSafeBufferSave(
   await writeDiskFileAtomic(
     context.filePath,
     writtenContent,
-    { lineEnding, preferredSaveLineEnding, hasBom },
+    { lineEnding, hasBom },
     context.diskFiles,
   );
 
@@ -171,7 +167,7 @@ export async function executeSafeBufferSave(
       conflict: false,
     };
   }
-  const updatedState = markDocumentSavedAt(latestAfterWrite, writtenContent, savedRev);
+  const updatedState = markDocumentSavedAt(latestAfterWrite, writtenContent);
   context.onSavedState(updatedState);
   return {
     uri: context.uri,

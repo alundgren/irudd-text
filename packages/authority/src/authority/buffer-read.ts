@@ -1,4 +1,4 @@
-import type { DocumentState } from "@irudd-text/core";
+import { isDirty, type DocumentState } from "@irudd-text/core";
 
 const DEFAULT_READ_MAX_BYTES = 64 * 1024;
 const MAX_ALLOWED_READ_BYTES = 256 * 1024;
@@ -99,7 +99,7 @@ export function formatBufferRead(
     uri: state.uri,
     loadId: state.loadId,
     rev: state.rev,
-    dirty: state.dirty,
+    dirty: isDirty(state),
     readOnly: state.readOnly,
     hasDiskConflict: state.diskConflict !== undefined,
     totalLines,

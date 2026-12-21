@@ -1,7 +1,13 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { detectLineEnding, normalizeLineEndings, type LineEnding } from "@irudd-text/core";
+import {
+  detectLineEnding,
+  detectSaveLineEnding,
+  normalizeLineEndings,
+  type LineEnding,
+  type SaveLineEnding,
+} from "@irudd-text/core";
 
 const UTF8_BOM_CHAR = "\uFEFF";
 const RENAME_MAX_ATTEMPTS = 6;
@@ -11,7 +17,7 @@ export interface DiskFileRead {
   readonly content: string;
   readonly rawContent: string;
   readonly lineEnding: LineEnding;
-  readonly preferredSaveLineEnding: "lf" | "crlf";
+  readonly preferredSaveLineEnding: SaveLineEnding;
   readonly hasBom: boolean;
   readonly readOnly: boolean;
 }
@@ -22,26 +28,6 @@ export interface DiskFiles {
 }
 
 export type WatchFile = (filePath: string, onChange: () => void) => () => void;
-
-const LINE_FEED_CHAR_CODE = 10;
-const CARRIAGE_RETURN_CHAR_CODE = 13;
-
-function detectMajorityLineEnding(rawContent: string): "lf" | "crlf" {
-  let crlfCount = 0;
-  let lfOnlyCount = 0;
-  for (let index = 0; index < rawContent.length; index++) {
-    const charCode = rawContent.charCodeAt(index);
-    if (charCode === CARRIAGE_RETURN_CHAR_CODE) {
-      if (rawContent.charCodeAt(index + 1) === LINE_FEED_CHAR_CODE) {
-        crlfCount++;
-        index++;
-      }
-    } else if (charCode === LINE_FEED_CHAR_CODE) {
-      lfOnlyCount++;
-    }
-  }
-  return crlfCount > lfOnlyCount ? "crlf" : "lf";
-}
 
 function decodeBufferStrict(rawBuffer: Buffer): {
   readonly text: string;
@@ -67,12 +53,7 @@ export async function readDiskFile(
   const hasBom = decoded.startsWith(UTF8_BOM_CHAR);
   const withoutBom = hasBom ? decoded.slice(1) : decoded;
   const lineEnding = detectLineEnding(withoutBom);
-  const preferredSaveLineEnding =
-    lineEnding === "crlf"
-      ? "crlf"
-      : lineEnding === "lf" || lineEnding === "cr"
-        ? "lf"
-        : detectMajorityLineEnding(withoutBom);
+  const preferredSaveLineEnding = detectSaveLineEnding(withoutBom);
   const normalized = normalizeLineEndings(withoutBom);
   return {
     content: normalized,

@@ -1,5 +1,6 @@
 import {
   applyEdit,
+  isDirty,
   reconstructTextAtRev,
   redoActor,
   undoActor,
@@ -43,7 +44,7 @@ export function applyStructuredEditToState(
         rebased: false,
         loadId: state.loadId,
         rev: state.rev,
-        dirty: state.dirty,
+        dirty: isDirty(state),
         error: "Buffer was reloaded or reopened; read it again before editing.",
       },
     };
@@ -59,7 +60,7 @@ export function applyStructuredEditToState(
         rebased: false,
         loadId: state.loadId,
         rev: state.rev,
-        dirty: state.dirty,
+        dirty: isDirty(state),
         error: `Revision ${options.baseRev} is not available (current rev ${state.rev}).`,
       },
     };
@@ -75,7 +76,7 @@ export function applyStructuredEditToState(
         rebased: false,
         loadId: state.loadId,
         rev: state.rev,
-        dirty: state.dirty,
+        dirty: isDirty(state),
         error: translated.message,
       },
     };
@@ -93,7 +94,7 @@ export function applyStructuredEditToState(
           rebased: false,
           loadId: state.loadId,
           rev: state.rev,
-          dirty: state.dirty,
+          dirty: isDirty(state),
         },
       };
     }
@@ -118,7 +119,7 @@ export function applyStructuredEditToState(
         rebased: false,
         loadId: state.loadId,
         rev: result.currentRev,
-        dirty: state.dirty,
+        dirty: isDirty(state),
         error: result.message,
         conflictRegion: result.conflictRegion,
       },
@@ -135,7 +136,7 @@ export function applyStructuredEditToState(
       rebased: result.rebased,
       loadId: result.state.loadId,
       rev: result.state.rev,
-      dirty: result.state.dirty,
+      dirty: isDirty(result.state),
     },
   };
 }
@@ -169,7 +170,7 @@ export function applyRawChangesToState(
         conflict: result.reason === "conflict",
         rebased: false,
         rev: result.currentRev,
-        dirty: state.dirty,
+        dirty: isDirty(state),
         error: result.message,
       },
     };
@@ -183,7 +184,7 @@ export function applyRawChangesToState(
       conflict: false,
       rebased: result.rebased,
       rev: result.state.rev,
-      dirty: result.state.dirty,
+      dirty: isDirty(result.state),
     },
   };
 }
@@ -202,7 +203,7 @@ export function applyUndoRedoToState(
         conflict: false,
         rebased: false,
         rev: state.rev,
-        dirty: state.dirty,
+        dirty: isDirty(state),
         error: direction === "undo" ? "Nothing to undo." : "Nothing to redo.",
       },
     };
@@ -216,7 +217,7 @@ export function applyUndoRedoToState(
       conflict: false,
       rebased: false,
       rev: result.state.rev,
-      dirty: result.state.dirty,
+      dirty: isDirty(result.state),
     },
   };
 }
