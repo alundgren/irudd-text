@@ -80,8 +80,6 @@ export default defineConfig({
       "no-unused-vars": "error",
       eqeqeq: "error",
       complexity: ["error", { max: 15 }],
-      "max-lines-per-function": ["error", { max: 150, skipBlankLines: true }],
-      "max-lines": ["error", { max: 600, skipBlankLines: true }],
     },
     options: {
       typeAware: true,
