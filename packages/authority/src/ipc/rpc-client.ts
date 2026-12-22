@@ -1,5 +1,6 @@
 import net from "node:net";
 import * as Schema from "effect/Schema";
+import { AuthorityError, AuthorityErrorCodeSchema } from "../authority-error.ts";
 import type { AuthorityEvent } from "../authority/authority-types.ts";
 import {
   AUTHORITY_API,
@@ -22,6 +23,16 @@ export class AuthorityUnavailableError extends Error {
     super(message);
     this.name = "AuthorityUnavailableError";
   }
+}
+
+const isKnownErrorCode = Schema.is(AuthorityErrorCodeSchema);
+
+function toCallError(payload: unknown): Error {
+  const { code, message = "Authority request failed." } = (payload ?? {}) as {
+    readonly code?: unknown;
+    readonly message?: string;
+  };
+  return isKnownErrorCode(code) ? new AuthorityError({ code, message }) : new Error(message);
 }
 
 interface PendingCall {
@@ -249,8 +260,7 @@ export class AuthorityIpcClient {
     if (message["ok"] === true) {
       entry.resolve(message["result"]);
     } else {
-      const errorPayload = message["error"] as { readonly message?: string } | undefined;
-      entry.reject(new Error(errorPayload?.message ?? "Authority request failed."));
+      entry.reject(toCallError(message["error"]));
     }
   }
 

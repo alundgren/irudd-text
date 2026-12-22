@@ -8,6 +8,7 @@ export {
   type OpenFileResult,
   type SaveBufferResult,
 } from "./authority/authority-service.ts";
+export { AuthorityError, AuthorityErrorCodeSchema, toFileError } from "./authority-error.ts";
 export { formatBufferRead } from "./authority/buffer-read.ts";
 export {
   translateStructuredEdits,
@@ -15,6 +16,7 @@ export {
 } from "./authority/edit-translation.ts";
 export { DiskWatcher } from "./fs/disk-watcher.ts";
 export {
+  nodeDiskFiles,
   readDiskFile,
   serializeForDisk,
   writeDiskFileAtomic,

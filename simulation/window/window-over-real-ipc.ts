@@ -168,7 +168,7 @@ export async function startWindowOverRealIpc(options: {
       agent.close();
       shellClient.close();
       await server.close();
-      authority.close();
+      await authority.close();
       await fs.rm(root, { recursive: true, force: true }).catch(() => undefined);
     },
   };

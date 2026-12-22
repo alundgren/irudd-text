@@ -31,6 +31,15 @@ export async function startAuthorityOnScheduledDisk(
     watchFile: (watchedPath, onChange) => disk.watchFile(watchedPath, onChange),
   });
 
+  const deliverEverything = async (): Promise<void> => {
+    for (;;) {
+      await waitForPendingWork();
+      if (scheduler.deliverOldestReady() === undefined) {
+        return;
+      }
+    }
+  };
+
   return {
     authority,
     scheduler,
@@ -47,16 +56,9 @@ export async function startAuthorityOnScheduledDisk(
       }
       await waitForPendingWork();
     },
-    deliverEverything: async () => {
-      for (;;) {
-        await waitForPendingWork();
-        if (scheduler.deliverOldestReady() === undefined) {
-          return;
-        }
-      }
-    },
+    deliverEverything,
     dispose: async () => {
-      authority.close();
+      await Promise.all([authority.close(), deliverEverything()]);
       await fs.rm(root, { recursive: true, force: true }).catch(() => undefined);
     },
   };

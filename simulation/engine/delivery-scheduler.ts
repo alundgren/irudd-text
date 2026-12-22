@@ -8,10 +8,12 @@ interface QueuedDelivery extends PendingDelivery {
   readonly queuedOrder: number;
 }
 
-export function waitForPendingWork(): Promise<void> {
-  return new Promise((resolve) => {
-    setImmediate(resolve);
-  });
+const EVENT_LOOP_TURNS_UNTIL_WAITING_WORK_STARTS = 5;
+
+export async function waitForPendingWork(): Promise<void> {
+  for (let turn = 0; turn < EVENT_LOOP_TURNS_UNTIL_WAITING_WORK_STARTS; turn++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
 }
 
 export class DeliveryScheduler {

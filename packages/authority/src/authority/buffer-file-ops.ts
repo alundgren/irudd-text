@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
 import {
   RopeText,
   applyDiskUpdate,
@@ -11,8 +13,8 @@ import {
   type RevisionCommit,
   type Text,
 } from "@irudd-text/core";
+import { AuthorityError } from "../authority-error.ts";
 import {
-  isMissingFileError,
   readDiskFile,
   writeDiskFileAtomic,
   type DiskFileRead,
@@ -21,64 +23,59 @@ import {
 import type { RecoveryStore } from "../persistence/recovery-store.ts";
 import type { SaveBufferResult } from "./authority-types.ts";
 
-export async function loadInitialFileState(
+export interface LoadedFile {
+  readonly state: DocumentState;
+  readonly recoveredFromStore: boolean;
+}
+
+export const loadInitialFileState = Effect.fnUntraced(function* (
   store: RecoveryStore,
   diskFiles: DiskFiles,
   uri: DocumentUri,
   filePath: string,
-): Promise<{
-  readonly state: DocumentState;
-  readonly recoveredFromStore: boolean;
-}> {
-  const diskRead = await readDiskFile(filePath, diskFiles).then(
-    (file) => ({ file }),
-    (error: unknown) => ({ error }),
-  );
+): Effect.fn.Return<LoadedFile, AuthorityError> {
+  const diskRead = yield* Effect.result(readDiskFile(filePath, diskFiles));
   const recovered = store.getRecoveryBuffer(uri);
   const loadId = crypto.randomUUID();
 
-  if (recovered?.dirty && ("file" in diskRead || isMissingFileError(diskRead.error))) {
+  if (
+    recovered?.dirty &&
+    (Result.isSuccess(diskRead) || diskRead.failure.code === "file_not_found")
+  ) {
     const recoveredState = createDocumentState({
       uri,
       loadId,
       content: recovered.content,
       lineEnding: recovered.lineEnding,
       hasBom: recovered.hasBom,
-      knownFileText: "file" in diskRead ? recovered.knownFileText : "",
+      knownFileText: Result.isSuccess(diskRead) ? recovered.knownFileText : "",
       initialRev: recovered.rev,
     });
-    const state =
-      "file" in diskRead
-        ? applyDiskUpdate(recoveredState, diskRead.file.rawContent, Date.now(), {
-            hasBom: diskRead.file.hasBom,
-            readOnly: diskRead.file.readOnly,
-          }).state
-        : recoveredState;
+    const state = Result.isSuccess(diskRead)
+      ? applyDiskUpdate(recoveredState, diskRead.success.rawContent, Date.now(), {
+          hasBom: diskRead.success.hasBom,
+          readOnly: diskRead.success.readOnly,
+        }).state
+      : recoveredState;
     return { state, recoveredFromStore: true };
   }
-  if ("error" in diskRead) {
-    throw diskRead.error;
-  }
+  const diskFile = yield* Effect.fromResult(diskRead);
   const state = createDocumentState({
     uri,
     loadId,
-    content: diskRead.file.rawContent,
-    readOnly: diskRead.file.readOnly,
-    lineEnding: diskRead.file.preferredSaveLineEnding,
-    hasBom: diskRead.file.hasBom,
+    content: diskFile.rawContent,
+    readOnly: diskFile.readOnly,
+    lineEnding: diskFile.preferredSaveLineEnding,
+    hasBom: diskFile.hasBom,
   });
   return { state, recoveredFromStore: false };
-}
+});
 
-export async function tryReadDiskFile(
+export function tryReadDiskFile(
   diskFiles: DiskFiles,
   filePath: string,
-): Promise<DiskFileRead | undefined> {
-  try {
-    return await readDiskFile(filePath, diskFiles);
-  } catch {
-    return undefined;
-  }
+): Effect.Effect<DiskFileRead | undefined> {
+  return readDiskFile(filePath, diskFiles).pipe(Effect.orElseSucceed(() => undefined));
 }
 
 export function persistDocumentRecovery(store: RecoveryStore, state: DocumentState): void {
@@ -129,12 +126,15 @@ export interface SaveExecutionContext {
   readonly onSavedState: (updatedState: DocumentState) => void;
 }
 
-export async function executeSafeBufferSave(
+export const executeSafeBufferSave = Effect.fnUntraced(function* (
   context: SaveExecutionContext,
-): Promise<SaveBufferResult> {
+): Effect.fn.Return<SaveBufferResult, AuthorityError> {
   const initial = context.getLatestState();
   if (!initial) {
-    throw new Error(`Buffer is not open: ${context.uri}`);
+    return yield* new AuthorityError({
+      code: "buffer_not_open",
+      message: `Buffer is not open: ${context.uri}`,
+    });
   }
   if (initial.readOnly) {
     return {
@@ -166,7 +166,7 @@ export async function executeSafeBufferSave(
   };
 
   if (!context.force) {
-    const currentDisk = await tryReadDiskFile(context.diskFiles, context.filePath);
+    const currentDisk = yield* tryReadDiskFile(context.diskFiles, context.filePath);
     const diskText = currentDisk && RopeText.of(normalizeLineEndings(currentDisk.rawContent));
     if (diskText && !diskText.equals(initial.knownFileText)) {
       if (getStateOfThisLoad()) {
@@ -184,30 +184,24 @@ export async function executeSafeBufferSave(
     }
   }
 
-  await writeDiskFileAtomic(
+  const recordSaved = (): SaveBufferResult => {
+    const latestAfterWrite = getStateOfThisLoad();
+    const updatedState = latestAfterWrite && markDocumentSavedAt(latestAfterWrite, writtenText);
+    if (updatedState) {
+      context.onSavedState(updatedState);
+    }
+    return {
+      uri: context.uri,
+      loadId: initial.loadId,
+      rev: updatedState?.rev ?? savedRev,
+      saved: true,
+      conflict: false,
+    };
+  };
+  return yield* writeDiskFileAtomic(
     context.filePath,
     writtenText.toString(),
     { lineEnding, hasBom },
     context.diskFiles,
-  );
-
-  const latestAfterWrite = getStateOfThisLoad();
-  if (!latestAfterWrite) {
-    return {
-      uri: context.uri,
-      loadId: initial.loadId,
-      rev: savedRev,
-      saved: true,
-      conflict: false,
-    };
-  }
-  const updatedState = markDocumentSavedAt(latestAfterWrite, writtenText);
-  context.onSavedState(updatedState);
-  return {
-    uri: context.uri,
-    loadId: updatedState.loadId,
-    rev: updatedState.rev,
-    saved: true,
-    conflict: false,
-  };
-}
+  ).pipe(Effect.map(recordSaved), Effect.uninterruptible);
+});

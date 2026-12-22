@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { DocumentScheme, DocumentUri } from "@irudd-text/core";
+import { AuthorityError } from "../authority-error.ts";
 
 const VALID_SCHEMES = new Set<DocumentScheme>(["file", "untitled", "git"]);
 
@@ -56,7 +57,10 @@ export function normalizeTargetToFilePath(pathOrUri: string): string | undefined
     return undefined;
   }
   if (!path.isAbsolute(pathOrUri)) {
-    throw new Error(`Path must be absolute: ${pathOrUri}`);
+    throw new AuthorityError({
+      code: "invalid_target",
+      message: `Path must be absolute: ${pathOrUri}`,
+    });
   }
   return canonicalizeFilePath(pathOrUri);
 }

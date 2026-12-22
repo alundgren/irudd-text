@@ -169,7 +169,7 @@ describe("authority persistence, disk sync, and folder discovery", () => {
     });
     expect(edited.applied).toBe(true);
     expect(edited.saved).toBe(false);
-    firstAuthority.close();
+    await firstAuthority.close();
 
     const recoveredAuthority = new AuthorityService({ stateDir, enableDiskWatcher: false });
     try {
@@ -184,7 +184,7 @@ describe("authority persistence, disk sync, and folder discovery", () => {
       const savedBytes = await fs.readFile(filePath, "utf8");
       expect(savedBytes).toBe("\uFEFFalpha\r\nBETA_UNSAVED\r\n");
     } finally {
-      recoveredAuthority.close();
+      await recoveredAuthority.close();
     }
   });
 
@@ -237,7 +237,7 @@ describe("authority persistence, disk sync, and folder discovery", () => {
       expect(reloaded.dirty).toBe(false);
       expect(authority.getBufferSnapshot(opened.uri)?.content).toBe("CONFLICTING_DISK\n");
     } finally {
-      authority.close();
+      await authority.close();
     }
   });
 
@@ -259,7 +259,35 @@ describe("authority persistence, disk sync, and folder discovery", () => {
       const files = await authority.listFolderFiles(workspaceDir);
       expect([...files].sort()).toEqual(["a.txt", "b.md"]);
     } finally {
-      authority.close();
+      await authority.close();
+    }
+  });
+});
+
+describe("errors across local IPC", () => {
+  it("tells callers what kind of failure it was", async () => {
+    const root = await makeTempDir("irudd-ipc-errors-");
+    const endpoint = makeTestEndpoint(path.join(root, "state"));
+    const authority = new AuthorityService({
+      stateDir: endpoint.stateDir,
+      enableDiskWatcher: false,
+    });
+    const server = await startAuthorityIpcServer(authority, endpoint);
+    const client = new AuthorityIpcClient({ endpoint, clientName: "test", role: "agent" });
+    try {
+      await expect(client.call("undo", { uri: "untitled:missing" })).rejects.toMatchObject({
+        code: "buffer_not_open",
+      });
+      await expect(
+        client.call("openFile", { path: path.join(root, "missing.txt") }),
+      ).rejects.toMatchObject({ code: "file_not_found" });
+      await expect(client.call("openFile", { path: "relative.txt" })).rejects.toMatchObject({
+        code: "invalid_target",
+      });
+    } finally {
+      client.close();
+      await server.close();
+      await authority.close();
     }
   });
 });
@@ -299,7 +327,7 @@ describe("local IPC security", () => {
       expect(parsed.code).toBe("unauthorized");
     } finally {
       await server.close();
-      authority.close();
+      await authority.close();
     }
   });
 });
@@ -437,7 +465,7 @@ describe("MCP stdio bridge lifecycle", () => {
       } finally {
         rendererClient.close();
         await server.close();
-        authority.close();
+        await authority.close();
       }
 
       authority = new AuthorityService({ stateDir, enableDiskWatcher: false });
@@ -451,7 +479,7 @@ describe("MCP stdio bridge lifecycle", () => {
         expect(afterRestart.folders.length).toBe(1);
       } finally {
         await server.close();
-        authority.close();
+        await authority.close();
       }
     } finally {
       await mcp.close();

@@ -98,7 +98,7 @@ class AuthorityWorld {
   }
 
   async dispose(): Promise<void> {
-    this.authority.close();
+    await this.authority.close();
     await fs.rm(this.root, { recursive: true, force: true }).catch(() => undefined);
   }
 
@@ -220,7 +220,7 @@ class AuthorityWorld {
 
   private async dispatch(step: AuthorityStep): Promise<void> {
     if (step.kind === "restart") {
-      this.restart();
+      await this.restart();
       return;
     }
     const file = this.files[step.file]!;
@@ -264,11 +264,11 @@ class AuthorityWorld {
     }
   }
 
-  private restart(): void {
+  private async restart(): Promise<void> {
     for (const file of this.files) {
       recordRestart(file);
     }
-    this.authority.close();
+    await this.authority.close();
     this.authority = this.startAuthority();
   }
 

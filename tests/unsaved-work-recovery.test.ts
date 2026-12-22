@@ -2,9 +2,15 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import * as Effect from "effect/Effect";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { HUMAN_ACTOR_ID } from "@irudd-text/core";
-import { AuthorityService, StateDatabase, RecoveryStore } from "@irudd-text/authority";
+import {
+  AuthorityService,
+  RecoveryStore,
+  StateDatabase,
+  nodeDiskFiles,
+} from "@irudd-text/authority";
 
 let root: string;
 let stateDir: string;
@@ -25,7 +31,7 @@ async function withAuthority<Result>(
   try {
     return await use(authority);
   } finally {
-    authority.close();
+    await authority.close();
   }
 }
 
@@ -145,6 +151,162 @@ describe("unsaved work after a restart", () => {
       const opened = await authority.openFile(filePath);
       expect(opened).toMatchObject({ recoveredFromStore: false, dirty: false });
     });
+  });
+});
+
+interface Gate {
+  readonly reached: Promise<void>;
+  readonly open: () => void;
+  readonly pass: () => Promise<void>;
+}
+
+function createGate(): Gate {
+  let markReached = (): void => undefined;
+  let open = (): void => undefined;
+  const reached = new Promise<void>((resolve) => (markReached = resolve));
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  return {
+    reached,
+    open: () => open(),
+    pass: () => {
+      markReached();
+      return opened;
+    },
+  };
+}
+
+describe("closing the authority", () => {
+  async function openWithEdit(authority: AuthorityService, filePath: string) {
+    await fs.writeFile(filePath, "on disk\n", "utf8");
+    const { uri, rev } = await authority.openFile(filePath);
+    authority.applyRawChanges({
+      uri,
+      actorId: HUMAN_ACTOR_ID,
+      baseRev: rev,
+      changes: [{ from: 0, to: 0, insert: "saved " }],
+    });
+    return uri;
+  }
+
+  it("finishes a save that is already writing", async () => {
+    const filePath = path.join(root, "notes.txt");
+    const write = createGate();
+    const authority = new AuthorityService({
+      stateDir,
+      enableDiskWatcher: false,
+      diskFiles: {
+        ...nodeDiskFiles,
+        replaceContent: (target, serialized) =>
+          Effect.promise(write.pass).pipe(
+            Effect.andThen(nodeDiskFiles.replaceContent(target, serialized)),
+          ),
+      },
+    });
+    const uri = await openWithEdit(authority, filePath);
+    const saving = authority.saveBuffer(uri).catch(() => undefined);
+    await write.reached;
+    const closing = authority.close();
+    write.open();
+    await Promise.all([saving, closing]);
+
+    expect(await fs.readFile(filePath, "utf8")).toBe("saved on disk\n");
+    expect(await fs.readdir(root)).toEqual(["notes.txt", "state"]);
+    await withAuthority(async (reopened) => {
+      expect(reopened.listUnsavedWork()).toEqual([]);
+    });
+  });
+
+  it("starts no new write while it waits for another one", async () => {
+    const checked = path.join(root, "checked.txt");
+    const written = path.join(root, "written.txt");
+    const check = createGate();
+    const write = createGate();
+    let holdCheck = false;
+    const authority = new AuthorityService({
+      stateDir,
+      enableDiskWatcher: false,
+      diskFiles: {
+        readBytes: (target) =>
+          Effect.promise(async () => {
+            if (holdCheck && target === checked) {
+              await check.pass();
+            }
+          }).pipe(Effect.andThen(nodeDiskFiles.readBytes(target))),
+        replaceContent: (target, serialized) =>
+          Effect.promise(async () => {
+            if (target === written) {
+              await write.pass();
+            }
+          }).pipe(Effect.andThen(nodeDiskFiles.replaceContent(target, serialized))),
+      },
+    });
+    const checkedUri = await openWithEdit(authority, checked);
+    const writtenUri = await openWithEdit(authority, written);
+    holdCheck = true;
+    const saves = [checkedUri, writtenUri].map((uri) =>
+      authority.saveBuffer(uri).catch(() => undefined),
+    );
+    await Promise.all([check.reached, write.reached]);
+    const closing = authority.close();
+    check.open();
+    await saves[0];
+    write.open();
+    await Promise.all([...saves, closing]);
+
+    expect(await fs.readFile(checked, "utf8")).toBe("on disk\n");
+    expect(await fs.readFile(written, "utf8")).toBe("saved on disk\n");
+  });
+
+  it("writes nothing when asked to save afterwards", async () => {
+    const filePath = path.join(root, "notes.txt");
+    const authority = new AuthorityService({ stateDir });
+    const uri = await openWithEdit(authority, filePath);
+    await authority.close();
+
+    await expect(authority.saveBuffer(uri, { force: true })).rejects.toThrow();
+    expect(await fs.readFile(filePath, "utf8")).toBe("on disk\n");
+  });
+
+  it("stops watching open files", async () => {
+    const filePath = path.join(root, "notes.txt");
+    let watching = 0;
+    const authority = new AuthorityService({
+      stateDir,
+      watchFile: () => {
+        watching++;
+        return () => watching--;
+      },
+    });
+    await openWithEdit(authority, filePath);
+    expect(watching).toBe(1);
+    await authority.close();
+    expect(watching).toBe(0);
+  });
+});
+
+describe("saving", () => {
+  it("leaves the file alone when the new text could not be fully written", async () => {
+    const filePath = path.join(root, "notes.txt");
+    await fs.writeFile(filePath, "on disk\n", "utf8");
+    const openHandle = fs.open.bind(fs);
+    const open = vi.spyOn(fs, "open").mockImplementation(async (...args) => {
+      const handle = await openHandle(...args);
+      const closeHandle = handle.close.bind(handle);
+      handle.close = async () => {
+        await closeHandle();
+        throw new Error("close failed");
+      };
+      return handle;
+    });
+    try {
+      await expect(
+        Effect.runPromise(nodeDiskFiles.replaceContent(filePath, "new text\n")),
+      ).rejects.toThrow("close failed");
+    } finally {
+      open.mockRestore();
+    }
+    expect(await fs.readFile(filePath, "utf8")).toBe("on disk\n");
+    expect(await fs.readdir(root)).toEqual(["notes.txt"]);
   });
 });
 

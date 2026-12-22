@@ -2,6 +2,7 @@ import fs from "node:fs";
 import net from "node:net";
 import * as Schema from "effect/Schema";
 import { HUMAN_ACTOR_ID, type ActorId } from "@irudd-text/core";
+import { AuthorityError } from "../authority-error.ts";
 import type { AuthorityEvent, AuthorityService } from "../authority/authority-service.ts";
 import {
   clearStaleUnixSocket,
@@ -113,7 +114,10 @@ function handleAuthenticatedLine(
         kind: "response",
         id: request.id,
         ok: false,
-        error: { code: "authority_error", message: formatErrorMessage(error) },
+        error: {
+          code: error instanceof AuthorityError ? error.code : "authority_error",
+          message: formatErrorMessage(error),
+        },
       });
     });
 }
