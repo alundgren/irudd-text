@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Schedule from "effect/Schedule";
 import {
   detectLineEnding,
@@ -156,7 +157,10 @@ const replaceFileContentAtomic = Effect.fnUntraced(function* (
         try: () => writeAndFlush(handle, serialized, existingMode),
         catch: toFileError,
       }),
-    (handle) => Effect.promise(() => handle.close().catch(() => undefined)),
+    (handle, written) =>
+      Exit.isSuccess(written)
+        ? Effect.tryPromise({ try: () => handle.close(), catch: toFileError })
+        : Effect.promise(() => handle.close().catch(() => undefined)),
   ).pipe(
     Effect.andThen(renameWithWindowsRetry(tempPath, targetPath)),
     Effect.onError(() =>

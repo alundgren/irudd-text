@@ -184,30 +184,24 @@ export const executeSafeBufferSave = Effect.fnUntraced(function* (
     }
   }
 
-  yield* writeDiskFileAtomic(
+  const recordSaved = (): SaveBufferResult => {
+    const latestAfterWrite = getStateOfThisLoad();
+    const updatedState = latestAfterWrite && markDocumentSavedAt(latestAfterWrite, writtenText);
+    if (updatedState) {
+      context.onSavedState(updatedState);
+    }
+    return {
+      uri: context.uri,
+      loadId: initial.loadId,
+      rev: updatedState?.rev ?? savedRev,
+      saved: true,
+      conflict: false,
+    };
+  };
+  return yield* writeDiskFileAtomic(
     context.filePath,
     writtenText.toString(),
     { lineEnding, hasBom },
     context.diskFiles,
-  );
-
-  const latestAfterWrite = getStateOfThisLoad();
-  if (!latestAfterWrite) {
-    return {
-      uri: context.uri,
-      loadId: initial.loadId,
-      rev: savedRev,
-      saved: true,
-      conflict: false,
-    };
-  }
-  const updatedState = markDocumentSavedAt(latestAfterWrite, writtenText);
-  context.onSavedState(updatedState);
-  return {
-    uri: context.uri,
-    loadId: updatedState.loadId,
-    rev: updatedState.rev,
-    saved: true,
-    conflict: false,
-  };
+  ).pipe(Effect.map(recordSaved), Effect.uninterruptible);
 });

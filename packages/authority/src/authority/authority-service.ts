@@ -148,6 +148,7 @@ export class AuthorityService {
   private readonly folders = new Map<string, PersistedFolderRecord>();
   private readonly subscribers = new Set<(event: AuthorityEvent) => void>();
   private readonly scope = Scope.makeUnsafe();
+  private readonly workScope: Scope.Closeable;
   private readonly loadsInProgress: FiberMap.FiberMap<DocumentUri, LoadedFile, AuthorityError>;
   private readonly fileTurns = new Map<DocumentUri, Semaphore.Semaphore>();
   private activeUri: DocumentUri | undefined;
@@ -167,9 +168,15 @@ export class AuthorityService {
       options.watchFile ??
       (watcher ? (filePath, onChange) => watcher.watchFile(filePath, onChange) : undefined);
     this.onClose(() => this.database.close());
-    this.onClose(() => watcher?.close());
+    this.onClose(() => {
+      for (const uri of this.watchCleanups.keys()) {
+        this.stopWatchingFile(uri);
+      }
+      watcher?.close();
+    });
+    this.workScope = Scope.forkUnsafe(this.scope, "parallel");
     this.loadsInProgress = Effect.runSync(
-      FiberMap.make<DocumentUri, LoadedFile, AuthorityError>().pipe(Scope.provide(this.scope)),
+      FiberMap.make<DocumentUri, LoadedFile, AuthorityError>().pipe(Scope.provide(this.workScope)),
     );
     for (const folder of this.folderStore.listFolders()) {
       this.folders.set(folder.folderId, folder);
@@ -499,8 +506,11 @@ export class AuthorityService {
   }
 
   private run<Result>(operation: Effect.Effect<Result, AuthorityError>): Promise<Result> {
-    const fiber = Fiber.runIn(Effect.runFork(operation), this.scope);
-    return Effect.runPromise(Fiber.join(fiber));
+    return Effect.runPromise(
+      Effect.forkIn(operation, this.workScope, { startImmediately: true }).pipe(
+        Effect.flatMap(Fiber.join),
+      ),
+    );
   }
 
   private inFileTurn<Result>(
