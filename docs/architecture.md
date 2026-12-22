@@ -71,10 +71,9 @@ state, layouts, and caches survive path changes.
 
 ### View ownership
 
-Measured layout belongs to the
-renderer, which publishes viewport snapshots to the authority so agents can
-inspect what is on screen. Commands distinguish headless document operations
-from operations that require an attached window.
+Measured layout belongs to the renderer, which publishes viewport snapshots to
+the authority so agents can inspect what is on screen. Commands distinguish
+headless document operations from operations that require an attached window.
 
 The window is drawn with React, and ordinary controls come from ui-sdk. The
 editor, the strip's movement, the glass, code colours and Markdown are our own,
@@ -92,7 +91,8 @@ because of a decision.
 - **Isolated previews:** HTML previews run in a sandboxed frame with their own
   origin, isolated from editor privileges and local IPC. They read files only
   through a dedicated protocol that serves the folder they belong to, without
-  its hidden files. What a preview reports to the window is treated as untrusted input. Markdown is
-  turned into elements, never into markup.
+  its hidden files, and cannot reach the network. What a preview reports to the
+  window is treated as untrusted input. Markdown is turned into elements, never
+  into markup.
 - **Leaving the app is asked first:** A link in a document or an answer shows
   its address and opens in the browser only after the user agrees.

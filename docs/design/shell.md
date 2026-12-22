@@ -47,7 +47,9 @@ always editable. There is no separate mode for viewing.
 - **Marks stay until wiped.** They follow the lines they were drawn on when
   you or an agent edits.
 - **Marks are sent together.** They collect in one message box, with room for
-  words about all of them, until you send them as one question. Agent turns are slow, so you can go on reading and mark new things.
+  words about all of them, until you send them as one question. Agent turns are
+  slow, so you can go on reading and mark new things. A message can also be only
+  words, and its answer opens in a card of its own.
 - **Answers land beside the mark.** The view never moves by itself. An answer
   out of sight is announced instead.
 - **Without an agent it is a text editor.** The marking tools stay away until
