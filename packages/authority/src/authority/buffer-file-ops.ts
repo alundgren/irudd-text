@@ -12,6 +12,7 @@ import {
   type Text,
 } from "@irudd-text/core";
 import {
+  isMissingFileError,
   readDiskFile,
   writeDiskFileAtomic,
   type DiskFileRead,
@@ -29,38 +30,44 @@ export async function loadInitialFileState(
   readonly state: DocumentState;
   readonly recoveredFromStore: boolean;
 }> {
-  const diskFile = await readDiskFile(filePath, diskFiles);
+  const diskRead = await readDiskFile(filePath, diskFiles).then(
+    (file) => ({ file }),
+    (error: unknown) => ({ error }),
+  );
   const recovered = store.getRecoveryBuffer(uri);
   const loadId = crypto.randomUUID();
-  let state: DocumentState;
-  let recoveredFromStore = false;
 
-  if (recovered && recovered.dirty) {
-    recoveredFromStore = true;
-    state = createDocumentState({
+  if (recovered?.dirty && ("file" in diskRead || isMissingFileError(diskRead.error))) {
+    const recoveredState = createDocumentState({
       uri,
       loadId,
       content: recovered.content,
       lineEnding: recovered.lineEnding,
       hasBom: recovered.hasBom,
-      knownFileText: recovered.knownFileText,
+      knownFileText: "file" in diskRead ? recovered.knownFileText : "",
       initialRev: recovered.rev,
     });
-    state = applyDiskUpdate(state, diskFile.rawContent, Date.now(), {
-      hasBom: diskFile.hasBom,
-      readOnly: diskFile.readOnly,
-    }).state;
-  } else {
-    state = createDocumentState({
-      uri,
-      loadId,
-      content: diskFile.rawContent,
-      readOnly: diskFile.readOnly,
-      lineEnding: diskFile.preferredSaveLineEnding,
-      hasBom: diskFile.hasBom,
-    });
+    const state =
+      "file" in diskRead
+        ? applyDiskUpdate(recoveredState, diskRead.file.rawContent, Date.now(), {
+            hasBom: diskRead.file.hasBom,
+            readOnly: diskRead.file.readOnly,
+          }).state
+        : recoveredState;
+    return { state, recoveredFromStore: true };
   }
-  return { state, recoveredFromStore };
+  if ("error" in diskRead) {
+    throw diskRead.error;
+  }
+  const state = createDocumentState({
+    uri,
+    loadId,
+    content: diskRead.file.rawContent,
+    readOnly: diskRead.file.readOnly,
+    lineEnding: diskRead.file.preferredSaveLineEnding,
+    hasBom: diskRead.file.hasBom,
+  });
+  return { state, recoveredFromStore: false };
 }
 
 export async function tryReadDiskFile(

@@ -67,3 +67,4 @@ export {
   type AuthorityIpcServer,
 } from "./ipc/rpc-server.ts";
 export { RecoveryStore, type PersistedRecoveryBuffer } from "./persistence/recovery-store.ts";
+export { StateDatabase } from "./persistence/state-database.ts";

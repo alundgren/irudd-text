@@ -146,6 +146,11 @@ const StructuredBufferEditSchema = Schema.Union([
   }),
 ]);
 
+const UnsavedWorkSchema = Schema.Struct({
+  uri: DocumentUriSchema,
+  unsavedSinceMs: Schema.Number,
+});
+
 const BufferParamsSchema = Schema.Struct({ uri: DocumentUriSchema });
 
 export type PersistedFolderRecord = typeof FolderRecordSchema.Type;
@@ -156,6 +161,7 @@ export type BufferReadResult = typeof BufferReadResultSchema.Type;
 export type BufferEditOutcome = typeof BufferEditOutcomeSchema.Type;
 export type SaveBufferResult = typeof SaveBufferResultSchema.Type;
 export type EditorStateSnapshot = typeof EditorStateSnapshotSchema.Type;
+export type UnsavedWork = typeof UnsavedWorkSchema.Type;
 export type StructuredBufferEdit = typeof StructuredBufferEditSchema.Type;
 
 const AUTHORITY_CALLS = {
@@ -189,6 +195,17 @@ const AUTHORITY_CALLS = {
     params: BufferParamsSchema,
     result: Schema.Void,
     run: (authority, { uri }) => authority.closeBuffer(uri),
+  }),
+  listUnsavedWork: defineCall({
+    params: Schema.Struct({}),
+    result: Schema.Array(UnsavedWorkSchema),
+    safeToRepeat: true,
+    run: (authority) => authority.listUnsavedWork(),
+  }),
+  discardUnsavedWork: defineCall({
+    params: BufferParamsSchema,
+    result: Schema.Void,
+    run: (authority, { uri }) => authority.discardUnsavedWork(uri),
   }),
   getBufferSnapshot: defineCall({
     params: BufferParamsSchema,
