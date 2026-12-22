@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <path id="tile" d="M 294 0 L 730 0 C 942 0 1024 82 1024 294 L 1024 730 C 1024 942 942 1024 730 1024 L 294 1024 C 82 1024 0 942 0 730 L 0 294 C 0 82 82 0 294 0 Z"/>
+    <clipPath id="tileClip">
+      <use href="#tile"/>
+    </clipPath>
+    <path id="leftSlab" d="M 290 94 L 328 94 L 328 190 C 328 204 338 212 352 212 L 404 212 C 434 212 448 228 448 258 L 448 738 C 448 768 434 784 404 784 L 352 784 C 338 784 328 792 328 806 L 328 902 L 290 902 C 142 902 82 842 82 694 L 82 302 C 82 154 142 94 290 94 Z"/>
+    <path id="brassBeam" d="M 364 82 L 660 82 C 670 82 678 90 678 100 L 678 176 C 678 186 670 194 660 194 L 608 194 C 576 194 558 212 558 246 L 558 750 C 558 784 576 802 608 802 L 660 802 C 670 802 678 810 678 820 L 678 896 C 678 906 670 914 660 914 L 364 914 C 354 914 346 906 346 896 L 346 820 C 346 810 354 802 364 802 L 416 802 C 448 802 466 784 466 750 L 466 246 C 466 212 448 194 416 194 L 364 194 C 354 194 346 186 346 176 L 346 100 C 346 90 354 82 364 82 Z"/>
+    <clipPath id="brassClip">
+      <use href="#brassBeam"/>
+    </clipPath>
+    <radialGradient id="deskGrad" cx="26%" cy="12%" r="98%" fx="20%" fy="6%">
+      <stop offset="0%" stop-color="#6e675e"/>
+      <stop offset="38%" stop-color="#555049"/>
+      <stop offset="76%" stop-color="#423d37"/>
+      <stop offset="100%" stop-color="#312d28"/>
+    </radialGradient>
+    <linearGradient id="stoneLeft" x1="8%" y1="0%" x2="88%" y2="100%">
+      <stop offset="0%" stop-color="#e9e3d8"/>
+      <stop offset="38%" stop-color="#d2ccc0"/>
+      <stop offset="82%" stop-color="#c3bcb0"/>
+      <stop offset="100%" stop-color="#b4aca0"/>
+    </linearGradient>
+    <linearGradient id="stoneRight" x1="12%" y1="0%" x2="92%" y2="100%">
+      <stop offset="0%" stop-color="#e1dbd0"/>
+      <stop offset="42%" stop-color="#cbc5b9"/>
+      <stop offset="84%" stop-color="#bdb6a9"/>
+      <stop offset="100%" stop-color="#aea698"/>
+    </linearGradient>
+    <linearGradient id="stoneRim" x1="0%" y1="0%" x2="35%" y2="100%">
+      <stop offset="0%" stop-color="#fbf7ef" stop-opacity="0.96"/>
+      <stop offset="36%" stop-color="#efeae0" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#7c7569" stop-opacity="0.18"/>
+    </linearGradient>
+    <linearGradient id="brassFace" x1="12%" y1="0%" x2="88%" y2="100%">
+      <stop offset="0%" stop-color="#f7e39f"/>
+      <stop offset="22%" stop-color="#ebd079"/>
+      <stop offset="52%" stop-color="#e3bf62"/>
+      <stop offset="80%" stop-color="#c99c39"/>
+      <stop offset="100%" stop-color="#a87c20"/>
+    </linearGradient>
+    <linearGradient id="brassChamfer" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff9e2" stop-opacity="0.95"/>
+      <stop offset="45%" stop-color="#f5df98" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#6b4a0d" stop-opacity="0.55"/>
+    </linearGradient>
+    <linearGradient id="deskRim" x1="12%" y1="0%" x2="88%" y2="100%">
+      <stop offset="0%" stop-color="#9e968a" stop-opacity="0.62"/>
+      <stop offset="35%" stop-color="#6f685e" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#171411" stop-opacity="0.55"/>
+    </linearGradient>
+    <filter id="slabDrop" x="-16%" y="-12%" width="132%" height="136%">
+      <feDropShadow dx="0" dy="30" stdDeviation="22" flood-color="#110e0b" flood-opacity="0.58"/>
+      <feDropShadow dx="0" dy="8" stdDeviation="7" flood-color="#110e0b" flood-opacity="0.46"/>
+    </filter>
+    <filter id="brassDrop" x="-22%" y="-12%" width="144%" height="132%">
+      <feDropShadow dx="0" dy="26" stdDeviation="16" flood-color="#110d08" flood-opacity="0.62"/>
+      <feDropShadow dx="0" dy="6" stdDeviation="5" flood-color="#110d08" flood-opacity="0.52"/>
+    </filter>
+    <linearGradient id="blueInlay" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#10357a"/>
+      <stop offset="28%" stop-color="#17479e"/>
+      <stop offset="100%" stop-color="#1d52b2"/>
+    </linearGradient>
+    <linearGradient id="rustInlay" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#742209"/>
+      <stop offset="28%" stop-color="#97300f"/>
+      <stop offset="100%" stop-color="#ad3914"/>
+    </linearGradient>
+  </defs>
+  <use href="#tile" fill="url(#deskGrad)"/>
+  <g clip-path="url(#tileClip)">
+    <g filter="url(#slabDrop)">
+      <use href="#leftSlab" fill="#231f1b"/>
+      <use href="#leftSlab" transform="matrix(-1 0 0 1 1024 0)" fill="#231f1b"/>
+    </g>
+    <g transform="translate(0 28)">
+      <use href="#leftSlab" fill="#827b6f"/>
+      <use href="#leftSlab" transform="matrix(-1 0 0 1 1024 0)" fill="#7b7468"/>
+    </g>
+    <g transform="translate(0 14)">
+      <use href="#leftSlab" fill="#9a9285"/>
+      <use href="#leftSlab" transform="matrix(-1 0 0 1 1024 0)" fill="#938b7e"/>
+    </g>
+    <use href="#leftSlab" fill="url(#stoneLeft)"/>
+    <use href="#leftSlab" transform="matrix(-1 0 0 1 1024 0)" fill="url(#stoneRight)"/>
+    <use href="#leftSlab" fill="none" stroke="url(#stoneRim)" stroke-width="7"/>
+    <use href="#leftSlab" transform="matrix(-1 0 0 1 1024 0)" fill="none" stroke="url(#stoneRim)" stroke-width="7"/>
+    <g>
+      <rect x="150" y="338" width="218" height="48" rx="15" fill="#f7f3eb" opacity="0.62"/>
+      <rect x="150" y="334" width="218" height="48" rx="15" fill="url(#blueInlay)"/>
+      <rect x="156" y="336" width="206" height="7" rx="3.5" fill="#091e47" opacity="0.28"/>
+      <rect x="150" y="424" width="144" height="48" rx="15" fill="#f7f3eb" opacity="0.62"/>
+      <rect x="150" y="420" width="144" height="48" rx="15" fill="url(#blueInlay)"/>
+      <rect x="156" y="422" width="132" height="7" rx="3.5" fill="#091e47" opacity="0.28"/>
+    </g>
+    <g>
+      <rect x="656" y="556" width="218" height="48" rx="15" fill="#f4efe6" opacity="0.58"/>
+      <rect x="656" y="552" width="218" height="48" rx="15" fill="url(#rustInlay)"/>
+      <rect x="662" y="554" width="206" height="7" rx="3.5" fill="#3f1103" opacity="0.28"/>
+      <rect x="730" y="642" width="144" height="48" rx="15" fill="#f4efe6" opacity="0.58"/>
+      <rect x="730" y="638" width="144" height="48" rx="15" fill="url(#rustInlay)"/>
+      <rect x="736" y="640" width="132" height="7" rx="3.5" fill="#3f1103" opacity="0.28"/>
+    </g>
+    <g filter="url(#brassDrop)">
+      <use href="#brassBeam" fill="#17120a"/>
+    </g>
+    <use href="#brassBeam" transform="translate(0 24)" fill="#6f4c10"/>
+    <use href="#brassBeam" transform="translate(0 12)" fill="#8d651c"/>
+    <use href="#brassBeam" fill="url(#brassFace)"/>
+    <g clip-path="url(#brassClip)">
+      <rect x="350" y="84" width="324" height="14" rx="7" fill="#fffbe6" opacity="0.60"/>
+      <rect x="350" y="804" width="324" height="10" rx="5" fill="#fff7d4" opacity="0.34"/>
+      <rect x="346" y="896" width="332" height="18" fill="#6d4b0e" opacity="0.30"/>
+    </g>
+    <use href="#brassBeam" fill="none" stroke="url(#brassChamfer)" stroke-width="5"/>
+    <use href="#tile" fill="none" stroke="url(#deskRim)" stroke-width="10"/>
+  </g>
+</svg>

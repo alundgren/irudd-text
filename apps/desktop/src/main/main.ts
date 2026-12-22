@@ -10,6 +10,7 @@ import {
 import { startAuthorityHost, type AuthorityHost } from "./authority-host.ts";
 import { registerIpcHandlers } from "./ipc-handlers.ts";
 import { describeAgentSetup } from "./agent-setup.ts";
+import { showIconInDock } from "./app-icon.ts";
 import { buildApplicationMenuTemplate } from "./application-menu.ts";
 import { MarkPictures } from "./mark-pictures.ts";
 import {
@@ -84,6 +85,7 @@ async function boot(): Promise<void> {
   await app.whenReady();
   installDefaultSessionPermissions();
   await sendRequestsNowhere();
+  showIconInDock();
 
   const sendMenuAction = (action: MenuAction): void => {
     sendToRenderer("menuAction", action);

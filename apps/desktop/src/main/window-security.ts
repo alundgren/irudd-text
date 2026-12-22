@@ -1,5 +1,6 @@
 import { BrowserWindow, session, type IpcMainInvokeEvent } from "electron";
 import { PREVIEW_SCHEME } from "../ipc.contract.ts";
+import { WINDOW_ICON_PATH } from "./app-icon.ts";
 
 const TOP_BAR_HEIGHT = 46;
 const TOP_BAR_COLOR = "#3a3530";
@@ -37,6 +38,7 @@ export function createLockedMainWindow(options: LockedMainWindowOptions): Browse
     height: 900,
     minWidth: 480,
     minHeight: 360,
+    ...(process.platform === "win32" ? { icon: WINDOW_ICON_PATH } : {}),
     backgroundColor: TOP_BAR_COLOR,
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "hidden",
     titleBarOverlay: {
