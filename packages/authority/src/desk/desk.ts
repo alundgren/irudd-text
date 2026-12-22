@@ -375,7 +375,7 @@ export class Desk {
       questionId: question.questionId,
       message: question.message,
       marks: question.marks.map((mark) => this.describeMark(mark)),
-      ...(question.picturePath === undefined ? {} : { picturePath: question.picturePath }),
+      picturePaths: question.picturePaths,
     };
   }
 

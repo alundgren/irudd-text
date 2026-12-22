@@ -17,7 +17,7 @@ const MS_PER_SECOND = 1_000;
 
 const MarksWaitTool = Tool.make("marks_wait", {
   description:
-    "Wait for the user to send marks: boxes, lines, arrows and words they drew on files in the irudd-text window, with an optional message. Returns the question with each mark's file, 1-based lines, the marked text as it is now (including unsaved edits) and the user's words. picturePath is a picture of the marked sheets, worth reading for drawings and previews. Returns question null when nothing arrived in time; call it again to keep listening. While you are in this call the window tells the user you are listening, so call it whenever the user asks you to watch, listen or look at their marks, and again after each answer.",
+    "Wait for the user to send marks: boxes, lines, arrows and words they drew on files in the irudd-text window, with an optional message. Returns the question with each mark's file, 1-based lines, the marked text as it is now (including unsaved edits) and the user's words. picturePaths are pictures of the marked sheets, worth looking at for drawings and previews. Returns question null when nothing arrived in time; call it again to keep listening. While you are in this call the window tells the user you are listening, so call it whenever the user asks you to watch, listen or look at their marks, and again after each answer.",
   parameters: Schema.Struct({
     waitSeconds: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_WAIT_SECONDS })),

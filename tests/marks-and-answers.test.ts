@@ -104,6 +104,7 @@ describe("sending marks to an agent", () => {
       folderId: null,
       message: "Explain",
       marks: [mark],
+      picturePaths: [],
     });
     expect(asked.status).toBe("looking");
     expect((await waiting).question).toMatchObject({
@@ -127,7 +128,12 @@ describe("sending marks to an agent", () => {
 
   it("keeps marks on their lines while the file is edited before the agent looks", async () => {
     const mark = await boxAround("gamma");
-    await human.call("askQuestion", { folderId: null, message: "", marks: [mark] });
+    await human.call("askQuestion", {
+      folderId: null,
+      message: "",
+      marks: [mark],
+      picturePaths: [],
+    });
     await human.call("applyRawChanges", {
       uri: mark.uri,
       baseRev: 0,
@@ -141,7 +147,12 @@ describe("sending marks to an agent", () => {
 
   it("finds the marked line again when the file changed while it was closed", async () => {
     const mark = await boxAround("gamma");
-    await human.call("askQuestion", { folderId: null, message: "", marks: [mark] });
+    await human.call("askQuestion", {
+      folderId: null,
+      message: "",
+      marks: [mark],
+      picturePaths: [],
+    });
     await stopAuthority();
     await fs.writeFile(filePath, `extra\nextra\n${FILE_TEXT}`, "utf8");
     await startAuthority();
@@ -151,7 +162,12 @@ describe("sending marks to an agent", () => {
 
   it("gives an unanswered question back when the agent goes away", async () => {
     const mark = await boxAround("beta");
-    await human.call("askQuestion", { folderId: null, message: "", marks: [mark] });
+    await human.call("askQuestion", {
+      folderId: null,
+      message: "",
+      marks: [mark],
+      picturePaths: [],
+    });
     await waitForMarks();
     expect((await currentQuestions())[0]?.status).toBe("looking");
 
@@ -170,6 +186,7 @@ describe("sending marks to an agent", () => {
       folderId: null,
       message: "",
       marks: [mark],
+      picturePaths: [],
     });
     await human.call("wipeMarks", { questionId, markIds: [mark.markId] });
     expect(await currentQuestions()).toEqual([]);

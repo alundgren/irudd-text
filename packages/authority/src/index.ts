@@ -72,6 +72,7 @@ export {
 } from "./ipc/rpc-server.ts";
 export {
   AnswerFromAgentSchema,
+  DocumentUriSchema,
   NewSceneSchema,
   QuestionForAgentSchema,
   StripSchema,

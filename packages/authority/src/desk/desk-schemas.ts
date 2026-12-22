@@ -42,7 +42,7 @@ export const QuestionSchema = Schema.Struct({
   folderId: Schema.NullOr(Schema.String),
   message: Schema.String,
   marks: Schema.Array(MarkSchema),
-  picturePath: Schema.optional(Schema.String),
+  picturePaths: Schema.Array(Schema.String),
   askedAtMs: Schema.Number,
   status: Schema.Literals(["waiting", "looking", "answered"]),
   agentName: Schema.optional(Schema.String),
@@ -53,7 +53,7 @@ export const NewQuestionSchema = Schema.Struct({
   folderId: Schema.NullOr(Schema.String),
   message: Schema.String,
   marks: Schema.Array(MarkSchema),
-  picturePath: Schema.optional(Schema.String),
+  picturePaths: Schema.Array(Schema.String),
 });
 
 export const MarkForAgentSchema = Schema.Struct({
@@ -75,7 +75,7 @@ export const QuestionForAgentSchema = Schema.Struct({
   questionId: Schema.String,
   message: Schema.String,
   marks: Schema.Array(MarkForAgentSchema),
-  picturePath: Schema.optional(Schema.String),
+  picturePaths: Schema.Array(Schema.String),
 });
 
 export const AnswerFromAgentSchema = Schema.Struct({
