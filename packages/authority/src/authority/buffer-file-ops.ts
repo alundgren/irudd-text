@@ -44,7 +44,7 @@ export async function loadInitialFileState(
       content: recovered.content,
       lineEnding: recovered.lineEnding,
       hasBom: recovered.hasBom,
-      knownFileText: recovered.knownFileText,
+      knownFileText: "file" in diskRead ? recovered.knownFileText : "",
       initialRev: recovered.rev,
     });
     const state =

@@ -128,6 +128,7 @@ async function replaceFileContentAtomic(filePath: string, serialized: string): P
   const tempPath = path.join(directory, tempName);
   let handle: fs.FileHandle | undefined;
   try {
+    await fs.mkdir(directory, { recursive: true });
     handle = await fs.open(tempPath, "wx", existingMode ?? 0o666);
     await handle.writeFile(serialized, "utf8");
     if (existingMode !== undefined && process.platform !== "win32") {
