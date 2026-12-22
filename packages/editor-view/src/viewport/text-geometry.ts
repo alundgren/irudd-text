@@ -9,7 +9,7 @@ export function measureTextOffsetRect(options: {
   readonly lineHeight: number;
 }): DOMRect | undefined {
   const { text, offset, activeByLine, lineHeight } = options;
-  const clamped = snapToCodePointBoundary(text.toString(), offset);
+  const clamped = snapToCodePointBoundary(text, offset);
   const lineInfo = text.lineAt(clamped);
   const row = activeByLine.get(lineInfo.number);
   if (!row) {

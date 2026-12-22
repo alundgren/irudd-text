@@ -41,6 +41,7 @@ import {
 import {
   executeSafeBufferSave,
   loadInitialFileState,
+  persistCommitForRecovery,
   persistDocumentRecovery,
   tryReadDiskFile,
 } from "./buffer-file-ops.ts";
@@ -260,7 +261,7 @@ export class AuthorityService {
       summary: summarizeBuffer(state),
       content: state.text.toString(),
       selection: state.sessions[HUMAN_ACTOR_ID]?.selection ?? createSelection(0, 0),
-      diskConflictContent: state.diskConflict?.diskContent,
+      diskConflictContent: state.diskConflict?.diskText.toString(),
     };
   }
 
@@ -507,12 +508,12 @@ export class AuthorityService {
       filePath,
       force,
       getLatestState: () => this.buffers.get(uri),
-      onConflictDetected: (diskContent, detectedAtMs, readOnly) => {
+      onConflictDetected: (diskText, detectedAtMs, readOnly) => {
         const latest = this.buffers.get(uri);
         if (!latest) return;
         const conflicted: DocumentState = {
           ...latest,
-          diskConflict: { diskContent, detectedAtMs, readOnly },
+          diskConflict: { diskText, detectedAtMs, readOnly },
         };
         this.buffers.set(uri, conflicted);
         persistDocumentRecovery(this.store, conflicted);
@@ -560,8 +561,9 @@ export class AuthorityService {
   }
 
   private commitState(state: DocumentState, commit: RevisionCommit): void {
+    const previous = this.buffers.get(state.uri);
     this.buffers.set(state.uri, state);
-    persistDocumentRecovery(this.store, state);
+    persistCommitForRecovery(this.store, previous, state, commit);
     this.emit({
       kind: "buffer_committed",
       uri: state.uri,

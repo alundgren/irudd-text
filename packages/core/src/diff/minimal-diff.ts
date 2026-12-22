@@ -218,11 +218,12 @@ function trimSingleChange(baseContent: string, change: TextChange): TextChange |
   };
 }
 
-export function computeMinimalChangeSet(before: Text, afterContent: string): ChangeSet {
-  const beforeContent = before.toString();
-  if (beforeContent === afterContent) {
-    return createChangeSet(beforeContent.length, []);
+export function computeMinimalChangeSet(before: Text, after: Text): ChangeSet {
+  if (before.equals(after)) {
+    return createChangeSet(before.length, []);
   }
+  const beforeContent = before.toString();
+  const afterContent = after.toString();
 
   const prefixLength = findCommonPrefixLength(beforeContent, afterContent);
   const suffixLength = findCommonSuffixLength(beforeContent, afterContent, prefixLength);

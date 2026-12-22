@@ -1,5 +1,6 @@
 import { createChangeSet } from "../text/change-set.ts";
-import { StringText, normalizeLineEndings } from "../text/string-text.ts";
+import { normalizeLineEndings } from "../text/line-endings.ts";
+import { RopeText } from "../text/rope-text.ts";
 import type { ChangeSet, Text, TextChange } from "../text/types.ts";
 import { clampSelection, createSelection, mapSelection } from "../state/selection.ts";
 import type { RevisionCommit, SelectionRange } from "../state/types.ts";
@@ -50,7 +51,7 @@ export function createOptimisticReplica(
   rev: number,
   selection: SelectionRange = createSelection(0, 0),
 ): OptimisticReplica {
-  const text = StringText.of(normalizeLineEndings(content));
+  const text = RopeText.of(normalizeLineEndings(content));
   return {
     baseRev: rev,
     baseText: text,

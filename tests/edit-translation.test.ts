@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import {
   HUMAN_ACTOR_ID,
-  StringText,
+  RopeText,
   applyEdit,
   applyLocalReplicaEdit,
   createChangeSet,
@@ -21,7 +21,7 @@ import {
 
 describe("translateStructuredEdits", () => {
   it("handles match occurrence selection, ambiguity, missing matches, and out-of-range occurrence", () => {
-    const doc = StringText.of("foo bar foo baz foo\n");
+    const doc = RopeText.of("foo bar foo baz foo\n");
 
     const ambiguous = translateStructuredEdits(doc, [
       { kind: "match", oldText: "foo", newText: "FOO" },
@@ -52,7 +52,7 @@ describe("translateStructuredEdits", () => {
   });
 
   it("rejects overlapping matches and supports whole-buffer replace including empty buffers", () => {
-    const doc = StringText.of("alpha\nbeta\ngamma\ndelta\n");
+    const doc = RopeText.of("alpha\nbeta\ngamma\ndelta\n");
 
     const overlappingMatches = translateStructuredEdits(doc, [
       { kind: "match", oldText: "alpha\nbeta", newText: "AB" },
@@ -69,7 +69,7 @@ describe("translateStructuredEdits", () => {
     ]);
     expect(mixedReplace.ok).toBe(false);
 
-    const emptyDoc = StringText.of("");
+    const emptyDoc = RopeText.of("");
     const populated = translateStructuredEdits(emptyDoc, [
       { kind: "replace", text: "first\r\nsecond\rthird\n" },
     ]);
@@ -81,7 +81,7 @@ describe("translateStructuredEdits", () => {
   });
 
   it("resolves multiple disjoint match edits simultaneously and normalizes CRLF to LF without double-CR on save", () => {
-    const doc = StringText.of("line1\nline2\nline3\nline4\n");
+    const doc = RopeText.of("line1\nline2\nline3\nline4\n");
     const result = translateStructuredEdits(doc, [
       { kind: "match", oldText: "line1\r\n", newText: "expanded1a\r\nexpanded1b\r\n" },
       { kind: "match", oldText: "line3", newText: "LINE3" },
@@ -235,7 +235,7 @@ describe("replace edit cursor/undo preservation and conflict truncation", () => 
 
 describe("minimal match edits", () => {
   it("emits minimal changes for match edits while still rejecting overlapping matched spans", () => {
-    const doc = StringText.of(
+    const doc = RopeText.of(
       "header\nconst greeting = 'hello world'\nconst middle = true\nconst count = 1\n",
     );
 
@@ -276,7 +276,7 @@ describe("minimal match edits", () => {
     expect(noopMatch).toEqual({ ok: true, changes: [] });
 
     const overlappingSpansWithDisjointDiffs = translateStructuredEdits(
-      StringText.of("alpha beta gamma"),
+      RopeText.of("alpha beta gamma"),
       [
         { kind: "match", oldText: "alpha beta", newText: "ALPHA beta" },
         { kind: "match", oldText: "beta gamma", newText: "beta GAMMA" },

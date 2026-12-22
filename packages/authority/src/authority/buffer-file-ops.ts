@@ -1,11 +1,15 @@
 import crypto from "node:crypto";
 import {
+  RopeText,
   applyDiskUpdate,
   createDocumentState,
   isDirty,
   markDocumentSavedAt,
+  normalizeLineEndings,
   type DocumentState,
   type DocumentUri,
+  type RevisionCommit,
+  type Text,
 } from "@irudd-text/core";
 import {
   readDiskFile,
@@ -75,7 +79,7 @@ export function persistDocumentRecovery(store: RecoveryStore, state: DocumentSta
     store.saveRecoveryBuffer({
       uri: state.uri,
       content: state.text.toString(),
-      knownFileText: state.knownFileText,
+      knownFileText: state.knownFileText.toString(),
       lineEnding: state.lineEnding,
       hasBom: state.hasBom,
       dirty: true,
@@ -87,17 +91,34 @@ export function persistDocumentRecovery(store: RecoveryStore, state: DocumentSta
   }
 }
 
+export function persistCommitForRecovery(
+  store: RecoveryStore,
+  previous: DocumentState | undefined,
+  state: DocumentState,
+  commit: RevisionCommit,
+): void {
+  const onlyTextChanged =
+    previous !== undefined &&
+    previous.knownFileText === state.knownFileText &&
+    previous.lineEnding === state.lineEnding &&
+    previous.hasBom === state.hasBom;
+  if (
+    onlyTextChanged &&
+    isDirty(state) &&
+    store.appendRecoveryEdit(state.uri, commit.rev, commit.changes)
+  ) {
+    return;
+  }
+  persistDocumentRecovery(store, state);
+}
+
 export interface SaveExecutionContext {
   readonly diskFiles: DiskFiles;
   readonly uri: DocumentUri;
   readonly filePath: string;
   readonly force: boolean;
   readonly getLatestState: () => DocumentState | undefined;
-  readonly onConflictDetected: (
-    diskContent: string,
-    detectedAtMs: number,
-    readOnly: boolean,
-  ) => void;
+  readonly onConflictDetected: (diskText: Text, detectedAtMs: number, readOnly: boolean) => void;
   readonly onSavedState: (updatedState: DocumentState) => void;
 }
 
@@ -128,7 +149,7 @@ export async function executeSafeBufferSave(
       error: "Buffer has an unresolved disk conflict; reload or pass force to overwrite.",
     };
   }
-  const writtenContent = initial.text.toString();
+  const writtenText = initial.text;
   const savedRev = initial.rev;
   const lineEnding = initial.lineEnding;
   const hasBom = initial.hasBom;
@@ -139,9 +160,10 @@ export async function executeSafeBufferSave(
 
   if (!context.force) {
     const currentDisk = await tryReadDiskFile(context.diskFiles, context.filePath);
-    if (currentDisk && currentDisk.content !== initial.knownFileText) {
+    const diskText = currentDisk && RopeText.of(normalizeLineEndings(currentDisk.rawContent));
+    if (diskText && !diskText.equals(initial.knownFileText)) {
       if (getStateOfThisLoad()) {
-        context.onConflictDetected(currentDisk.content, Date.now(), currentDisk.readOnly);
+        context.onConflictDetected(diskText, Date.now(), currentDisk.readOnly);
       }
       const afterConflict = getStateOfThisLoad();
       return {
@@ -157,7 +179,7 @@ export async function executeSafeBufferSave(
 
   await writeDiskFileAtomic(
     context.filePath,
-    writtenContent,
+    writtenText.toString(),
     { lineEnding, hasBom },
     context.diskFiles,
   );
@@ -172,7 +194,7 @@ export async function executeSafeBufferSave(
       conflict: false,
     };
   }
-  const updatedState = markDocumentSavedAt(latestAfterWrite, writtenContent);
+  const updatedState = markDocumentSavedAt(latestAfterWrite, writtenText);
   context.onSavedState(updatedState);
   return {
     uri: context.uri,

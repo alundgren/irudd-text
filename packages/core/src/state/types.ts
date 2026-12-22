@@ -57,7 +57,7 @@ export interface RevisionCommit {
 }
 
 export interface DiskConflict {
-  readonly diskContent: string;
+  readonly diskText: Text;
   readonly detectedAtMs: number;
   readonly readOnly?: boolean | undefined;
 }
@@ -70,7 +70,7 @@ export interface DocumentState {
   readonly rev: number;
   readonly lineEnding: SaveLineEnding;
   readonly hasBom: boolean;
-  readonly knownFileText: string;
+  readonly knownFileText: Text;
   readonly diskConflict: DiskConflict | undefined;
   readonly commits: readonly RevisionCommit[];
   readonly sessions: Readonly<Record<ActorId, ActorSession>>;

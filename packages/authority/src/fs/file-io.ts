@@ -4,7 +4,6 @@ import path from "node:path";
 import {
   detectLineEnding,
   detectSaveLineEnding,
-  normalizeLineEndings,
   type LineEnding,
   type SaveLineEnding,
 } from "@irudd-text/core";
@@ -14,7 +13,6 @@ const RENAME_MAX_ATTEMPTS = 6;
 const RENAME_BASE_DELAY_MS = 25;
 
 export interface DiskFileRead {
-  readonly content: string;
   readonly rawContent: string;
   readonly lineEnding: LineEnding;
   readonly preferredSaveLineEnding: SaveLineEnding;
@@ -54,9 +52,7 @@ export async function readDiskFile(
   const withoutBom = hasBom ? decoded.slice(1) : decoded;
   const lineEnding = detectLineEnding(withoutBom);
   const preferredSaveLineEnding = detectSaveLineEnding(withoutBom);
-  const normalized = normalizeLineEndings(withoutBom);
   return {
-    content: normalized,
     rawContent: withoutBom,
     lineEnding,
     preferredSaveLineEnding,

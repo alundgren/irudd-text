@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   HUMAN_ACTOR_ID,
-  StringText,
+  RopeText,
   applyDiskUpdate,
   applyEdit,
   applyLocalReplicaEdit,
@@ -46,37 +46,36 @@ function createRandomTextChange(length: number, nextRandom: () => number): TextC
 
 describe("computeMinimalChangeSet", () => {
   it("computes exact minimal multi-hunk diffs without splitting surrogate pairs", () => {
-    const before = StringText.of("line1\n😀hello\nline3\nline4\n");
-    const after = "line1\n😃hello\nline3\nline4 edited\n";
+    const before = RopeText.of("line1\n😀hello\nline3\nline4\n");
+    const after = RopeText.of("line1\n😃hello\nline3\nline4 edited\n");
     const diff = computeMinimalChangeSet(before, after);
 
-    expect(before.apply(diff).toString()).toBe(after);
+    expect(before.apply(diff).equals(after)).toBe(true);
     expect(diff.toChanges().length).toBe(2);
     expect(diff.toChanges()[0]).toEqual({ from: 6, to: 8, insert: "😃" });
   });
 
   it("returns an empty ChangeSet for identical text", () => {
-    const before = StringText.of("same\ntext");
-    const diff = computeMinimalChangeSet(before, "same\ntext");
+    const before = RopeText.of("same\ntext");
+    const diff = computeMinimalChangeSet(before, RopeText.of("same\ntext"));
     expect(diff.empty).toBe(true);
   });
 
   it("produces surgical hunks for sparse edits on a 3,000-line file and preserves a middle cursor", () => {
     const lines = Array.from({ length: 3_000 }, (_, index) => `line-${index + 1}-payload`);
-    const before = StringText.of(`${lines.join("\n")}\n`);
+    const before = RopeText.of(`${lines.join("\n")}\n`);
     const updated = [...lines];
     updated[10] = "line-11-UPDATED";
     updated[2_990] = "line-2991-UPDATED";
-    const after = `${updated.join("\n")}\n`;
+    const after = RopeText.of(`${updated.join("\n")}\n`);
 
     const diff = computeMinimalChangeSet(before, after);
-    expect(before.apply(diff).toString()).toBe(after);
+    expect(before.apply(diff).equals(after)).toBe(true);
     expect(diff.toChanges().length).toBe(2);
 
     const middleOffset = before.line(1_500).from + 4;
     const mappedMiddle = diff.mapPos(middleOffset, 1);
-    const afterText = StringText.of(after);
-    expect(afterText.lineAt(mappedMiddle).number).toBe(1_500);
+    expect(after.lineAt(mappedMiddle).number).toBe(1_500);
   });
 });
 
@@ -134,7 +133,7 @@ describe("document state concurrency and per-actor undo", () => {
     const conflict = applyDiskUpdate(state, "external disk write\n", 5_000);
     expect(conflict.kind).toBe("conflict");
     expect(conflict.state.text.toString()).toBe("original local\n");
-    expect(conflict.state.diskConflict?.diskContent).toBe("external disk write\n");
+    expect(conflict.state.diskConflict?.diskText.toString()).toBe("external disk write\n");
 
     const kept = resolveDiskConflictKeepBuffer(conflict.state);
     expect(kept.diskConflict).toBeUndefined();
@@ -144,6 +143,29 @@ describe("document state concurrency and per-actor undo", () => {
     expect(reloaded.kind).toBe("applied");
     expect(reloaded.state.text.toString()).toBe("external disk write\n");
     expect(isDirty(reloaded.state)).toBe(false);
+  });
+
+  it("keeps CRLF line endings when reloading from the conflict copy", () => {
+    const opened = createDocumentState({
+      uri: "file:///workspace/crlf-conflict.txt",
+      loadId: "load-crlf-conflict",
+      content: "one\r\ntwo\r\n",
+    });
+    const edited = applyEdit(opened, {
+      actorId: HUMAN_ACTOR_ID,
+      baseRev: opened.rev,
+      changes: [{ from: 0, to: 0, insert: "unsaved " }],
+      mode: "rebase",
+    });
+    expect(edited.ok).toBe(true);
+    if (!edited.ok) return;
+
+    const conflict = applyDiskUpdate(edited.state, "one\r\nTWO\r\n", 5_000);
+    expect(conflict.kind).toBe("conflict");
+
+    const reloaded = resolveDiskConflictReload(conflict.state, 6_000);
+    expect(reloaded.state.text.toString()).toBe("one\nTWO\n");
+    expect(reloaded.state.lineEnding).toBe("crlf");
   });
 
   it("ignores disk updates that still match knownFileText while the buffer is dirty", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { StringText, createSelection, type OutboundLocalEdit } from "../packages/core/src/index.ts";
+import { RopeText, createSelection, type OutboundLocalEdit } from "../packages/core/src/index.ts";
 import {
   EditorController,
   computeEditWindow,
@@ -16,7 +16,7 @@ describe("windowed EditContext and viewport virtualization math", () => {
     const content = Array.from({ length: 50_000 }, (_, index) => `row-${index + 1}-payload`).join(
       "\n",
     );
-    const text = StringText.of(content);
+    const text = RopeText.of(content);
     const caretLine = text.line(25_000);
     const selection = createSelection(caretLine.from + 3, caretLine.from + 3);
 

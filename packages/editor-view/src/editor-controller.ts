@@ -139,7 +139,7 @@ export class EditorController {
   }
 
   setSelection(selection: SelectionRange): void {
-    const content = this.text.toString();
+    const content = this.text;
     const snapped = createSelection(
       snapToCodePointBoundary(content, selection.anchor),
       snapToCodePointBoundary(content, selection.head),
@@ -151,7 +151,7 @@ export class EditorController {
     const clampedLine = Math.max(1, Math.min(this.text.lines, Math.trunc(line)));
     const info = this.text.line(clampedLine);
     const clampedCol = Math.max(0, Math.min(info.text.length, Math.trunc(column - 1)));
-    const offset = snapToCodePointBoundary(this.text.toString(), info.from + clampedCol);
+    const offset = snapToCodePointBoundary(this.text, info.from + clampedCol);
     this.setSelection(createSelection(offset, offset));
   }
 
@@ -240,7 +240,7 @@ export class EditorController {
     if (normalized.from === 0) {
       return false;
     }
-    const prev = stepBackwardCodePoint(this.text.toString(), normalized.from);
+    const prev = stepBackwardCodePoint(this.text, normalized.from);
     return this.applyLocalReplace(prev, normalized.from, "");
   }
 
@@ -252,7 +252,7 @@ export class EditorController {
     if (normalized.to >= this.text.length) {
       return false;
     }
-    const next = stepForwardCodePoint(this.text.toString(), normalized.to);
+    const next = stepForwardCodePoint(this.text, normalized.to);
     return this.applyLocalReplace(normalized.to, next, "");
   }
 
@@ -264,7 +264,7 @@ export class EditorController {
       this.setSelection(createSelection(target, target));
       return;
     }
-    const content = this.text.toString();
+    const content = this.text;
     const nextHead =
       direction < 0
         ? stepBackwardCodePoint(content, current.head)
@@ -279,7 +279,7 @@ export class EditorController {
     const targetLineNumber = Math.max(1, Math.min(this.text.lines, currentLine.number + lineDelta));
     const targetLine = this.text.line(targetLineNumber);
     const rawHead = targetLine.from + Math.min(column, targetLine.text.length);
-    const nextHead = snapToCodePointBoundary(this.text.toString(), rawHead);
+    const nextHead = snapToCodePointBoundary(this.text, rawHead);
     this.setSelection(createSelection(extendSelection ? current.anchor : nextHead, nextHead));
   }
 
