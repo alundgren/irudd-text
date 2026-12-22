@@ -99,6 +99,8 @@ export class DeskWindow {
   private ownStrip: StripState | undefined;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private isSwitchingFolder = false;
+  private lastFolderSwitch: Promise<void> = Promise.resolve();
+  private wantedFolderId: string | undefined;
   private placeOfSavedFile: number | undefined;
 
   constructor(bridge: DesktopBridge, takeMenuAction: (action: MenuAction) => void) {
@@ -538,15 +540,23 @@ export class DeskWindow {
   private showStrip(strip: StripState): void {
     flushSync(() => this.strip.set(strip));
     void this.loadShownFiles().then(() => {
-      if (strip.activeUri !== undefined) {
+      const isStillShown = this.strip.get().activeUri === strip.activeUri;
+      if (strip.activeUri !== undefined && isStillShown) {
         this.goTo(strip.activeUri);
       }
     });
   }
 
-  private async switchToFolder(folder: PersistedFolderRecord): Promise<void> {
+  private switchToFolder(folder: PersistedFolderRecord): Promise<void> {
+    this.wantedFolderId = folder.folderId;
+    const switched = this.lastFolderSwitch.then(() => this.switchIfStillWanted(folder));
+    this.lastFolderSwitch = switched.catch(() => undefined);
+    return switched;
+  }
+
+  private async switchIfStillWanted(folder: PersistedFolderRecord): Promise<void> {
     const { folder: before } = this.state.get();
-    if (before?.folderId === folder.folderId) {
+    if (before?.folderId === folder.folderId || this.wantedFolderId !== folder.folderId) {
       return;
     }
     this.backToOwnStrip();
@@ -570,9 +580,8 @@ export class DeskWindow {
     const unnamed = isFirstFolder ? left.filter((uri) => uri.startsWith("untitled:")) : [];
     await this.restoreStrip(saved, undefined, unnamed);
     for (const uri of left) {
-      if (!sheetAt(this.strip.get(), uri) && !hasNoText(uri)) {
-        this.session.forget(uri);
-        void this.bridge.leaveBuffer({ uri }).catch(() => undefined);
+      if (!sheetAt(this.strip.get(), uri)) {
+        this.letGoOf(uri);
       }
     }
   }
@@ -672,6 +681,9 @@ export class DeskWindow {
         return;
       case "question_removed":
         this.glass.questionRemoved(event.questionId);
+        if (this.state.get().openReplyId === event.questionId) {
+          this.state.patch({ openReplyId: undefined });
+        }
         this.stage.relayout();
         return;
       case "scene_offered":

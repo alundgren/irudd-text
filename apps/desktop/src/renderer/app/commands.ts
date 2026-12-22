@@ -6,7 +6,7 @@ import type { DeskWindow } from "./desk-window.ts";
 const ZOOM_STEP = 1.15;
 const FIELD_ACTIONS: ReadonlySet<MenuAction> = new Set(["undo", "redo", "selectAll"]);
 
-export function belongsToField(action: MenuAction): boolean {
+function belongsToField(action: MenuAction): boolean {
   const focused = document.activeElement;
   return (
     FIELD_ACTIONS.has(action) &&

@@ -1,4 +1,5 @@
 import type { AuthorityEvent } from "../packages/authority/src/index.ts";
+import { HUMAN_ACTOR_ID } from "@irudd-text/core";
 import { describe, expect, it } from "vite-plus/test";
 import {
   FILE_A,
@@ -97,5 +98,51 @@ describe("window replies that arrive after newer events", () => {
 
     expect(window.requestedSnapshots()).toEqual([FILE_A, FILE_B, FILE_B]);
     expect(window.editorText()).toBe("XXone\n");
+  });
+
+  it("asks again when the whole text still misses a change that came after it", async () => {
+    const window = startWindowWithHandReleasedReplies();
+    await window.startShowingFileA();
+    await window.sendEvent({ kind: "active_buffer_changed", uri: FILE_B });
+    await window.replyToSnapshotRequest(2);
+
+    await window.sendEvent({ ...COMMIT_OF_X_TO_FILE_B, rev: 2 });
+    await window.sendEvent({ ...COMMIT_OF_X_TO_FILE_B, rev: 3 });
+    await window.replyToSnapshotRequest(3, { content: "Xone\n", rev: 1, dirty: true });
+    await window.replyToSnapshotRequest(4, { content: "XXXone\n", rev: 3, dirty: true });
+
+    expect(window.requestedSnapshots()).toEqual([FILE_A, FILE_B, FILE_B, FILE_B]);
+    expect(window.editorText()).toBe("XXXone\n");
+  });
+
+  it("still says what happened to the file while the whole text was on its way", async () => {
+    const window = startWindowWithHandReleasedReplies();
+    await window.startShowingFileA();
+    await window.sendEvent({ kind: "active_buffer_changed", uri: FILE_B });
+    await window.replyToSnapshotRequest(2);
+
+    await window.sendEvent({ ...COMMIT_OF_X_TO_FILE_B, rev: 2 });
+    await window.sendEvent({ kind: "disk_conflict", uri: FILE_B, detectedAtMs: 0 });
+    await window.replyToSnapshotRequest(3, { content: "XXone\n", rev: 2, dirty: true });
+
+    expect(window.status().message).toBe("Disk conflict");
+  });
+
+  it("does not move the cursor back for a change the whole text already has", async () => {
+    const window = startWindowWithHandReleasedReplies();
+    await window.startShowingFileA();
+    await window.sendEvent({ kind: "active_buffer_changed", uri: FILE_B });
+    await window.replyToSnapshotRequest(2);
+
+    await window.sendEvent({ ...COMMIT_OF_X_TO_FILE_B, rev: 2 });
+    await window.sendEvent({
+      ...COMMIT_OF_X_TO_FILE_B,
+      rev: 3,
+      actorId: HUMAN_ACTOR_ID,
+      humanSelection: { anchor: 3, head: 3 },
+    });
+    await window.replyToSnapshotRequest(3, { content: "XXXone\n", rev: 3, dirty: true });
+
+    expect(window.selection()).toEqual({ anchor: 0, head: 0 });
   });
 });

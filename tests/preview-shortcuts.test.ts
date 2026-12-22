@@ -11,7 +11,14 @@ const PRIMARY = process.platform === "darwin" ? "meta" : "control";
 
 function pressIn(focusedFrame: object, key: string) {
   const actions: MenuAction[] = [];
-  const webContents = Object.assign(new EventEmitter(), { mainFrame: MAIN_FRAME, focusedFrame });
+  const insidePreview: string[] = [];
+  const webContents = Object.assign(new EventEmitter(), {
+    mainFrame: MAIN_FRAME,
+    focusedFrame,
+    undo: () => insidePreview.push("undo"),
+    redo: () => insidePreview.push("redo"),
+    selectAll: () => insidePreview.push("selectAll"),
+  });
   runShortcutsPressedInPreviews({ webContents } as unknown as BrowserWindow, (action) =>
     actions.push(action),
   );
@@ -22,18 +29,35 @@ function pressIn(focusedFrame: object, key: string) {
     { preventDefault: () => (isStopped = true) },
     { ...input, [PRIMARY]: true },
   );
-  return { actions, isStopped };
+  return { actions, insidePreview, isStopped };
 }
 
 describe("shortcuts while a preview has the keyboard", () => {
   it("runs them once and keeps them from the page", () => {
-    expect(pressIn(PREVIEW_FRAME, "p")).toEqual({ actions: ["goToFile"], isStopped: true });
+    expect(pressIn(PREVIEW_FRAME, "p")).toEqual({
+      actions: ["goToFile"],
+      insidePreview: [],
+      isStopped: true,
+    });
+  });
+
+  it.each([
+    ["z", "undo"],
+    ["y", "redo"],
+    ["a", "selectAll"],
+  ])("keeps %s inside the page instead of changing the file behind it", (key, done) => {
+    expect(pressIn(PREVIEW_FRAME, key)).toEqual({
+      actions: [],
+      insidePreview: [done],
+      isStopped: true,
+    });
   });
 
   it("leaves copying to the page and the window's own keys to the window", () => {
-    expect(pressIn(PREVIEW_FRAME, "c")).toEqual({ actions: [], isStopped: false });
-    expect(pressIn(PREVIEW_FRAME, "a")).toEqual({ actions: [], isStopped: false });
-    expect(pressIn(MAIN_FRAME, "p")).toEqual({ actions: [], isStopped: false });
+    const untouched = { actions: [], insidePreview: [], isStopped: false };
+    expect(pressIn(PREVIEW_FRAME, "c")).toEqual(untouched);
+    expect(pressIn(MAIN_FRAME, "p")).toEqual(untouched);
+    expect(pressIn(MAIN_FRAME, "z")).toEqual(untouched);
   });
 });
 

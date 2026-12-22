@@ -7,6 +7,7 @@ import { MarkdownPage } from "../preview/MarkdownPage.tsx";
 import { parseInline } from "../preview/markdown/inline.ts";
 import { Icon } from "../shared/Icon.tsx";
 import { sheetAt } from "../strip/strip-model.ts";
+import { AnswerPicture } from "./AnswerPicture.tsx";
 import { stackNotes } from "./mark-geometry.ts";
 import { drawnScaleOf, toPanePoint, type Pane, type Panes } from "./panes.ts";
 
@@ -230,12 +231,7 @@ export function Notes({ uri }: { readonly uri: DocumentUri }): ReactNode {
                 </h3>
               )}
               <MarkdownPage markdown={note.text} links={links} />
-              {note.picture && (
-                <img
-                  src={`data:image/svg+xml;utf8,${encodeURIComponent(note.picture)}`}
-                  alt="Picture that belongs to the answer"
-                />
-              )}
+              <AnswerPicture svg={note.picture} />
               <button
                 type="button"
                 className="mark-wipe"

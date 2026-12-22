@@ -1,7 +1,8 @@
 import { Button } from "@ui-sdk/react/button";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { useDesk, useDeskState, useGlass } from "../app/desk-context.ts";
 import { MarkdownPage } from "../preview/MarkdownPage.tsx";
+import { AnswerPicture } from "./AnswerPicture.tsx";
 import { useNoteLinks } from "./Notes.tsx";
 
 export function Reply(): ReactNode {
@@ -22,7 +23,10 @@ export function Reply(): ReactNode {
         {question.answers
           .filter((answer) => answer.place === undefined)
           .map((answer) => (
-            <MarkdownPage key={answer.answerId} markdown={answer.text} links={links} />
+            <Fragment key={answer.answerId}>
+              <MarkdownPage markdown={answer.text} links={links} />
+              <AnswerPicture svg={answer.picture} />
+            </Fragment>
           ))}
       </div>
       <div className="composer-actions">

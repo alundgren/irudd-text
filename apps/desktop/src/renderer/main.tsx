@@ -1,7 +1,7 @@
 import "./theme/index.css";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App.tsx";
-import { belongsToField, runCommand, stepBack } from "./app/commands.ts";
+import { runCommand, stepBack } from "./app/commands.ts";
 import { DeskContext } from "./app/desk-context.ts";
 import { DeskWindow } from "./app/desk-window.ts";
 import { menuActionForKeyChord } from "../shell-shortcuts.ts";
@@ -24,7 +24,7 @@ async function start(): Promise<void> {
   }
   window.addEventListener("keydown", (event) => {
     const action = menuActionForKeyChord(event, IS_MAC ? "mac" : "other");
-    if (action && !belongsToField(action)) {
+    if (action) {
       event.preventDefault();
       runCommand(desk, action);
     } else if (event.key === "Escape" && !event.defaultPrevented && stepBack(desk)) {

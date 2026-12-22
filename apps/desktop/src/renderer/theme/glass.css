@@ -180,7 +180,8 @@
   padding: 9px 11px;
 }
 
-.note > img {
+.note > img,
+.reply-text > img {
   display: block;
   width: 100%;
   margin-top: 10px;

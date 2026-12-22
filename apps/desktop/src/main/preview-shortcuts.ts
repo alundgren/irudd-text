@@ -24,8 +24,13 @@ export function runShortcutsPressedInPreviews(
       },
       PLATFORM,
     );
-    if (action && action !== "selectAll") {
-      event.preventDefault();
+    if (!action) {
+      return;
+    }
+    event.preventDefault();
+    if (action === "undo" || action === "redo" || action === "selectAll") {
+      webContents[action]();
+    } else {
       onAction(action);
     }
   });

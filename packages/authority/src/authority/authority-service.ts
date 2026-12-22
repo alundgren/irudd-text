@@ -389,22 +389,20 @@ export class AuthorityService {
     filePath: string,
   ): Effect.fn.Return<string, AuthorityError> {
     const targetUri = filePathToDocumentUri(filePath);
-    if (this.isOpenOrOpening(targetUri)) {
-      return yield* new AuthorityError({
-        code: "buffer_still_open",
-        message: `${filePath} is already open. Close it first, or choose another name.`,
-      });
-    }
     let writtenRev: number | undefined;
     for (;;) {
+      if (this.isOpenOrOpening(targetUri)) {
+        return yield* new AuthorityError({
+          code: "buffer_still_open",
+          message: `${filePath} is already open. Close it first, or choose another name.`,
+        });
+      }
       const state = this.buffers.get(uri);
       if (!state) {
         return yield* bufferNotOpen(uri);
       }
       if (state.rev === writtenRev) {
-        if (!this.isOpenOrOpening(targetUri)) {
-          this.store.deleteRecoveryBuffer(targetUri);
-        }
+        this.store.deleteRecoveryBuffer(targetUri);
         this.closeBuffer(uri);
         return filePath;
       }

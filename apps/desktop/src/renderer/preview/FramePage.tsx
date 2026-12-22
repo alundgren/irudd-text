@@ -136,6 +136,9 @@ export function FramePage({
           desk.panes.moved();
           return;
         case "zoom": {
+          if (!frame.current?.matches(":hover")) {
+            return;
+          }
           const { left, width } = element.getBoundingClientRect();
           const factor = Math.exp(-message.deltaY * ZOOM_PER_PIXEL);
           desk.stage.zoomBy(factor, left + width / 2, performance.now());

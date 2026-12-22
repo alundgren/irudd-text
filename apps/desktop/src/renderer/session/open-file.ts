@@ -199,9 +199,12 @@ export class OpenFile {
     }
     if (!this.resyncInFlight) {
       this.eventsDuringResync = [];
-      this.resyncInFlight = this.fetchAgain().finally(() => {
-        this.resyncInFlight = undefined;
+      const fetching = this.fetchAgain().finally(() => {
+        if (this.resyncInFlight === fetching) {
+          this.resyncInFlight = undefined;
+        }
       });
+      this.resyncInFlight = fetching;
     }
     return this.resyncInFlight;
   }
@@ -221,10 +224,11 @@ export class OpenFile {
       this.conflict = snapshot.summary.hasDiskConflict;
       this.setReadOnly(snapshot.summary.readOnly);
       this.surface.resync(snapshot.content, snapshot.summary.rev, snapshot.selection);
-      for (const event of this.eventsDuringResync.splice(0)) {
-        this.applyEvent(event);
-      }
       this.report("");
+      this.resyncInFlight = undefined;
+      for (const event of this.eventsDuringResync.splice(0)) {
+        this.handleEvent(event);
+      }
     });
   }
 
@@ -251,6 +255,7 @@ export class OpenFile {
     this.dirty = event.dirty;
     this.conflict = event.hasDiskConflict;
     this.setReadOnly(event.readOnly);
+    const isNews = event.rev > this.controller.rev;
     this.surface.receiveCommit({
       rev: event.rev,
       clientEditId: event.clientEditId,
@@ -258,6 +263,7 @@ export class OpenFile {
     });
     const wasTypedHere = event.clientEditId?.startsWith(`${this.options.sessionPrefix}-`) === true;
     if (
+      isNews &&
       event.actorId === HUMAN_ACTOR_ID &&
       !wasTypedHere &&
       !this.controller.hasUnconfirmedLocalEdits &&

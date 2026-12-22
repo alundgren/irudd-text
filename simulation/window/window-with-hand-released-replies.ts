@@ -1,5 +1,5 @@
 import type { AuthorityEvent, BufferSnapshot, EditorStateSnapshot } from "@irudd-text/authority";
-import type { DocumentUri } from "@irudd-text/core";
+import type { DocumentUri, SelectionRange } from "@irudd-text/core";
 import type { DesktopBridge } from "@irudd-text/desktop/src/ipc.contract.ts";
 import type { DesktopSessionStatus } from "@irudd-text/desktop/src/renderer/session/desktop-session.ts";
 import { waitForPendingWork } from "../engine/delivery-scheduler.ts";
@@ -54,6 +54,7 @@ export interface WindowWithHandReleasedReplies {
   readonly startShowingFileA: () => Promise<void>;
   readonly status: () => DesktopSessionStatus;
   readonly editorText: () => string;
+  readonly selection: () => SelectionRange;
 }
 
 export function startWindowWithHandReleasedReplies(): WindowWithHandReleasedReplies {
@@ -122,5 +123,6 @@ export function startWindowWithHandReleasedReplies(): WindowWithHandReleasedRepl
     },
     status: () => window.requireStatus(),
     editorText: () => window.requireController().text.toString(),
+    selection: () => window.requireController().selection,
   };
 }

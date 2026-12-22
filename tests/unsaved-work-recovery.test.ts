@@ -84,6 +84,30 @@ describe("unsaved work after a restart", () => {
     });
   });
 
+  it("keeps a new file open when its chosen path is opened while it is being written", async () => {
+    const filePath = path.join(root, "notes.txt");
+    await leaveUnsavedWork(filePath);
+    let whileWriting: () => Promise<unknown> = () => Promise.resolve();
+    const authority = new AuthorityService({
+      stateDir,
+      diskFiles: {
+        ...nodeDiskFiles,
+        replaceContent: (target, content) =>
+          Effect.promise(() => whileWriting()).pipe(
+            Effect.andThen(nodeDiskFiles.replaceContent(target, content)),
+          ),
+      },
+    });
+    try {
+      whileWriting = () => authority.openFile(filePath);
+      const { uri } = authority.createUntitled("brand new\n");
+      await expect(authority.saveUntitledAs(uri, filePath)).rejects.toThrow("already open");
+      expect(authority.getBufferSnapshot(uri)?.content).toBe("brand new\n");
+    } finally {
+      await authority.close();
+    }
+  });
+
   it.each(["the file", "its folder"])("opens and saves the text when %s is gone", async (gone) => {
     const filePath = path.join(root, "folder", "notes.txt");
     await leaveUnsavedWork(filePath);

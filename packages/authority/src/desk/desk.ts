@@ -213,18 +213,28 @@ export class Desk {
       ...(answer.picture === undefined ? {} : { picture: answer.picture }),
       ...(places[index] === undefined ? {} : { place: places[index] }),
     }));
-    const isStillWorking = !isDone && this.listening.isConnected(actorId);
-    if (isStillWorking) {
-      this.claims.set(questionId, actorId);
-    } else {
-      this.claims.delete(questionId);
-    }
-    const unfinished = isStillWorking ? "looking" : "waiting";
     this.keep({
       ...question,
-      status: isDone ? "answered" : unfinished,
+      status: isDone ? "answered" : this.claimUnfinished(question, actorId),
       answers: [...question.answers, ...answers],
     });
+    if (isDone) {
+      this.claims.delete(questionId);
+    }
+    this.offerToListeningAgents();
+  }
+
+  private claimUnfinished(question: Question, actorId: string): Question["status"] {
+    const claimedBy = this.claims.get(question.questionId);
+    if (claimedBy !== undefined && claimedBy !== actorId) {
+      return question.status;
+    }
+    if (this.listening.isConnected(actorId)) {
+      this.claims.set(question.questionId, actorId);
+      return "looking";
+    }
+    this.claims.delete(question.questionId);
+    return "waiting";
   }
 
   async offerScene(actorId: string, wanted: NewScene): Promise<string> {
