@@ -316,17 +316,22 @@ export class AuthorityService {
   }
 
   listUnsavedWork(): readonly UnsavedWork[] {
-    return this.store.listUnsavedWork().filter((work) => !this.buffers.has(work.uri));
+    return this.store.listUnsavedWork().filter((work) => !this.isOpenOrOpening(work.uri));
   }
 
   discardUnsavedWork(uri: DocumentUri): void {
-    if (this.buffers.has(this.resolveBufferUri(uri))) {
+    const canonicalUri = this.resolveBufferUri(uri);
+    if (this.isOpenOrOpening(canonicalUri)) {
       throw new AuthorityError({
         code: "buffer_still_open",
         message: `Buffer is open, close it to discard its unsaved work: ${uri}`,
       });
     }
-    this.store.deleteRecoveryBuffer(uri);
+    this.store.deleteRecoveryBuffer(canonicalUri);
+  }
+
+  private isOpenOrOpening(uri: DocumentUri): boolean {
+    return this.buffers.has(uri) || this.loadInProgress(uri) !== undefined;
   }
 
   getBufferSnapshot(uri: DocumentUri): BufferSnapshot | undefined {
@@ -603,6 +608,7 @@ export class AuthorityService {
       force,
       getLatestState: () => this.buffers.get(uri),
       onConflictDetected: (diskText, detectedAtMs, readOnly) => {
+        this.startWatchingFile(uri, filePath);
         const latest = this.buffers.get(uri);
         if (!latest) return;
         const conflicted: DocumentState = {
