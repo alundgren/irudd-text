@@ -45,21 +45,12 @@ state, layouts, and caches survive path changes.
 
 ### Persistence
 
-- **The database holds what must not be lost:** Unsaved text and other state the
-  user cannot recreate. Anything that can be rebuilt, such as a search index,
-  belongs in a separate file that is safe to delete. Settings a person may want
-  to edit or sync belong in a plain file.
 - **One opener, separate owners:** One module opens the database and provides
   versioning, transactions, and the sweep. Each feature has its own store that
   owns its tables, and no other code reads or writes them.
-- **Tables change through migrations:** Released migrations are never edited,
-  only added to. A database from a newer version is refused, not guessed at.
 - **One shared sweep:** A store that needs periodic upkeep registers it with the
   sweep instead of running its own timer. Each run must be short, because it
   shares a thread with edits.
-- **Unsaved work is never swept:** Only saving, closing, or discarding removes
-  it. Recovery is keyed by document URI, so it does not depend on the file still
-  existing or on the document being a file on disk.
 
 ### Simulation
 
