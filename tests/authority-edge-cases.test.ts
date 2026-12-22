@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import * as Effect from "effect/Effect";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { HUMAN_ACTOR_ID } from "../packages/core/src/index.ts";
 import {
@@ -104,7 +105,7 @@ describe("authority save races, conflicts, encoding, and canonical paths", () =>
       expect(snapshot.summary.rev).toBe(2);
       expect(snapshot.summary.dirty).toBe(true);
     } finally {
-      authority.close();
+      await authority.close();
     }
   });
 
@@ -137,7 +138,7 @@ describe("authority save races, conflicts, encoding, and canonical paths", () =>
       expect(forced.saved).toBe(true);
       expect(await fs.readFile(filePath, "utf8")).toBe("local\n");
     } finally {
-      authority.close();
+      await authority.close();
     }
   });
 
@@ -174,7 +175,7 @@ describe("authority save races, conflicts, encoding, and canonical paths", () =>
         expect(authority.getEditorState().buffers.length).toBe(2);
       }
     } finally {
-      authority.close();
+      await authority.close();
     }
   });
 
@@ -188,7 +189,7 @@ describe("authority save races, conflicts, encoding, and canonical paths", () =>
     const files = await first.listFolderFiles(emptyFolder);
     expect(files).toEqual([]);
     const note = first.createUntitled("precious unsaved notes");
-    first.close();
+    await first.close();
 
     const second = new AuthorityService({ stateDir, enableDiskWatcher: false });
     try {
@@ -196,7 +197,7 @@ describe("authority save races, conflicts, encoding, and canonical paths", () =>
       expect(fresh.uri).not.toBe(note.uri);
       expect(second.getBufferSnapshot(note.uri)?.content).toBe("precious unsaved notes");
     } finally {
-      second.close();
+      await second.close();
     }
   });
 });
@@ -234,7 +235,7 @@ describe("loadId reload detection, keep_buffer resolution, and close recovery cl
       expect(staleReopenEdit.loadId).toBe(reopened.loadId);
       expect(first.getBufferSnapshot(uri)?.content).toBe("REPLACED\nbeta\n");
     } finally {
-      first.close();
+      await first.close();
     }
 
     const second = new AuthorityService({ stateDir, enableDiskWatcher: false });
@@ -251,7 +252,7 @@ describe("loadId reload detection, keep_buffer resolution, and close recovery cl
       expect(staleRestartEdit.applied).toBe(false);
       expect(staleRestartEdit.reloaded).toBe(true);
     } finally {
-      second.close();
+      await second.close();
     }
   });
 
@@ -299,7 +300,7 @@ describe("loadId reload detection, keep_buffer resolution, and close recovery cl
       expect(laterConflict.saved).toBe(false);
       expect(laterConflict.conflict).toBe(true);
     } finally {
-      authority.close();
+      await authority.close();
     }
   });
 
@@ -321,7 +322,7 @@ describe("loadId reload detection, keep_buffer resolution, and close recovery cl
     const untitled = first.createUntitled("discard-untitled");
     first.closeBuffer(opened.uri);
     first.closeBuffer(untitled.uri);
-    first.close();
+    await first.close();
 
     const second = new AuthorityService({ stateDir, enableDiskWatcher: false });
     try {
@@ -331,7 +332,7 @@ describe("loadId reload detection, keep_buffer resolution, and close recovery cl
       expect(reopened.dirty).toBe(false);
       expect(second.getBufferSnapshot(reopened.uri)?.content).toBe("disk-original\n");
     } finally {
-      second.close();
+      await second.close();
     }
   });
 });
@@ -344,11 +345,11 @@ describe("Line ending detection and normalization on disk", () => {
     await fs.writeFile(crFile, "one\rtwo\rthree\r", "utf8");
     await fs.writeFile(mixedFile, "a\r\nprogress 10%\rprogress 20%\r\nb\r\n", "utf8");
 
-    const crDisk = await readDiskFile(crFile);
+    const crDisk = await Effect.runPromise(readDiskFile(crFile));
     expect(crDisk.lineEnding).toBe("cr");
     expect(crDisk.preferredSaveLineEnding).toBe("lf");
 
-    const mixedDisk = await readDiskFile(mixedFile);
+    const mixedDisk = await Effect.runPromise(readDiskFile(mixedFile));
     expect(mixedDisk.lineEnding).toBe("mixed");
     expect(mixedDisk.preferredSaveLineEnding).toBe("crlf");
 
@@ -367,7 +368,7 @@ describe("Line ending detection and normalization on disk", () => {
         "a\r\nprogress 10%\r\nprogress 20%\r\nb\r\n",
       );
     } finally {
-      authority.close();
+      await authority.close();
     }
   });
 });
@@ -401,8 +402,8 @@ describe("IPC single-instance safety and non-retry of mutations", () => {
     } finally {
       client.close();
       await firstServer.close();
-      firstAuthority.close();
-      secondAuthority.close();
+      await firstAuthority.close();
+      await secondAuthority.close();
     }
   });
 
@@ -484,7 +485,7 @@ describe("reload from disk", () => {
       expect(reloaded.dirty).toBe(false);
       expect(reloaded.hasDiskConflict).toBe(false);
     } finally {
-      authority.close();
+      await authority.close();
     }
   });
 });
@@ -524,7 +525,7 @@ describe("line endings changed by another program", () => {
         expect(await fs.readFile(filePath, "utf8")).toBe("xa\r\nb\r\n");
       }
     } finally {
-      authority.close();
+      await authority.close();
     }
   });
 
@@ -558,7 +559,7 @@ describe("line endings changed by another program", () => {
 
       expect(await fs.readFile(filePath, "utf8")).toBe("a\r\nb");
     } finally {
-      authority.close();
+      await authority.close();
     }
   });
 
@@ -575,7 +576,7 @@ describe("line endings changed by another program", () => {
       baseRev: 0,
       changes: [{ from: 0, to: 0, insert: "x" }],
     });
-    beforeRestart.close();
+    await beforeRestart.close();
     await fs.writeFile(filePath, "a\r\nb\r\n", "utf8");
 
     const afterRestart = new AuthorityService({ stateDir, enableDiskWatcher: false });
@@ -587,7 +588,7 @@ describe("line endings changed by another program", () => {
       expect(saved.saved).toBe(true);
       expect(await fs.readFile(filePath, "utf8")).toBe("xa\r\nb\r\n");
     } finally {
-      afterRestart.close();
+      await afterRestart.close();
     }
   });
 });
@@ -642,7 +643,7 @@ describe("read-only binary files and disk sync", () => {
       expect(prepend(authority, openedText.uri, binSnapshot.summary.rev, "x").applied).toBe(false);
       expect((await authority.saveBuffer(openedText.uri, { force: true })).saved).toBe(false);
     } finally {
-      authority.close();
+      await authority.close();
     }
   });
 
@@ -682,7 +683,7 @@ describe("read-only binary files and disk sync", () => {
       const openedRestart = await authority.openFile(restartPath);
       prepend(authority, openedRestart.uri, openedRestart.rev, "draft-");
     } finally {
-      authority.close();
+      await authority.close();
     }
 
     await fs.writeFile(restartPath, Buffer.from([0x61, 0x00, 0x62]));
@@ -694,7 +695,7 @@ describe("read-only binary files and disk sync", () => {
       expect(after.getBufferSnapshot(reopened.uri)?.content).toBe("draft-a\nb\n");
       expect(after.getBufferSnapshot(reopened.uri)?.summary.hasDiskConflict).toBe(true);
     } finally {
-      after.close();
+      await after.close();
     }
   });
 });

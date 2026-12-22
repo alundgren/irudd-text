@@ -56,7 +56,7 @@ export async function startAuthorityOnScheduledDisk(
       }
     },
     dispose: async () => {
-      authority.close();
+      void authority.close();
       await fs.rm(root, { recursive: true, force: true }).catch(() => undefined);
     },
   };

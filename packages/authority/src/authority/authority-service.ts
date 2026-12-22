@@ -1,5 +1,12 @@
 import crypto from "node:crypto";
 import path from "node:path";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as FiberMap from "effect/FiberMap";
+import * as Option from "effect/Option";
+import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import {
   HUMAN_ACTOR_ID,
   applyDiskUpdate,
@@ -18,14 +25,10 @@ import {
   type TextChange,
   type ViewportSnapshot,
 } from "@irudd-text/core";
+import { AuthorityError, toFileError } from "../authority-error.ts";
 import { DiskWatcher } from "../fs/disk-watcher.ts";
-import {
-  isMissingFileError,
-  nodeDiskFiles,
-  type DiskFiles,
-  type WatchFile,
-} from "../fs/file-io.ts";
-import { inspectFolder, listFolderFiles } from "../fs/folder-discovery.ts";
+import { nodeDiskFiles, type DiskFiles, type WatchFile } from "../fs/file-io.ts";
+import { inspectFolder, listFolderFiles, type InspectedFolder } from "../fs/folder-discovery.ts";
 import {
   documentUriToFilePath,
   filePathToDocumentUri,
@@ -52,6 +55,7 @@ import {
   persistCommitForRecovery,
   persistDocumentRecovery,
   tryReadDiskFile,
+  type LoadedFile,
 } from "./buffer-file-ops.ts";
 import type {
   AuthorityEvent,
@@ -73,6 +77,29 @@ export type {
   OpenFileResult,
   SaveBufferResult,
 } from "./authority-types.ts";
+
+function bufferNotOpen(uri: DocumentUri): AuthorityError {
+  return new AuthorityError({
+    code: "buffer_not_open",
+    message: `Buffer is not open: ${uri}`,
+  });
+}
+
+const resolveFileTarget = Effect.fnUntraced(function* (
+  pathOrUri: string,
+): Effect.fn.Return<string, AuthorityError> {
+  const filePath = yield* Effect.try({
+    try: () => normalizeTargetToFilePath(pathOrUri),
+    catch: toFileError,
+  });
+  if (!filePath) {
+    return yield* new AuthorityError({
+      code: "invalid_target",
+      message: `Unsupported file target: ${pathOrUri}`,
+    });
+  }
+  return filePath;
+});
 
 function summarizeBuffer(state: DocumentState): OpenBufferSummary {
   return {
@@ -101,22 +128,25 @@ function computePositionOffset(
   return createSelection(offset, offset);
 }
 
+interface OpenFileOptions {
+  readonly line?: number | undefined;
+  readonly column?: number | undefined;
+  readonly activate?: boolean | undefined;
+}
+
 export class AuthorityService {
   private readonly database: StateDatabase;
   private readonly store: RecoveryStore;
   private readonly folderStore: FolderStore;
   private readonly diskFiles: DiskFiles;
-  private readonly watcher: DiskWatcher | undefined;
   private readonly watchFile: WatchFile | undefined;
   private readonly watchCleanups = new Map<DocumentUri, () => void>();
   private readonly buffers = new Map<DocumentUri, DocumentState>();
   private readonly folders = new Map<string, PersistedFolderRecord>();
   private readonly subscribers = new Set<(event: AuthorityEvent) => void>();
-  private readonly inFlightOpens = new Map<
-    DocumentUri,
-    Promise<{ readonly state: DocumentState; readonly recoveredFromStore: boolean }>
-  >();
-  private readonly fileOperationQueues = new Map<DocumentUri, Promise<unknown>>();
+  private readonly scope = Scope.makeUnsafe();
+  private readonly loadsInProgress: FiberMap.FiberMap<DocumentUri, LoadedFile, AuthorityError>;
+  private readonly fileTurns = new Map<DocumentUri, Semaphore.Semaphore>();
   private activeUri: DocumentUri | undefined;
   private windowAttached = false;
   private viewport: ViewportSnapshot | undefined;
@@ -130,10 +160,14 @@ export class AuthorityService {
       options.enableDiskWatcher === false || options.watchFile
         ? undefined
         : new DiskWatcher({ debounceMs: options.watcherDebounceMs });
-    this.watcher = watcher;
     this.watchFile =
       options.watchFile ??
       (watcher ? (filePath, onChange) => watcher.watchFile(filePath, onChange) : undefined);
+    this.onClose(() => this.database.close());
+    this.onClose(() => watcher?.close());
+    this.loadsInProgress = Effect.runSync(
+      FiberMap.make<DocumentUri, LoadedFile, AuthorityError>().pipe(Scope.provide(this.scope)),
+    );
     for (const folder of this.folderStore.listFolders()) {
       this.folders.set(folder.folderId, folder);
     }
@@ -147,8 +181,13 @@ export class AuthorityService {
     };
   }
 
-  async openFolder(folderPath: string): Promise<PersistedFolderRecord> {
-    const inspected = await inspectFolder(folderPath);
+  openFolder(folderPath: string): Promise<PersistedFolderRecord> {
+    return this.run(
+      inspectFolder(folderPath).pipe(Effect.map((inspected) => this.rememberFolder(inspected))),
+    );
+  }
+
+  private rememberFolder(inspected: InspectedFolder): PersistedFolderRecord {
     const existing = this.folderStore.getFolderByRootUri(inspected.rootUri);
     const record: PersistedFolderRecord = {
       folderId: existing?.folderId ?? crypto.randomUUID(),
@@ -164,24 +203,28 @@ export class AuthorityService {
     return record;
   }
 
-  async listFolderFiles(folderPath: string, limit?: number): Promise<readonly string[]> {
-    return listFolderFiles(folderPath, { limit });
+  listFolderFiles(folderPath: string, limit?: number): Promise<readonly string[]> {
+    return this.run(listFolderFiles(folderPath, { limit }));
   }
 
-  async openFile(
-    pathOrUri: string,
-    options?: {
-      readonly line?: number | undefined;
-      readonly column?: number | undefined;
-      readonly activate?: boolean | undefined;
-    },
-  ): Promise<OpenFileResult> {
-    const filePath = normalizeTargetToFilePath(pathOrUri);
-    if (!filePath) {
-      throw new Error(`Unsupported file target: ${pathOrUri}`);
-    }
-    const uri = filePathToDocumentUri(filePath);
-    const loaded = await this.loadOrGetFileBuffer(uri, filePath);
+  openFile(pathOrUri: string, options?: OpenFileOptions): Promise<OpenFileResult> {
+    return this.run(
+      resolveFileTarget(pathOrUri).pipe(
+        Effect.flatMap((filePath) => {
+          const uri = filePathToDocumentUri(filePath);
+          return this.loadOrGetFileBuffer(uri, filePath).pipe(
+            Effect.map((loaded) => this.showOpenedFile(uri, loaded, options)),
+          );
+        }),
+      ),
+    );
+  }
+
+  private showOpenedFile(
+    uri: DocumentUri,
+    loaded: LoadedFile,
+    options?: OpenFileOptions,
+  ): OpenFileResult {
     let state = this.buffers.get(uri) ?? loaded.state;
 
     const selection = computePositionOffset(state, options?.line, options?.column);
@@ -269,7 +312,10 @@ export class AuthorityService {
 
   discardUnsavedWork(uri: DocumentUri): void {
     if (this.buffers.has(this.resolveBufferUri(uri))) {
-      throw new Error(`Buffer is open, close it to discard its unsaved work: ${uri}`);
+      throw new AuthorityError({
+        code: "buffer_still_open",
+        message: `Buffer is open, close it to discard its unsaved work: ${uri}`,
+      });
     }
     this.store.deleteRecoveryBuffer(uri);
   }
@@ -329,13 +375,13 @@ export class AuthorityService {
     return mutated.outcome;
   }
 
-  async saveBuffer(
+  saveBuffer(
     uri: DocumentUri,
     options?: { readonly force?: boolean | undefined },
   ): Promise<SaveBufferResult> {
     const canonicalUri = this.resolveBufferUri(uri);
-    return this.runFileOperationInTurn(canonicalUri, () =>
-      this.performSaveBuffer(canonicalUri, options?.force === true),
+    return this.run(
+      this.inFileTurn(canonicalUri, this.performSaveBuffer(canonicalUri, options?.force === true)),
     );
   }
 
@@ -367,14 +413,20 @@ export class AuthorityService {
       this.storeStateWithoutCommit(state, nextState);
       return summarizeBuffer(nextState);
     }
-    return this.runFileOperationInTurn(state.uri, () => this.performReloadFromDisk(state.uri));
+    return this.run(this.inFileTurn(state.uri, this.performReloadFromDisk(state.uri)));
   }
 
-  private async performReloadFromDisk(uri: DocumentUri): Promise<OpenBufferSummary> {
+  private readonly performReloadFromDisk = Effect.fnUntraced(function* (
+    this: AuthorityService,
+    uri: DocumentUri,
+  ): Effect.fn.Return<OpenBufferSummary, AuthorityError> {
     const loadIdWhenAsked = this.buffers.get(uri)?.loadId;
     const filePath = documentUriToFilePath(uri);
-    const freshDisk = filePath ? await tryReadDiskFile(this.diskFiles, filePath) : undefined;
-    const latest = this.requireBuffer(uri);
+    const freshDisk = filePath ? yield* tryReadDiskFile(this.diskFiles, filePath) : undefined;
+    const latest = this.buffers.get(uri);
+    if (!latest) {
+      return yield* bufferNotOpen(uri);
+    }
     if (latest.loadId !== loadIdWhenAsked) {
       return summarizeBuffer(latest);
     }
@@ -390,7 +442,7 @@ export class AuthorityService {
       this.storeStateWithoutCommit(latest, outcome.state);
     }
     return summarizeBuffer(outcome.state);
-  }
+  });
 
   updateSelection(uri: DocumentUri, actorId: ActorId, selection: SelectionRange): void {
     const state = this.requireBuffer(uri);
@@ -419,34 +471,31 @@ export class AuthorityService {
     };
   }
 
-  async syncFileFromDisk(uri: DocumentUri): Promise<void> {
+  syncFileFromDisk(uri: DocumentUri): Promise<void> {
     const canonicalUri = this.resolveBufferUri(uri);
-    return this.runFileOperationInTurn(canonicalUri, () => this.performDiskSync(canonicalUri));
+    return this.run(this.inFileTurn(canonicalUri, this.performDiskSync(canonicalUri)));
   }
 
-  private runFileOperationInTurn<Result>(
+  close(): Promise<void> {
+    return Effect.runPromise(Scope.close(this.scope, Exit.void));
+  }
+
+  private onClose(release: () => void): void {
+    Effect.runSync(Scope.addFinalizer(this.scope, Effect.sync(release)));
+  }
+
+  private run<Result>(operation: Effect.Effect<Result, AuthorityError>): Promise<Result> {
+    const fiber = Fiber.runIn(Effect.runFork(operation), this.scope);
+    return Effect.runPromise(Fiber.join(fiber));
+  }
+
+  private inFileTurn<Result>(
     uri: DocumentUri,
-    operation: () => Promise<Result>,
-  ): Promise<Result> {
-    const previous = this.fileOperationQueues.get(uri);
-    const current = previous ? previous.catch(() => undefined).then(operation) : operation();
-    this.fileOperationQueues.set(uri, current);
-    const forgetWhenLast = (): void => {
-      if (this.fileOperationQueues.get(uri) === current) {
-        this.fileOperationQueues.delete(uri);
-      }
-    };
-    current.then(forgetWhenLast, forgetWhenLast);
-    return current;
-  }
-
-  close(): void {
-    for (const stopWatch of this.watchCleanups.values()) {
-      stopWatch();
-    }
-    this.watchCleanups.clear();
-    this.watcher?.close();
-    this.database.close();
+    operation: Effect.Effect<Result, AuthorityError>,
+  ): Effect.Effect<Result, AuthorityError> {
+    const turn = this.fileTurns.get(uri) ?? Semaphore.makeUnsafe(1);
+    this.fileTurns.set(uri, turn);
+    return Semaphore.withPermit(turn, operation);
   }
 
   private restoreDirtyUntitledBuffers(): void {
@@ -479,50 +528,64 @@ export class AuthorityService {
     const canonicalUri = this.resolveBufferUri(uri);
     const state = this.buffers.get(canonicalUri);
     if (!state) {
-      throw new Error(`Buffer is not open: ${uri}`);
+      throw bufferNotOpen(uri);
     }
     return state;
   }
 
-  private async loadOrGetFileBuffer(
+  private loadOrGetFileBuffer(
     uri: DocumentUri,
     filePath: string,
-  ): Promise<{ readonly state: DocumentState; readonly recoveredFromStore: boolean }> {
-    const existing = this.buffers.get(uri);
-    if (existing) {
-      return { state: existing, recoveredFromStore: false };
-    }
-    const pending = this.inFlightOpens.get(uri);
-    if (pending) {
-      return pending;
-    }
-    const task = this.loadFileBufferFromDisk(uri, filePath).finally(() => {
-      this.inFlightOpens.delete(uri);
+  ): Effect.Effect<LoadedFile, AuthorityError> {
+    return Effect.suspend(() => {
+      const existing = this.buffers.get(uri);
+      if (existing) {
+        return Effect.succeed({ state: existing, recoveredFromStore: false });
+      }
+      const load = this.loadInProgress(uri);
+      return load
+        ? Fiber.join(load)
+        : FiberMap.run(this.loadsInProgress, uri, this.loadFileBuffer(uri, filePath)).pipe(
+            Effect.flatMap(Fiber.join),
+          );
     });
-    this.inFlightOpens.set(uri, task);
-    return task;
   }
 
-  private async loadFileBufferFromDisk(
+  private loadInProgress(uri: DocumentUri): Fiber.Fiber<LoadedFile, AuthorityError> | undefined {
+    return Option.getOrUndefined(FiberMap.getUnsafe(this.loadsInProgress, uri));
+  }
+
+  private loadFileBuffer(
     uri: DocumentUri,
     filePath: string,
-  ): Promise<{ readonly state: DocumentState; readonly recoveredFromStore: boolean }> {
-    this.startWatchingFile(uri, filePath);
-    const loaded = await loadInitialFileState(this.store, this.diskFiles, uri, filePath).catch(
-      (error: unknown) => {
-        this.stopWatchingFile(uri);
-        throw error;
-      },
+  ): Effect.Effect<LoadedFile, AuthorityError> {
+    return Effect.try({
+      try: () => this.startWatchingFile(uri, filePath),
+      catch: toFileError,
+    }).pipe(
+      Effect.andThen(loadInitialFileState(this.store, this.diskFiles, uri, filePath)),
+      Effect.tap((loaded) =>
+        Effect.sync(() => {
+          this.buffers.set(uri, loaded.state);
+          persistDocumentRecovery(this.store, loaded.state);
+        }),
+      ),
+      Effect.onError(() => Effect.sync(() => this.stopWatchingFile(uri))),
     );
-    this.buffers.set(uri, loaded.state);
-    persistDocumentRecovery(this.store, loaded.state);
-    return { state: loaded.state, recoveredFromStore: loaded.recoveredFromStore };
   }
 
-  private async performSaveBuffer(uri: DocumentUri, force: boolean): Promise<SaveBufferResult> {
+  private performSaveBuffer(
+    uri: DocumentUri,
+    force: boolean,
+  ): Effect.Effect<SaveBufferResult, AuthorityError> {
     const filePath = documentUriToFilePath(uri);
     if (!filePath) {
-      throw new Error(`Cannot save non-file buffer ${uri} without a path.`);
+      return Effect.fail(
+        new AuthorityError({
+          code: "invalid_target",
+          message: `Cannot save non-file buffer ${uri} without a path.`,
+        }),
+      );
     }
     return executeSafeBufferSave({
       diskFiles: this.diskFiles,
@@ -555,11 +618,17 @@ export class AuthorityService {
     });
   }
 
-  private async performDiskSync(uri: DocumentUri): Promise<void> {
-    await this.inFlightOpens.get(uri)?.catch(() => undefined);
+  private readonly performDiskSync = Effect.fnUntraced(function* (
+    this: AuthorityService,
+    uri: DocumentUri,
+  ): Effect.fn.Return<void, AuthorityError> {
+    const load = this.loadInProgress(uri);
+    if (load) {
+      yield* Fiber.await(load);
+    }
     const state = this.buffers.get(uri);
     const filePath = state ? documentUriToFilePath(uri) : undefined;
-    const diskFile = filePath ? await tryReadDiskFile(this.diskFiles, filePath) : undefined;
+    const diskFile = filePath ? yield* tryReadDiskFile(this.diskFiles, filePath) : undefined;
     const latestState = diskFile ? this.buffers.get(uri) : undefined;
     if (!diskFile || !latestState || latestState.loadId !== state?.loadId) {
       return;
@@ -581,7 +650,7 @@ export class AuthorityService {
     } else if (outcome.state !== latestState) {
       this.storeStateWithoutCommit(latestState, outcome.state);
     }
-  }
+  });
 
   private commitState(state: DocumentState, commit: RevisionCommit): void {
     const previous = this.buffers.get(state.uri);
@@ -636,7 +705,7 @@ export class AuthorityService {
       });
       this.watchCleanups.set(uri, stop);
     } catch (error) {
-      if (!isMissingFileError(error)) {
+      if (toFileError(error).code !== "file_not_found") {
         throw error;
       }
     }

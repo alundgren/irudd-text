@@ -27,7 +27,7 @@ async function main(): Promise<void> {
     }
     closing = true;
     await server.close();
-    authority.close();
+    await authority.close();
     process.exit(0);
   };
 

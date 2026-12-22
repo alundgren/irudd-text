@@ -1,5 +1,6 @@
 import path from "node:path";
-import type { DiskFiles } from "@irudd-text/authority";
+import * as Effect from "effect/Effect";
+import { toFileError, type DiskFiles } from "@irudd-text/authority";
 import type { DeliveryScheduler } from "../engine/delivery-scheduler.ts";
 
 const WATCHER_NOTIFICATIONS = "6 file watcher";
@@ -17,8 +18,13 @@ export class ScheduledDisk {
   constructor(scheduler: DeliveryScheduler) {
     this.scheduler = scheduler;
     this.diskFiles = {
-      readBytes: (filePath) => this.readLater(filePath),
-      replaceContent: (filePath, serialized) => this.replaceLater(filePath, serialized),
+      readBytes: (filePath) =>
+        Effect.tryPromise({ try: () => this.readLater(filePath), catch: toFileError }),
+      replaceContent: (filePath, serialized) =>
+        Effect.tryPromise({
+          try: () => this.replaceLater(filePath, serialized),
+          catch: toFileError,
+        }),
     };
   }
 

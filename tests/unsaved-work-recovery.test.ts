@@ -2,9 +2,15 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import * as Effect from "effect/Effect";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { HUMAN_ACTOR_ID } from "@irudd-text/core";
-import { AuthorityService, StateDatabase, RecoveryStore } from "@irudd-text/authority";
+import {
+  AuthorityService,
+  RecoveryStore,
+  StateDatabase,
+  nodeDiskFiles,
+} from "@irudd-text/authority";
 
 let root: string;
 let stateDir: string;
@@ -25,7 +31,7 @@ async function withAuthority<Result>(
   try {
     return await use(authority);
   } finally {
-    authority.close();
+    await authority.close();
   }
 }
 
@@ -104,6 +110,50 @@ describe("unsaved work after a restart", () => {
       expect(authority.listUnsavedWork()).toEqual([]);
       const opened = await authority.openFile(filePath);
       expect(opened).toMatchObject({ recoveredFromStore: false, dirty: false });
+    });
+  });
+});
+
+describe("closing the authority", () => {
+  it("finishes a save that is already writing", async () => {
+    const filePath = path.join(root, "notes.txt");
+    await fs.writeFile(filePath, "on disk\n", "utf8");
+    let startedWriting = (): void => undefined;
+    let finishWriting = (): void => undefined;
+    const writing = new Promise<void>((resolve) => (startedWriting = resolve));
+    const allowedToFinish = new Promise<void>((resolve) => (finishWriting = resolve));
+    const authority = new AuthorityService({
+      stateDir,
+      enableDiskWatcher: false,
+      diskFiles: {
+        ...nodeDiskFiles,
+        replaceContent: (target, serialized) =>
+          Effect.uninterruptible(
+            Effect.promise(() => {
+              startedWriting();
+              return allowedToFinish;
+            }).pipe(Effect.andThen(nodeDiskFiles.replaceContent(target, serialized))),
+          ),
+      },
+    });
+    const { uri, rev } = await authority.openFile(filePath);
+    authority.applyRawChanges({
+      uri,
+      actorId: HUMAN_ACTOR_ID,
+      baseRev: rev,
+      changes: [{ from: 0, to: 0, insert: "saved " }],
+    });
+    const saving = authority.saveBuffer(uri).catch(() => undefined);
+    await writing;
+    const closing = authority.close();
+    finishWriting();
+    await Promise.all([saving, closing]);
+
+    expect(await fs.readFile(filePath, "utf8")).toBe("saved on disk\n");
+    expect(await fs.readdir(root)).toEqual(["notes.txt", "state"]);
+    await withAuthority(async (reopened) => {
+      expect(await reopened.openFile(filePath)).toMatchObject({ dirty: false });
+      expect(reopened.listUnsavedWork()).toEqual([]);
     });
   });
 });

@@ -76,7 +76,7 @@ describe("typing in a 10 MB file", () => {
       costs.push(performance.now() - startedAt);
     }
     const typed = controller.text.toString();
-    authority.close();
+    await authority.close();
 
     const afterCrash = new AuthorityService({ stateDir, enableDiskWatcher: false });
     cleanups.push(() => afterCrash.close());

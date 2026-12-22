@@ -2,7 +2,9 @@ import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
+import * as Effect from "effect/Effect";
 import type { DocumentUri } from "@irudd-text/core";
+import { AuthorityError, toFileError } from "../authority-error.ts";
 import { canonicalizeFilePath, filePathToDocumentUri } from "./uri.ts";
 
 const execFileAsync = promisify(execFile);
@@ -56,23 +58,31 @@ async function detectGitStatus(
   }
 }
 
-export async function inspectFolder(folderPath: string): Promise<InspectedFolder> {
+export const inspectFolder = Effect.fnUntraced(function* (
+  folderPath: string,
+): Effect.fn.Return<InspectedFolder, AuthorityError> {
   if (!path.isAbsolute(folderPath)) {
-    throw new Error(`Folder path must be absolute: ${folderPath}`);
+    return yield* new AuthorityError({
+      code: "invalid_target",
+      message: `Folder path must be absolute: ${folderPath}`,
+    });
   }
   const resolved = canonicalizeFilePath(folderPath);
-  const stats = await fs.stat(resolved);
+  const stats = yield* Effect.tryPromise({ try: () => fs.stat(resolved), catch: toFileError });
   if (!stats.isDirectory()) {
-    throw new Error(`Path is not a directory: ${resolved}`);
+    return yield* new AuthorityError({
+      code: "invalid_target",
+      message: `Path is not a directory: ${resolved}`,
+    });
   }
-  const gitStatus = await detectGitStatus(resolved);
+  const gitStatus = yield* Effect.promise(() => detectGitStatus(resolved));
   return {
     rootPath: resolved,
     rootUri: filePathToDocumentUri(resolved),
     isGitRepo: gitStatus.isGitRepo,
     isWorktree: gitStatus.isWorktree,
   };
-}
+});
 
 function parseNullDelimitedList(stdout: string, limit: number): readonly string[] {
   const entries: string[] = [];
@@ -96,57 +106,77 @@ function getErrorCode(error: unknown): string | number | undefined {
   return typeof code === "string" || typeof code === "number" ? code : undefined;
 }
 
-function normalizeLimit(limit?: number): number {
+function normalizeLimit(limit?: number): Effect.Effect<number, AuthorityError> {
   if (limit === undefined) {
-    return DEFAULT_MAX_FILES;
+    return Effect.succeed(DEFAULT_MAX_FILES);
   }
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_ALLOWED_LIMIT) {
-    throw new Error(`limit must be an integer between 1 and ${MAX_ALLOWED_LIMIT}.`);
+    return Effect.fail(
+      new AuthorityError({
+        code: "invalid_target",
+        message: `limit must be an integer between 1 and ${MAX_ALLOWED_LIMIT}.`,
+      }),
+    );
   }
-  return limit;
+  return Effect.succeed(limit);
 }
 
-export async function listFolderFiles(
+function runListingTool(
+  command: string,
+  args: readonly string[],
+  cwd: string,
+): Effect.Effect<string, unknown> {
+  return Effect.tryPromise({
+    try: async (signal) => {
+      const { stdout } = await execFileAsync(command, args, {
+        cwd,
+        maxBuffer: MAX_DISCOVERY_BUFFER_BYTES,
+        windowsHide: true,
+        signal,
+      });
+      return stdout;
+    },
+    catch: (error) => error,
+  });
+}
+
+function listWithRipgrep(rootPath: string): Effect.Effect<string, AuthorityError> {
+  return runListingTool("rg", ["--files", "--null"], rootPath).pipe(
+    Effect.catchIf(
+      (error) => getErrorCode(error) === 1,
+      () => Effect.succeed(""),
+    ),
+    Effect.mapError((error) =>
+      getErrorCode(error) === "ENOENT"
+        ? new AuthorityError({
+            code: "missing_tool",
+            message: "ripgrep (rg) is required on PATH for folder discovery.",
+          })
+        : toFileError(error),
+    ),
+  );
+}
+
+function listWithGit(rootPath: string): Effect.Effect<string, AuthorityError> {
+  return runListingTool(
+    "git",
+    ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+    rootPath,
+  ).pipe(
+    Effect.catchIf(
+      (error) => getErrorCode(error) === "ENOENT",
+      () => listWithRipgrep(rootPath),
+    ),
+    Effect.mapError(toFileError),
+  );
+}
+
+export const listFolderFiles = Effect.fnUntraced(function* (
   folderPath: string,
   options?: { readonly limit?: number | undefined },
-): Promise<readonly string[]> {
-  const inspected = await inspectFolder(folderPath);
-  const limit = normalizeLimit(options?.limit);
-
-  if (inspected.isGitRepo) {
-    try {
-      const { stdout } = await execFileAsync(
-        "git",
-        ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-        {
-          cwd: inspected.rootPath,
-          maxBuffer: MAX_DISCOVERY_BUFFER_BYTES,
-          windowsHide: true,
-        },
-      );
-      return parseNullDelimitedList(stdout, limit);
-    } catch (error) {
-      if (getErrorCode(error) !== "ENOENT") {
-        throw error;
-      }
-    }
-  }
-
-  try {
-    const { stdout } = await execFileAsync("rg", ["--files", "--null"], {
-      cwd: inspected.rootPath,
-      maxBuffer: MAX_DISCOVERY_BUFFER_BYTES,
-      windowsHide: true,
-    });
-    return parseNullDelimitedList(stdout, limit);
-  } catch (error) {
-    const code = getErrorCode(error);
-    if (code === "ENOENT") {
-      throw new Error("ripgrep (rg) is required on PATH for folder discovery.");
-    }
-    if (code === 1) {
-      return [];
-    }
-    throw error;
-  }
-}
+): Effect.fn.Return<readonly string[], AuthorityError> {
+  const { rootPath, isGitRepo } = yield* inspectFolder(folderPath);
+  const limit = yield* normalizeLimit(options?.limit);
+  const stdout = yield* isGitRepo ? listWithGit(rootPath) : listWithRipgrep(rootPath);
+  return parseNullDelimitedList(stdout, limit);
+});

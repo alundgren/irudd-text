@@ -227,7 +227,7 @@ describe("replace edit cursor/undo preservation and conflict truncation", () => 
         "line one\nline two\nline three\nline FOUR\n",
       );
     } finally {
-      authority.close();
+      await authority.close();
       await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
     }
   });
@@ -402,7 +402,7 @@ describe("match edit undo and rebase preservation", () => {
       expect(undone.applied).toBe(true);
       expect(authority.getBufferSnapshot(opened.uri)?.content).toBe("const mesage = 'hi';\n");
     } finally {
-      authority.close();
+      await authority.close();
       await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
     }
   });

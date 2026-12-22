@@ -43,6 +43,20 @@ state, layouts, and caches survive path changes.
   read the file earlier never overwrites what a later read found, and never
   touches a buffer that was closed and reopened since.
 
+### Where Effect is used
+
+- **Authority and agent bridge:** Anything that waits, can fail, or must be
+  cleaned up is an Effect: file access, taking turns per file, shared loads, and
+  shutdown. Closing the authority stops running work but lets a file write that
+  has started finish.
+- **Edits stay synchronous:** Editing, undo, and selection are plain calls, so
+  nothing can happen between reading a buffer's state and replacing it.
+- **Errors carry a code:** Callers in other processes tell failures apart by
+  code, not by message text.
+- **Not in the core or the window:** The core is pure calculation, and the window
+  only awaits calls. The local IPC connection is plain sockets behind one typed
+  table of calls.
+
 ### Persistence
 
 - **The database holds what must not be lost:** Unsaved text and other state the

@@ -5,6 +5,7 @@ import * as Struct from "effect/Struct";
 import { McpServer, Tool, Toolkit } from "effect/ai";
 import type { DocumentUri } from "@irudd-text/core";
 import {
+  AuthorityError,
   AuthorityUnavailableError,
   BufferReadResultSchema,
   FolderRecordSchema,
@@ -32,7 +33,7 @@ export const McpToolFailureSchema = Schema.Struct({
 type McpToolFailure = typeof McpToolFailureSchema.Type;
 
 function toToolFailure(error: unknown): McpToolFailure {
-  if (error instanceof AuthorityUnavailableError) {
+  if (error instanceof AuthorityUnavailableError || error instanceof AuthorityError) {
     return { code: error.code, message: error.message };
   }
   return {
