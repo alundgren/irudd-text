@@ -148,6 +148,10 @@ export class Glass {
     this.run(this.options.bridge.wipeQuestion({ questionId }));
   }
 
+  wipeAnswer(questionId: string, answerId: string): void {
+    this.run(this.options.bridge.wipeAnswer({ questionId, answerId }));
+  }
+
   askAgain(questionId: string): void {
     this.run(this.options.bridge.askAgain({ questionId }));
   }
@@ -170,25 +174,29 @@ export class Glass {
 
   async send(): Promise<void> {
     this.write(undefined);
-    const { drafts, message, isSending } = this.state.get();
-    if (isSending || (drafts.length === 0 && message.trim().length === 0)) {
+    const { drafts: chosen, message, isSending } = this.state.get();
+    if (isSending || (chosen.length === 0 && message.trim().length === 0)) {
       return;
     }
+    const chosenIds = new Set(chosen.map((mark) => mark.markId));
     this.state.patch({ isSending: true, tool: "cursor" });
     try {
-      const areas = await this.options.areasToPicture(new Set(drafts.map((mark) => mark.uri)));
+      const areas = await this.options.areasToPicture(new Set(chosen.map((mark) => mark.uri)));
       const picturePaths =
         areas.length === 0 ? [] : await this.options.bridge.takePictures({ areas });
+      const drafts = this.state.get().drafts.filter((mark) => chosenIds.has(mark.markId));
+      if (drafts.length === 0 && message.trim().length === 0) {
+        return;
+      }
       const question = await this.options.bridge.askQuestion({
         folderId: this.options.folderId(),
         message: message.trim(),
         marks: drafts,
         picturePaths,
       });
-      const sent = new Set(drafts.map((mark) => mark.markId));
       const left = this.state.get();
       this.state.patch({
-        drafts: left.drafts.filter((mark) => !sent.has(mark.markId)),
+        drafts: left.drafts.filter((mark) => !chosenIds.has(mark.markId)),
         message: left.message === message ? "" : left.message,
         isWritingToAgent: false,
         questions: [
@@ -209,20 +217,21 @@ export class Glass {
     const before = questions.find((asked) => asked.questionId === question.questionId);
     const known = new Set(before?.answers.map((answer) => answer.answerId));
     const arrived = question.answers.filter((answer) => !known.has(answer.answerId));
+    const left = new Set(question.answers.map((answer) => answer.answerId));
+    const stillUnseen = [...unseenAnswerIds].filter((id) => !known.has(id) || left.has(id));
     this.state.patch({
       questions: before
         ? questions.map((asked) => (asked === before ? question : asked))
         : [...questions, question],
-      unseenAnswerIds:
-        arrived.length === 0
-          ? unseenAnswerIds
-          : new Set([...unseenAnswerIds, ...arrived.map((answer) => answer.answerId)]),
+      unseenAnswerIds: new Set([...stillUnseen, ...arrived.map((answer) => answer.answerId)]),
     });
   }
 
   questionRemoved(questionId: string): void {
     const { questions } = this.state.get();
-    this.state.patch({ questions: questions.filter((asked) => asked.questionId !== questionId) });
+    const removed = questions.find((asked) => asked.questionId === questionId);
+    this.answersSeen(removed?.answers.map((answer) => answer.answerId) ?? []);
+    this.state.patch({ questions: questions.filter((asked) => asked !== removed) });
   }
 
   answersSeen(answerIds: readonly string[]): void {
@@ -263,6 +272,9 @@ export class Glass {
           : question,
       ),
     });
+    if (drafts.some((mark) => touchesFile(mark, uri))) {
+      this.options.onMarksChanged();
+    }
   }
 
   private placeDrawing(drawing: FinishedDrawing): Pick<Mark, "points" | "anchor" | "head"> {

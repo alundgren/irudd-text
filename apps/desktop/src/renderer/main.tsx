@@ -4,7 +4,7 @@ import { App } from "./app/App.tsx";
 import { belongsToField, runCommand, stepBack } from "./app/commands.ts";
 import { DeskContext } from "./app/desk-context.ts";
 import { DeskWindow } from "./app/desk-window.ts";
-import { menuActionForKeyChord } from "./session/shell-shortcuts.ts";
+import { menuActionForKeyChord } from "../shell-shortcuts.ts";
 import { IS_MAC } from "./shared/shortcut-text.ts";
 
 const FONTS_TO_WAIT_FOR = [
@@ -31,6 +31,7 @@ async function start(): Promise<void> {
       event.preventDefault();
     }
   });
+  window.addEventListener("pagehide", () => void desk.saveStripNow());
   window.addEventListener("focus", () => void desk.listFiles());
   createRoot(root).render(
     <DeskContext value={desk}>

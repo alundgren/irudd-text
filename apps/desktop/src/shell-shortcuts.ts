@@ -1,4 +1,4 @@
-import { MENU_ACTION_ACCELERATORS, type MenuAction } from "../../ipc.contract.ts";
+import { MENU_ACTION_ACCELERATORS, type MenuAction } from "./ipc.contract.ts";
 
 const PRIMARY_MODIFIER_TOKEN = "CmdOrCtrl";
 const SHIFT_MODIFIER_TOKEN = "Shift";

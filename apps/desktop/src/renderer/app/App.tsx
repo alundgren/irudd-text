@@ -4,6 +4,7 @@ import { Drawer } from "../drawer/DeskDrawer.tsx";
 import { FilesPanel } from "../files/FilesPanel.tsx";
 import { Finder } from "../find/Finder.tsx";
 import { Composer } from "../glass/Composer.tsx";
+import { Reply } from "../glass/Reply.tsx";
 import { shortcutText } from "../shared/shortcut-text.ts";
 import { StripView } from "../strip/StripView.tsx";
 import { useDesk, useDeskState, useStage, useStrip } from "./desk-context.ts";
@@ -52,6 +53,7 @@ export function App(): ReactNode {
         <StripView>
           <EmptyDesk />
           <Notices />
+          <Reply />
           <Composer />
         </StripView>
       </div>

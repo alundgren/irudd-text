@@ -9,7 +9,7 @@ import type {
   Strip,
   WindowSettings,
 } from "@irudd-text/authority";
-import type { DocumentUri } from "@irudd-text/core";
+import type { ChangeSet, DocumentUri } from "@irudd-text/core";
 import { flushSync } from "react-dom";
 import type { DesktopBridge, MenuAction } from "../../ipc.contract.ts";
 import { firstViewOf, hasNoText, uriInFolder } from "../files/file-names.ts";
@@ -17,6 +17,7 @@ import { FindInSheet } from "../find/find-in-sheet.ts";
 import { Glass, questionTouches } from "../glass/glass.ts";
 import { boxAround } from "../glass/mark-geometry.ts";
 import { Panes } from "../glass/panes.ts";
+import { sceneFollowing, sceneTouches } from "../glass/scenes.ts";
 import { DesktopSession } from "../session/desktop-session.ts";
 import type { FileStatus, JumpTarget } from "../session/open-file.ts";
 import { TextSurfaces } from "../session/text-surfaces.ts";
@@ -40,6 +41,7 @@ import { areasOfMarks } from "./mark-areas.ts";
 const SAVE_STRIP_AFTER_MS = 400;
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const MOST_FILES_LISTED = 20_000;
+const MOST_SCENES_OFFERED = 10;
 const FIRST_SETTINGS: WindowSettings = { textSize: 14, calmMotion: false, filesOpen: true };
 
 export type DrawerPage = "agent" | "unsaved" | "folders" | "settings" | "keys";
@@ -60,6 +62,7 @@ export interface DeskState {
   readonly finderPage: FinderPage | undefined;
   readonly closingUri: DocumentUri | undefined;
   readonly linkToConfirm: string | undefined;
+  readonly openReplyId: string | undefined;
   readonly problem: string | undefined;
   readonly authorityLost: boolean;
 }
@@ -81,6 +84,7 @@ export class DeskWindow {
     finderPage: undefined,
     closingUri: undefined,
     linkToConfirm: undefined,
+    openReplyId: undefined,
     problem: undefined,
     authorityLost: false,
   });
@@ -94,6 +98,7 @@ export class DeskWindow {
   readonly find: FindInSheet;
   private ownStrip: StripState | undefined;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  private isSwitchingFolder = false;
   private placeOfSavedFile: number | undefined;
 
   constructor(bridge: DesktopBridge, takeMenuAction: (action: MenuAction) => void) {
@@ -103,6 +108,7 @@ export class DeskWindow {
       onTextChange: (uri, change) => {
         this.glass.textChanged(uri, change);
         this.find.textChanged(uri);
+        this.scenesFollow(uri, change);
         this.lastTextChange.set({ uri });
       },
     });
@@ -133,7 +139,7 @@ export class DeskWindow {
       onOtherEvent: (event) => this.handleEvent(event),
       takeMenuAction,
     });
-    this.strip.subscribe(() => this.saveStripSoon());
+    this.strip.subscribe(() => queueMicrotask(() => void this.saveStripNow()));
   }
 
   readonly lastTextChange = new Store<{ readonly uri: DocumentUri | undefined }>({
@@ -183,7 +189,7 @@ export class DeskWindow {
       this.session.makeActive(undefined);
       return Promise.resolve();
     }
-    if (this.session.fileAt(uri)) {
+    if (this.session.fileAt(uri) || uri.startsWith("untitled:")) {
       return this.session.mountBuffer(uri, target);
     }
     return this.openPath(uri, target);
@@ -295,8 +301,7 @@ export class DeskWindow {
   async saveAndClose(uri: DocumentUri): Promise<void> {
     const file = this.session.fileAt(uri);
     this.state.patch({ closingUri: undefined });
-    await file?.save();
-    const savedUri = this.session.fileAt(uri) ? uri : this.strip.get().activeUri;
+    const savedUri = await file?.save();
     if (savedUri !== undefined && this.fileStatus.get().get(savedUri)?.dirty !== true) {
       this.requestClose(savedUri);
     }
@@ -392,6 +397,7 @@ export class DeskWindow {
         const mark =
           question.marks.find((asked) => asked.markId === answer.markId) ?? question.marks[0];
         const uri = answer.place?.uri ?? mark?.uri;
+        this.state.patch({ openReplyId: uri === undefined ? question.questionId : undefined });
         this.goToPlace(uri, answer.place?.anchor ?? mark?.anchor, true);
       }
     }
@@ -545,12 +551,23 @@ export class DeskWindow {
     }
     this.backToOwnStrip();
     await this.saveStripNow();
+    this.isSwitchingFolder = true;
+    try {
+      await this.showFolder(folder, before === undefined);
+    } finally {
+      this.isSwitchingFolder = false;
+    }
+    await this.saveStripNow();
+    await this.listFiles();
+  }
+
+  private async showFolder(folder: PersistedFolderRecord, isFirstFolder: boolean): Promise<void> {
     const left = this.strip.get().sheets.map((sheet) => sheet.uri);
     const saved = await this.bridge.loadStrip({ folderId: folder.folderId });
     this.stage.stopReading();
     this.state.patch({ folder, files: [], offeredFolder: undefined });
     this.glass.replaceDrafts(saved?.drafts ?? []);
-    const unnamed = before === undefined ? left.filter((uri) => uri.startsWith("untitled:")) : [];
+    const unnamed = isFirstFolder ? left.filter((uri) => uri.startsWith("untitled:")) : [];
     await this.restoreStrip(saved, undefined, unnamed);
     for (const uri of left) {
       if (!sheetAt(this.strip.get(), uri) && !hasNoText(uri)) {
@@ -558,7 +575,6 @@ export class DeskWindow {
         void this.bridge.leaveBuffer({ uri }).catch(() => undefined);
       }
     }
-    await this.listFiles();
   }
 
   private showSheet(uri: DocumentUri, view: SheetView): void {
@@ -659,7 +675,9 @@ export class DeskWindow {
         this.stage.relayout();
         return;
       case "scene_offered":
-        this.state.patch({ scenes: [...this.state.get().scenes, event.scene] });
+        this.state.patch({
+          scenes: [...this.state.get().scenes, event.scene].slice(-MOST_SCENES_OFFERED),
+        });
         return;
       case "scene_removed":
         this.state.patch({
@@ -667,6 +685,16 @@ export class DeskWindow {
         });
         return;
       default:
+    }
+  }
+
+  private scenesFollow(uri: DocumentUri, change: ChangeSet | undefined): void {
+    const { scenes, shownScene } = this.state.get();
+    if (change && scenes.some((scene) => sceneTouches(scene, uri))) {
+      this.state.patch({
+        scenes: scenes.map((scene) => sceneFollowing(scene, uri, change)),
+        shownScene: shownScene && sceneFollowing(shownScene, uri, change),
+      });
     }
   }
 
@@ -702,11 +730,11 @@ export class DeskWindow {
     }
   }
 
-  private async saveStripNow(): Promise<void> {
+  async saveStripNow(): Promise<void> {
     clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
     const { folder, isReady, authorityLost } = this.state.get();
-    if (!isReady || authorityLost) {
+    if (!isReady || authorityLost || this.isSwitchingFolder) {
       return;
     }
     const { sheets, activeUri } = this.ownStrip ?? this.strip.get();

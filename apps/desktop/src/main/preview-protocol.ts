@@ -6,6 +6,7 @@ import { documentUriToFilePath, filePathToDocumentUri } from "@irudd-text/author
 import type { DocumentUri } from "@irudd-text/core";
 import { PREVIEW_SCHEME } from "../ipc.contract.ts";
 import type { AuthorityHost } from "./authority-host.ts";
+import { findPreviewFile, isInside } from "./preview-files.ts";
 import { PREVIEW_PAGE_SCRIPT } from "./preview-page-script.ts";
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
@@ -40,7 +41,6 @@ const LOCAL_ONLY_POLICY = [
   "frame-src 'none'",
   "object-src 'none'",
   "worker-src 'none'",
-  "webrtc 'block'",
 ].join("; ");
 const PAGE_START_PATTERN = /<head[^>]*>|<html[^>]*>|<!doctype[^>]*>/gi;
 
@@ -57,11 +57,6 @@ function addPageScript(html: string): string {
   const lastStartTag = [...html.slice(0, 5_000).matchAll(PAGE_START_PATTERN)].at(-1);
   const at = lastStartTag ? lastStartTag.index + lastStartTag[0].length : 0;
   return `${html.slice(0, at)}<script>${PREVIEW_PAGE_SCRIPT}</script>${html.slice(at)}`;
-}
-
-function isInside(rootPath: string, filePath: string): boolean {
-  const relative = path.relative(rootPath, filePath);
-  return !relative.startsWith("..") && !path.isAbsolute(relative);
 }
 
 export class PreviewFiles {
@@ -106,7 +101,11 @@ export class PreviewFiles {
 
   private async respond(url: string): Promise<Response> {
     const { hostname, pathname } = new URL(url);
-    const filePath = await this.findAllowedFile(hostname, decodeURIComponent(pathname));
+    const rootPath = this.rootsById.get(hostname);
+    if (rootPath === undefined) {
+      throw new Error("Not a previewed folder.");
+    }
+    const filePath = await findPreviewFile(rootPath, decodeURIComponent(pathname));
     const extension = path.extname(filePath).toLowerCase();
     const contentType = CONTENT_TYPES[extension];
     if (contentType === undefined) {
@@ -120,21 +119,9 @@ export class PreviewFiles {
         "Access-Control-Allow-Origin": "*",
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
+        "X-DNS-Prefetch-Control": "off",
       },
     });
-  }
-
-  private async findAllowedFile(rootId: string, requestedPath: string): Promise<string> {
-    const rootPath = this.rootsById.get(rootId);
-    const segments = requestedPath.split("/").filter((segment) => segment.length > 0);
-    if (rootPath === undefined || segments.some((segment) => segment.startsWith("."))) {
-      throw new Error("Outside the previewed folder.");
-    }
-    const realPath = await fs.realpath(path.join(rootPath, ...segments));
-    if (!isInside(await fs.realpath(rootPath), realPath)) {
-      throw new Error("Outside the previewed folder.");
-    }
-    return realPath;
   }
 
   private async readContent(

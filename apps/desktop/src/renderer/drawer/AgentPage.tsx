@@ -55,8 +55,13 @@ function QuestionRow({ question }: { readonly question: Question }): ReactNode {
         type="button"
         className="question-words"
         onClick={() => {
+          const answer = question.answers.at(-1);
           desk.state.patch({ drawerPage: undefined });
-          desk.goToPlace(first?.uri, first?.anchor);
+          if (first || !answer) {
+            desk.goToPlace(first?.uri, first?.anchor);
+          } else {
+            desk.goToAnswer(answer.answerId);
+          }
         }}
       >
         {words}

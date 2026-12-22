@@ -32,6 +32,9 @@ export const PREVIEW_PAGE_SCRIPT = `(() => {
       if (event.isTrusted) tell({ kind: "link", url: link.href });
     }
   }, true);
+  addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !event.defaultPrevented) tell({ kind: "escape" });
+  });
   addEventListener("pointerdown", () => tell({ kind: "touched" }), true);
   addEventListener("message", (event) => {
     if (event.source !== parent || !event.data) return;

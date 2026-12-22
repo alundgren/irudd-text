@@ -59,14 +59,7 @@ function useNotes(uri: DocumentUri): readonly NoteToShow[] {
     const answers = questions.flatMap((question) =>
       question.answers.flatMap((answer) => {
         const note = noteForAnswer(uri, question, answer);
-        const { mark } = note ?? {};
-        const wipe = (): void => {
-          if (mark) {
-            glass.wipeMark(mark.markId);
-          } else {
-            glass.wipeQuestion(question.questionId);
-          }
-        };
+        const wipe = (): void => glass.wipeAnswer(question.questionId, answer.answerId);
         return note ? [{ ...note, wipe }] : [];
       }),
     );
@@ -115,7 +108,7 @@ function inSheet(pane: Pane, top: number, right: number | undefined): NotePlace 
   };
 }
 
-function useNoteLinks(): PageLinks {
+export function useNoteLinks(): PageLinks {
   const desk = useDesk();
   return useMemo(
     (): PageLinks => ({

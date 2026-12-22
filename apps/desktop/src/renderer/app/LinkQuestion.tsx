@@ -27,12 +27,11 @@ export function LinkQuestion(): ReactNode {
         <DialogTitle>Open this in your browser?</DialogTitle>
         <DialogDescription className="address">{link}</DialogDescription>
         <div className="question-actions">
-          <Button className="key" onClick={close}>
+          <Button className="key" autoFocus onClick={close}>
             Cancel
           </Button>
           <Button
             className="key go"
-            autoFocus
             onClick={() => {
               close();
               if (link !== undefined) {

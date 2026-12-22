@@ -109,6 +109,9 @@ export function bindDrawing(options: DrawingOptions): () => void {
   surface.addEventListener("pointerup", onPointerEnd);
   surface.addEventListener("pointercancel", onPointerEnd);
   return () => {
+    if (drawing) {
+      showInk([], undefined);
+    }
     surface.removeEventListener("pointerdown", onPointerDown, true);
     surface.removeEventListener("mousedown", onMouseDown, true);
     surface.removeEventListener("pointermove", onPointerMove);

@@ -2,8 +2,13 @@ import { MENU_ACTION_ACCELERATORS, type MenuAction } from "../../ipc.contract.ts
 
 export const IS_MAC = navigator.platform.startsWith("Mac");
 
-const MAC_KEYS: Readonly<Record<string, string>> = { CmdOrCtrl: "⌘", Shift: "⇧", Enter: "↩" };
-const OTHER_KEYS: Readonly<Record<string, string>> = { CmdOrCtrl: "Ctrl" };
+const MAC_KEYS: Readonly<Record<string, string>> = {
+  CmdOrCtrl: "⌘",
+  Shift: "⇧",
+  Enter: "↩",
+  Plus: "+",
+};
+const OTHER_KEYS: Readonly<Record<string, string>> = { CmdOrCtrl: "Ctrl", Plus: "+" };
 
 export function shortcutText(action: MenuAction): string {
   const [accelerator] = MENU_ACTION_ACCELERATORS[action];

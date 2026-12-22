@@ -141,7 +141,7 @@ export function Pointers(): ReactNode {
     return () => {
       stopListening.forEach((stop) => stop());
     };
-  }, [desk, pointers.length]);
+  }, [desk, drafts, questions, scene]);
 
   return (
     <svg ref={layer} className="pointers" aria-hidden="true">

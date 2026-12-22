@@ -44,7 +44,6 @@ const LARGEST_TILT_DEGREES = 1.4;
 const TILT_PER_SPEED = 0.0011;
 const CARRY_EDGE = 70;
 const CARRY_EDGE_SPEED = 900;
-const WHEEL_NOTCH = 60;
 const GLIDE_PER_NOTCH = 3.4;
 const PULL_PAST_EDGE = 0.35;
 const OUTLINE_ZOOM = (TEXT_DISTANCE_ZOOM + OUTLINE_DISTANCE_ZOOM) / 2 + 0.05;
@@ -313,12 +312,12 @@ export class Stage {
     this.wake();
   }
 
-  scrollSideways(distance: number, atMs: number): void {
+  scrollSideways(distance: number, atMs: number, isWheelStep: boolean): void {
     if (this.isReading) {
       this.turnSideways(distance, atMs);
       return;
     }
-    if (Math.abs(distance) >= WHEEL_NOTCH && !this.options.isCalm()) {
+    if (isWheelStep && !this.options.isCalm()) {
       this.camera.speed += (distance / this.zoom) * GLIDE_PER_NOTCH;
       this.wake();
       return;

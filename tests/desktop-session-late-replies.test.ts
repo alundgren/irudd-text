@@ -70,4 +70,32 @@ describe("window replies that arrive after newer events", () => {
     expect(window.status().uri).toBe(FILE_B);
     expect(window.status().dirty).toBe(false);
   });
+
+  it("does not bring back a buffer that was closed while it was still loading", async () => {
+    const window = startWindowWithHandReleasedReplies();
+    await window.startShowingFileA();
+
+    await window.sendEvent({ kind: "active_buffer_changed", uri: FILE_B });
+    await window.sendEvent({ kind: "buffer_closed", uri: FILE_B });
+    await window.replyToSnapshotRequest(2, { content: "old\n" });
+    expect(window.status().uri).toBe(FILE_A);
+
+    await window.sendEvent({ kind: "active_buffer_changed", uri: FILE_B });
+    await window.replyToSnapshotRequest(3, { content: "new\n" });
+    expect(window.editorText()).toBe("new\n");
+  });
+
+  it("keeps a change that overtook the reply to a request for the whole text", async () => {
+    const window = startWindowWithHandReleasedReplies();
+    await window.startShowingFileA();
+    await window.sendEvent({ kind: "active_buffer_changed", uri: FILE_B });
+    await window.replyToSnapshotRequest(2);
+
+    await window.sendEvent({ ...COMMIT_OF_X_TO_FILE_B, rev: 2 });
+    await window.sendEvent({ ...COMMIT_OF_X_TO_FILE_B, rev: 3 });
+    await window.replyToSnapshotRequest(3, { content: "Xone\n", rev: 2, dirty: true });
+
+    expect(window.requestedSnapshots()).toEqual([FILE_A, FILE_B, FILE_B]);
+    expect(window.editorText()).toBe("XXone\n");
+  });
 });

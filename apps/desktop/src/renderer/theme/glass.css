@@ -193,7 +193,8 @@
   background: none;
 }
 
-.composer {
+.composer,
+.reply {
   position: absolute;
   bottom: 32px;
   left: 50%;
@@ -208,6 +209,20 @@
   cursor: auto;
   user-select: text;
   z-index: 6;
+}
+
+.reply h3 {
+  color: var(--you);
+  font: 640 14px/1.35 var(--window-font);
+}
+
+.reply-text {
+  max-height: 46vh;
+  overflow: auto;
+}
+
+.reply .page-text {
+  font: 440 16.5px/1.5 var(--reading-font);
 }
 
 .composer[data-sending] {

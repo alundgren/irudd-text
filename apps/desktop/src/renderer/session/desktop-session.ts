@@ -31,8 +31,9 @@ export interface DesktopSessionOptions {
 }
 
 interface FileBeingLoaded {
-  readonly loaded: Promise<OpenFile | undefined>;
+  loaded: Promise<OpenFile | undefined>;
   readonly eventsMeanwhile: FileEvent[];
+  isForgotten: boolean;
 }
 
 export class DesktopSession {
@@ -87,6 +88,9 @@ export class DesktopSession {
   dispose(): void {
     for (const unsubscribe of this.unsubscribers.splice(0)) {
       unsubscribe();
+    }
+    for (const uri of this.loading.keys()) {
+      this.forgetLoading(uri);
     }
     for (const file of this.files.values()) {
       file.destroy();
@@ -147,12 +151,18 @@ export class DesktopSession {
     if (alreadyLoading) {
       return alreadyLoading.loaded;
     }
-    const entry: FileBeingLoaded = { eventsMeanwhile: [], loaded: this.fetchFile(uri) };
+    const entry: FileBeingLoaded = {
+      eventsMeanwhile: [],
+      isForgotten: false,
+      loaded: Promise.resolve(undefined),
+    };
     this.loading.set(uri, entry);
+    entry.loaded = this.fetchFile(uri, entry);
     return entry.loaded;
   }
 
   forget(uri: DocumentUri): void {
+    this.forgetLoading(uri);
     const file = this.files.get(uri);
     if (!file) {
       return;
@@ -162,6 +172,14 @@ export class DesktopSession {
     if (this.activeUri === uri) {
       this.activeUri = undefined;
       this.reportStatus("");
+    }
+  }
+
+  private forgetLoading(uri: DocumentUri): void {
+    const entry = this.loading.get(uri);
+    if (entry) {
+      entry.isForgotten = true;
+      this.loading.delete(uri);
     }
   }
 
@@ -214,10 +232,10 @@ export class DesktopSession {
     }
   }
 
-  private async fetchFile(uri: DocumentUri): Promise<OpenFile | undefined> {
+  private async fetchFile(uri: DocumentUri, entry: FileBeingLoaded): Promise<OpenFile | undefined> {
     try {
       const snapshot = await this.bridge.getBufferSnapshot({ uri });
-      if (!snapshot) {
+      if (!snapshot || entry.isForgotten) {
         return undefined;
       }
       const file = new OpenFile({
@@ -233,12 +251,14 @@ export class DesktopSession {
       if (this.authorityLostReason !== undefined) {
         file.loseAuthority(this.authorityLostReason);
       }
-      for (const event of this.loading.get(uri)?.eventsMeanwhile ?? []) {
+      for (const event of entry.eventsMeanwhile) {
         file.handleEvent(event);
       }
       return file;
     } finally {
-      this.loading.delete(uri);
+      if (this.loading.get(uri) === entry) {
+        this.loading.delete(uri);
+      }
     }
   }
 

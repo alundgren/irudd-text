@@ -12,7 +12,13 @@ import { registerIpcHandlers } from "./ipc-handlers.ts";
 import { describeAgentSetup } from "./agent-setup.ts";
 import { buildApplicationMenuTemplate } from "./application-menu.ts";
 import { MarkPictures } from "./mark-pictures.ts";
+import {
+  keepCallsOffTheNetwork,
+  refuseToResolveHostNames,
+  sendRequestsNowhere,
+} from "./no-network.ts";
 import { PreviewFiles, registerPreviewScheme } from "./preview-protocol.ts";
+import { runShortcutsPressedInPreviews } from "./preview-shortcuts.ts";
 import { TextMenu } from "./text-menu.ts";
 import {
   createLockedMainWindow,
@@ -77,6 +83,7 @@ async function boot(): Promise<void> {
 
   await app.whenReady();
   installDefaultSessionPermissions();
+  await sendRequestsNowhere();
 
   const sendMenuAction = (action: MenuAction): void => {
     sendToRenderer("menuAction", action);
@@ -121,6 +128,8 @@ async function boot(): Promise<void> {
     },
   });
   textMenu.install(mainWindow);
+  runShortcutsPressedInPreviews(mainWindow, sendMenuAction);
+  keepCallsOffTheNetwork(mainWindow.webContents);
   await mainWindow.loadURL(SHELL_URL);
 }
 
@@ -142,6 +151,7 @@ app.on("window-all-closed", () => {
 });
 
 registerPreviewScheme();
+refuseToResolveHostNames();
 void boot().catch((error: unknown) => {
   const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
   process.stderr.write(`${message}\n`);

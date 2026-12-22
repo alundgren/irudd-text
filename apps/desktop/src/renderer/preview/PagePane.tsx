@@ -18,6 +18,7 @@ import type { Pane } from "../glass/panes.ts";
 import { FramePage } from "./FramePage.tsx";
 import type { PageLinks } from "./InlineContent.tsx";
 import { MarkdownPage } from "./MarkdownPage.tsx";
+import { isLinkToFile, whereLinkGoes } from "./links.ts";
 import { usePreviewUrl } from "./use-preview-url.ts";
 
 function absolutePlace(mark: Mark): PlacedMark {
@@ -169,19 +170,20 @@ function usePageLinks(uri: DocumentUri, scroller: React.RefObject<HTMLElement | 
         if (/^data:image\//i.test(source)) {
           return source;
         }
-        const isLocal = previewUrl !== undefined && !/^[a-z][\w+.-]*:|^\/\//i.test(source);
-        return isLocal ? new URL(source, previewUrl).href : undefined;
+        return previewUrl !== undefined && isLinkToFile(source)
+          ? new URL(source, previewUrl).href
+          : undefined;
       },
       follow: (href) => {
-        if (href.startsWith("#")) {
+        const target = whereLinkGoes(href, uri);
+        if (target?.heading !== undefined) {
           scroller.current
-            ?.querySelector(`[data-heading="${CSS.escape(decodeURIComponent(href.slice(1)))}"]`)
+            ?.querySelector(`[data-heading="${CSS.escape(target.heading)}"]`)
             ?.scrollIntoView({ block: "start" });
-        } else if (/^(?:https?|mailto):/i.test(href)) {
-          desk.state.patch({ linkToConfirm: href });
-        } else if (!/^[a-z][\w+.-]*:/i.test(href)) {
-          const { href: target } = new URL(href.replace(/[?#].*$/, ""), uri);
-          void desk.openUri(target as DocumentUri);
+        } else if (target?.address !== undefined) {
+          desk.state.patch({ linkToConfirm: target.address });
+        } else if (target?.fileUri !== undefined) {
+          void desk.openUri(target.fileUri);
         }
       },
     }),

@@ -65,6 +65,8 @@ export class OpenFile {
   private authorityLost = false;
   private message = "";
   private resyncInFlight: Promise<void> | undefined;
+  private eventsDuringResync: FileEvent[] = [];
+  private isDestroyed = false;
 
   constructor(options: OpenFileOptions) {
     const { uri, snapshot } = options;
@@ -112,23 +114,26 @@ export class OpenFile {
     this.report(reason);
   }
 
-  async save(): Promise<void> {
+  async save(): Promise<DocumentUri | undefined> {
     if (this.authorityLost) {
-      return;
+      return undefined;
     }
     await this.controller.whenSettled();
+    let savedUri: DocumentUri | undefined;
     await this.reportFailure(async () => {
       if (this.uri.startsWith("untitled:")) {
-        await this.options.bridge.saveUntitledFile({ uri: this.uri });
+        savedUri = (await this.options.bridge.saveUntitledFile({ uri: this.uri }))?.uri;
         return;
       }
       const result = await this.options.bridge.saveBuffer({ uri: this.uri });
       if (result.saved) {
+        savedUri = this.uri;
         this.report("Saved");
       } else {
         this.report(result.conflict ? "Disk conflict" : (result.error ?? "Save failed"));
       }
     });
+    return savedUri;
   }
 
   async runHistoryAction(direction: "undo" | "redo"): Promise<void> {
@@ -158,6 +163,13 @@ export class OpenFile {
   }
 
   handleEvent(event: FileEvent): void {
+    if (this.resyncInFlight) {
+      this.eventsDuringResync.push(event);
+    }
+    this.applyEvent(event);
+  }
+
+  private applyEvent(event: FileEvent): void {
     switch (event.kind) {
       case "buffer_committed":
         this.receiveCommit(event);
@@ -185,26 +197,33 @@ export class OpenFile {
     if (this.authorityLost) {
       return Promise.resolve();
     }
-    this.resyncInFlight ??= this.fetchAgain().finally(() => {
-      this.resyncInFlight = undefined;
-    });
+    if (!this.resyncInFlight) {
+      this.eventsDuringResync = [];
+      this.resyncInFlight = this.fetchAgain().finally(() => {
+        this.resyncInFlight = undefined;
+      });
+    }
     return this.resyncInFlight;
   }
 
   destroy(): void {
+    this.isDestroyed = true;
     this.surface.destroy();
   }
 
   private async fetchAgain(): Promise<void> {
     await this.reportFailure(async () => {
       const snapshot = await this.options.bridge.getBufferSnapshot({ uri: this.uri });
-      if (!snapshot) {
+      if (!snapshot || this.isDestroyed) {
         return;
       }
       this.dirty = snapshot.summary.dirty;
       this.conflict = snapshot.summary.hasDiskConflict;
       this.setReadOnly(snapshot.summary.readOnly);
       this.surface.resync(snapshot.content, snapshot.summary.rev, snapshot.selection);
+      for (const event of this.eventsDuringResync.splice(0)) {
+        this.applyEvent(event);
+      }
       this.report("");
     });
   }

@@ -5,6 +5,8 @@ const DRAG_STARTS_AFTER = 4;
 const LINE_SCROLL_PIXELS = 30;
 const ZOOM_PER_PIXEL = 0.0032;
 const STILL_BEFORE_LETTING_GO_MS = 90;
+const TICKS_PER_WHEEL_STEP = 120;
+const TOUCHPAD_TICKS_PER_PIXEL = 3;
 const LEFT_BUTTON = 0;
 const MIDDLE_BUTTON = 1;
 
@@ -31,6 +33,22 @@ function canScrollSideways(target: Element, distance: number): boolean {
   }
   const room = scroller.scrollWidth - scroller.clientWidth;
   return distance > 0 ? scroller.scrollLeft < room - 1 : scroller.scrollLeft > 0;
+}
+
+export function isMouseWheelStep(
+  event: Pick<WheelEvent, "deltaMode" | "deltaX" | "deltaY"> & {
+    readonly wheelDeltaX?: number;
+    readonly wheelDeltaY?: number;
+  },
+): boolean {
+  if (event.deltaMode !== 0) {
+    return true;
+  }
+  const isAcross = Math.abs(event.deltaX) > Math.abs(event.deltaY);
+  const pixels = isAcross ? event.deltaX : event.deltaY;
+  const ticks = (isAcross ? event.wheelDeltaX : event.wheelDeltaY) ?? 0;
+  const isTouchpadRatio = ticks === -TOUCHPAD_TICKS_PER_PIXEL * pixels;
+  return ticks !== 0 && ticks % TICKS_PER_WHEEL_STEP === 0 && !isTouchpadRatio;
 }
 
 export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () => void {
@@ -153,20 +171,20 @@ export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () =
       return;
     }
     event.preventDefault();
-    stage.scrollSideways(distance, event.timeStamp);
+    stage.scrollSideways(distance, event.timeStamp, isMouseWheelStep(event));
   };
 
   viewport.addEventListener("pointerdown", onPointerDown);
   viewport.addEventListener("pointermove", onPointerMove);
-  viewport.addEventListener("pointerup", onPointerEnd);
-  viewport.addEventListener("pointercancel", onPointerEnd);
+  window.addEventListener("pointerup", onPointerEnd);
+  window.addEventListener("pointercancel", onPointerEnd);
   viewport.addEventListener("click", onClick, true);
   viewport.addEventListener("wheel", onWheel, { passive: false });
   return () => {
     viewport.removeEventListener("pointerdown", onPointerDown);
     viewport.removeEventListener("pointermove", onPointerMove);
-    viewport.removeEventListener("pointerup", onPointerEnd);
-    viewport.removeEventListener("pointercancel", onPointerEnd);
+    window.removeEventListener("pointerup", onPointerEnd);
+    window.removeEventListener("pointercancel", onPointerEnd);
     viewport.removeEventListener("click", onClick, true);
     viewport.removeEventListener("wheel", onWheel);
   };

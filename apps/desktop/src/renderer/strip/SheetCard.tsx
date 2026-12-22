@@ -166,10 +166,20 @@ function SheetQuestions({ uri }: { readonly uri: DocumentUri }): ReactNode {
 }
 
 function SheetBody({ sheet }: { readonly sheet: Sheet }): ReactNode {
-  const { surfaces, fileStatus } = useDesk();
+  const desk = useDesk();
+  const { surfaces, fileStatus } = desk;
   useStore(fileStatus, (statuses) => statuses.has(sheet.uri));
   const text = surfaces.at(sheet.uri);
   const isPicture = hasNoText(sheet.uri);
+  const { uri } = sheet;
+  const scrollsTogether =
+    text?.isText === true && sheet.view === "both" && previewKindOf(uri) === "markdown";
+
+  useEffect(
+    () => (scrollsTogether ? scrollTogether(desk, uri) : undefined),
+    [desk, scrollsTogether, uri],
+  );
+
   if (!text && !isPicture) {
     return null;
   }
@@ -198,11 +208,6 @@ export function SheetCard({ sheet }: { readonly sheet: Sheet }): ReactNode {
   useLayoutEffect(
     () => (element.current ? desk.stage.attachSheet(uri, element.current) : undefined),
     [desk, uri],
-  );
-
-  useEffect(
-    () => (view === "both" && kind === "markdown" ? scrollTogether(desk, uri) : undefined),
-    [desk, kind, uri, view],
   );
 
   return (

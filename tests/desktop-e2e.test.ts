@@ -17,9 +17,11 @@ async function makeTempDir(prefix: string): Promise<string> {
   return dir;
 }
 
+const STEP_TIMEOUT_MS = 8_000;
+
 async function waitForCondition(
   predicate: () => Promise<boolean> | boolean,
-  timeoutMs = 8_000,
+  timeoutMs = STEP_TIMEOUT_MS,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -49,6 +51,7 @@ async function launchDesktopE2e(
     stateDir: endpoint.stateDir,
     ...open,
   });
+  app.context().setDefaultTimeout(STEP_TIMEOUT_MS);
   const agentClient = new AuthorityIpcClient({
     endpoint,
     clientName: "e2e-agent",
@@ -408,6 +411,36 @@ describe("Electron 46 desktop shell E2E", () => {
       await answer.hover();
       await answer.getByRole("button", { name: "Wipe this answer" }).click();
       await answer.waitFor({ state: "detached" });
+
+      const askedAgain = callTool("marks_wait", { waitSeconds: 20 });
+      await page.getByRole("button", { name: "helper is ready" }).click();
+      await page.getByRole("textbox", { name: "Message to the agent" }).fill("What is this for?");
+      await page.getByRole("button", { name: "Send" }).click();
+      const message = (await askedAgain) as { question: { readonly questionId: string } };
+      await callTool("marks_answer", {
+        questionId: message.question.questionId,
+        answers: [{ text: "It adds **numbers**." }],
+      });
+      await page.getByRole("button", { name: "1 new answer" }).click();
+      const reply = page.getByRole("region", { name: "Answer to your message" });
+      await reply.getByText("numbers").waitFor();
+      await page.keyboard.press("Escape");
+      await reply.waitFor({ state: "detached" });
+
+      const savedPath = path.join(root, "fresh.txt");
+      await app.evaluate(({ dialog }, target) => {
+        dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath: target });
+      }, savedPath);
+      await page.getByRole("button", { name: "New file" }).click();
+      const fresh = page.getByRole("region", { name: "New file" });
+      await fresh.waitFor();
+      await page.keyboard.type("fresh text");
+      await fresh.getByRole("button", { name: "Close New file" }).click();
+      await fresh.getByRole("button", { name: "Save and close" }).click();
+      await fresh.waitFor({ state: "detached" });
+      expect(await fs.readFile(savedPath, "utf8")).toBe("fresh text");
+      expect(await sheetOf(page, "sum.ts").count()).toBe(1);
+      expect(await sheetOf(page, "fresh.txt").count()).toBe(0);
     } finally {
       await mcp.close();
       agentClient.close();

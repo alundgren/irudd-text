@@ -1,27 +1,37 @@
 import type { Mark, Point } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { stepBack } from "../app/commands.ts";
 import { useDesk, useGlass } from "../app/desk-context.ts";
 import { fileNameOf } from "../files/file-names.ts";
 import { bindDrawing, type AboutDrawing } from "../glass/drawing.ts";
 import { MarkLayer } from "../glass/MarkLayer.tsx";
 import type { PlacedMark } from "../glass/mark-geometry.ts";
-import type { Pane } from "../glass/panes.ts";
+import { drawnScaleOf, type Pane } from "../glass/panes.ts";
 import { PAGE_WIDTH } from "../strip/strip-layout.ts";
 import { usePreviewUrl } from "./use-preview-url.ts";
 
 const DESCRIBE_WITHIN_MS = 250;
 const ZOOM_PER_PIXEL = 0.0032;
+const MOST_ZOOM_PIXELS = 240;
+const LONGEST_ELEMENT_NAME = 300;
+const LONGEST_LINK = 2_000;
+const LINK_START = /^(?:https?|mailto):/i;
 
 type FrameMessage =
   | { readonly kind: "place"; readonly scrollLeft: number; readonly scrollTop: number }
   | { readonly kind: "zoom"; readonly deltaY: number }
   | { readonly kind: "link"; readonly url: string }
   | { readonly kind: "touched" }
+  | { readonly kind: "escape" }
   | { readonly kind: "described"; readonly id: string; readonly element?: string };
 
 function hasNumbers(data: Readonly<Record<string, unknown>>, names: readonly string[]): boolean {
   return names.every((name) => typeof data[name] === "number" && Number.isFinite(data[name]));
+}
+
+function isShortText(value: unknown, longest: number): value is string {
+  return typeof value === "string" && value.length <= longest;
 }
 
 function readFrameMessage(data: unknown): FrameMessage | undefined {
@@ -31,12 +41,14 @@ function readFrameMessage(data: unknown): FrameMessage | undefined {
   const message = data as Readonly<Record<string, unknown>>;
   const checks: Readonly<Record<FrameMessage["kind"], boolean>> = {
     place: hasNumbers(message, ["scrollLeft", "scrollTop"]),
-    zoom: hasNumbers(message, ["deltaY"]),
-    link: typeof message["url"] === "string",
+    zoom:
+      hasNumbers(message, ["deltaY"]) && Math.abs(Number(message["deltaY"])) <= MOST_ZOOM_PIXELS,
+    link: isShortText(message["url"], LONGEST_LINK) && LINK_START.test(message["url"]),
     touched: true,
+    escape: true,
     described:
       typeof message["id"] === "string" &&
-      (message["element"] === undefined || typeof message["element"] === "string"),
+      (message["element"] === undefined || isShortText(message["element"], LONGEST_ELEMENT_NAME)),
   };
   const isKnown = checks[message["kind"] as FrameMessage["kind"]];
   return isKnown ? (message as unknown as FrameMessage) : undefined;
@@ -88,7 +100,7 @@ export function FramePage({
         post({ kind: "describe", id, ...centre });
       });
     };
-    const scaleOf = (): number => element.getBoundingClientRect().width / element.offsetWidth;
+    const scaleOf = (): number => drawnScaleOf(element);
     const pane: Pane = {
       uri,
       space: "page",
@@ -106,6 +118,16 @@ export function FramePage({
       lineAtTop: () => undefined,
       topOfLine: () => undefined,
     };
+    const isUsedByPerson = (): boolean => document.activeElement === frame.current;
+    const takeUserMessage = (message: FrameMessage): void => {
+      if (message.kind === "link") {
+        desk.state.patch({ linkToConfirm: message.url });
+      } else if (message.kind === "touched") {
+        desk.activateSheet(uri);
+      } else if (message.kind === "escape") {
+        stepBack(desk);
+      }
+    };
     const takeMessage = (message: FrameMessage): void => {
       switch (message.kind) {
         case "place":
@@ -119,15 +141,14 @@ export function FramePage({
           desk.stage.zoomBy(factor, left + width / 2, performance.now());
           return;
         }
-        case "link":
-          desk.state.patch({ linkToConfirm: message.url });
-          return;
-        case "touched":
-          desk.activateSheet(uri);
-          return;
         case "described":
           waitingForDescription.current.get(message.id)?.(message.element);
           waitingForDescription.current.delete(message.id);
+          return;
+        default:
+          if (isUsedByPerson()) {
+            takeUserMessage(message);
+          }
       }
     };
     const onMessage = (event: MessageEvent): void => {

@@ -21,7 +21,7 @@ export function UnsavedPage(): ReactNode {
   }
   return (
     <ul className="rows">
-      {work?.map(({ uri, unsavedSinceMs }) => (
+      {work?.map(({ uri, unsavedSinceMs, isOpen }) => (
         <li key={uri}>
           <b>{fileNameOf(uri)}</b>
           <span>
@@ -45,7 +45,11 @@ export function UnsavedPage(): ReactNode {
                   return;
                 }
                 setAskingAbout(undefined);
-                void desk.attempt(() => desk.bridge.discardUnsavedWork({ uri })).then(load);
+                void (
+                  isOpen
+                    ? desk.throwAway(uri)
+                    : desk.attempt(() => desk.bridge.discardUnsavedWork({ uri }))
+                ).then(load);
               }}
             >
               {askingAbout === uri ? "Yes, throw it away" : "Throw away"}
