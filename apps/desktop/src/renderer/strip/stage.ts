@@ -441,9 +441,14 @@ export class Stage {
     if (readingUri !== undefined) {
       this.read(readingUri);
       this.settle.value = 0;
-    } else {
-      this.keepCameraWithinLimits();
+      return;
     }
+    const uri = this.sheetNear(this.camera.value);
+    if (uri !== undefined && this.view.get().distance === "text") {
+      this.travelTo(uri, this.zoom);
+      this.settle.value = 0;
+    }
+    this.keepCameraWithinLimits();
   }
 
   private keepCameraWithinLimits(): void {

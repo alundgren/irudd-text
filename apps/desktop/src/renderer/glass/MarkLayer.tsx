@@ -127,7 +127,7 @@ export function MarkLayer({ uri, space, place, width }: MarkLayerProps): ReactNo
                 type="button"
                 className="mark-number"
                 data-sent={isSent || undefined}
-                style={{ left: corner.x - 14, top: corner.y - 13 }}
+                style={{ left: corner.x - 14, top: Math.max(1, corner.y - 13) }}
                 aria-label={isSent ? `Mark ${mark.number}` : `Write on mark ${mark.number}`}
                 onClick={() => {
                   if (!isSent) {

@@ -53,7 +53,13 @@ function FileNames({ onDone }: { readonly onDone: () => void }): ReactNode {
     <Command
       filter={false}
       query={wanted}
-      onQueryChange={(next) => setWanted(next)}
+      onQueryChange={(next, { reason }) => {
+        if (reason === "escape-key") {
+          onDone();
+        } else {
+          setWanted(next);
+        }
+      }}
       onAction={(path) => {
         const uri = uriByPath.get(path);
         onDone();
@@ -131,7 +137,13 @@ function TextInFolder({ onDone }: { readonly onDone: () => void }): ReactNode {
     <Command
       filter={false}
       query={wanted}
-      onQueryChange={(next) => setWanted(next)}
+      onQueryChange={(next, { reason }) => {
+        if (reason === "escape-key") {
+          onDone();
+        } else {
+          setWanted(next);
+        }
+      }}
       onAction={(index) => {
         const match = matches[Number(index)];
         onDone();
@@ -140,7 +152,12 @@ function TextInFolder({ onDone }: { readonly onDone: () => void }): ReactNode {
         }
       }}
     >
-      <CommandInput autoFocus aria-label="Text to find" placeholder="Find in all files" />
+      <CommandInput
+        autoFocus
+        aria-label="Text to find"
+        placeholder="Find in all files"
+        onFocus={(event) => event.currentTarget.select()}
+      />
       <CommandEmpty className="found-empty">{emptyText()}</CommandEmpty>
       <CommandList className="found-list">
         {files.map(([uri, lines]) => (

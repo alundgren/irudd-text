@@ -46,13 +46,17 @@ function describeMarks(count: number): string {
   return count === 1 ? "1 mark" : `${count} marks`;
 }
 
-export function FarFace({
-  uri,
-  hasLivePage,
-}: {
+interface FarFaceProps {
   readonly uri: DocumentUri;
   readonly hasLivePage: boolean;
-}): ReactNode {
+}
+
+export function FarFace(props: FarFaceProps): ReactNode {
+  const isFar = useStage((stage) => stage.distance !== "text");
+  return isFar ? <SheetFromAfar {...props} /> : null;
+}
+
+function SheetFromAfar({ uri, hasLivePage }: FarFaceProps): ReactNode {
   const desk = useDesk();
   const distance = useStage((stage) => stage.distance);
   const scale = useStage((stage) => stage.farScale);
@@ -65,9 +69,6 @@ export function FarFace({
         (mark) => mark.uri === uri,
       ).length,
   );
-  if (distance === "text") {
-    return null;
-  }
   const goToLine = (line: number): void => {
     desk.activateSheet(uri);
     desk.stage.showUpClose(uri);

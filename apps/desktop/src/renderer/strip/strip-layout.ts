@@ -78,8 +78,8 @@ export function pageScaleFor(
 export function restingSize(content: SheetContent, windowWidth: number): SheetSize {
   const notesWidth = content.hasNotes ? NOTES_WIDTH : 0;
   const wanted = Math.ceil((content.longestLine + TEXT_EDGE_COLUMNS) * content.columnWidth);
-  const fitting = Math.max(NARROWEST_TEXT, windowWidth - ROOM_AROUND_SHEET - notesWidth);
-  const text = Math.max(NARROWEST_TEXT, Math.min(WIDEST_TEXT, wanted, fitting));
+  const fitting = Math.max(NARROWEST_SIDE_BY_SIDE, windowWidth - ROOM_AROUND_SHEET - notesWidth);
+  const text = Math.min(fitting, WIDEST_TEXT, Math.max(NARROWEST_TEXT, wanted));
   const widths: Readonly<Record<SheetView, number>> = {
     text: Math.min(text, content.widest ?? Infinity),
     both: BOTH_WIDTH * pageScaleFor(content, windowWidth),
