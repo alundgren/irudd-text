@@ -13,7 +13,7 @@ import { describeAgentSetup } from "./agent-setup.ts";
 import { buildApplicationMenuTemplate } from "./application-menu.ts";
 import { MarkPictures } from "./mark-pictures.ts";
 import { PreviewFiles, registerPreviewScheme } from "./preview-protocol.ts";
-import { installTextMenu } from "./text-menu.ts";
+import { TextMenu } from "./text-menu.ts";
 import {
   createLockedMainWindow,
   createShellSenderGuard,
@@ -78,10 +78,15 @@ async function boot(): Promise<void> {
   await app.whenReady();
   installDefaultSessionPermissions();
 
+  const sendMenuAction = (action: MenuAction): void => {
+    sendToRenderer("menuAction", action);
+  };
+  const textMenu = new TextMenu(sendMenuAction);
   const host = await startAuthorityHost({
     daemonEntryPath: DAEMON_ENTRY,
     env: process.env,
     onEvent: (event) => {
+      textMenu.follow(event);
       sendToRenderer("authorityEvent", event);
     },
     onUnexpectedExit: (code) => {
@@ -104,9 +109,6 @@ async function boot(): Promise<void> {
       getMainWindow: () => mainWindow,
     }),
   });
-  const sendMenuAction = (action: MenuAction): void => {
-    sendToRenderer("menuAction", action);
-  };
   const menuTemplate = buildApplicationMenuTemplate(sendMenuAction);
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate));
 
@@ -118,7 +120,7 @@ async function boot(): Promise<void> {
       mainWindow = undefined;
     },
   });
-  installTextMenu(mainWindow, sendMenuAction);
+  textMenu.install(mainWindow);
   await mainWindow.loadURL(SHELL_URL);
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { MenuAction } from "../apps/desktop/src/ipc.contract.ts";
 import { buildApplicationMenuTemplate } from "../apps/desktop/src/main/application-menu.ts";
+import { buildTextMenuTemplate, type ClickedText } from "../apps/desktop/src/main/text-menu.ts";
 import {
   menuActionForKeyChord,
   type KeyChord,
@@ -104,5 +105,48 @@ describe("application menu commands", () => {
 
     expect(command.accelerator).toBe("CmdOrCtrl+Shift+Z");
     expect(command.registerAccelerator).toBe(true);
+  });
+});
+
+describe("the menu on a right-click", () => {
+  const inText: ClickedText = {
+    isEditable: true,
+    selectionText: "",
+    isInField: false,
+    isAgentConnected: true,
+  };
+
+  function labelsFor(clicked: Partial<ClickedText>, onAction: (action: MenuAction) => void) {
+    return buildTextMenuTemplate({ ...inText, ...clicked }, onAction)
+      .filter((item) => item.type !== "separator")
+      .map((item) => item.label ?? item.role);
+  }
+
+  it("offers marking only while an agent is connected", () => {
+    const ignore = (): void => undefined;
+
+    expect(labelsFor({}, ignore)).toContain("Mark This for the Agent");
+    expect(labelsFor({ isAgentConnected: false }, ignore)).toEqual([
+      "cut",
+      "copy",
+      "paste",
+      "Select All",
+    ]);
+  });
+
+  it("offers only copying on text that cannot be edited, and nothing on nothing", () => {
+    const ignore = (): void => undefined;
+
+    expect(labelsFor({ isEditable: false, selectionText: "word" }, ignore)).toEqual(["copy"]);
+    expect(labelsFor({ isEditable: false }, ignore)).toEqual([]);
+  });
+
+  it("keeps to the field in a message or a search", () => {
+    expect(labelsFor({ isInField: true }, () => undefined)).toEqual([
+      "cut",
+      "copy",
+      "paste",
+      "selectAll",
+    ]);
   });
 });
