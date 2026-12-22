@@ -19,7 +19,12 @@ import {
   type ViewportSnapshot,
 } from "@irudd-text/core";
 import { DiskWatcher } from "../fs/disk-watcher.ts";
-import { nodeDiskFiles, type DiskFiles, type WatchFile } from "../fs/file-io.ts";
+import {
+  isMissingFileError,
+  nodeDiskFiles,
+  type DiskFiles,
+  type WatchFile,
+} from "../fs/file-io.ts";
 import { inspectFolder, listFolderFiles } from "../fs/folder-discovery.ts";
 import {
   documentUriToFilePath,
@@ -31,8 +36,11 @@ import type {
   BufferSnapshot,
   PersistedFolderRecord,
   StructuredBufferEdit,
+  UnsavedWork,
 } from "../ipc/authority-api.ts";
+import { FolderStore } from "../persistence/folder-store.ts";
 import { RecoveryStore } from "../persistence/recovery-store.ts";
+import { StateDatabase } from "../persistence/state-database.ts";
 import {
   applyRawChangesToState,
   applyStructuredEditToState,
@@ -94,7 +102,9 @@ function computePositionOffset(
 }
 
 export class AuthorityService {
+  private readonly database: StateDatabase;
   private readonly store: RecoveryStore;
+  private readonly folderStore: FolderStore;
   private readonly diskFiles: DiskFiles;
   private readonly watcher: DiskWatcher | undefined;
   private readonly watchFile: WatchFile | undefined;
@@ -112,8 +122,9 @@ export class AuthorityService {
   private viewport: ViewportSnapshot | undefined;
 
   constructor(options: AuthorityOptions) {
-    const dbPath = path.join(options.stateDir, "authority.sqlite");
-    this.store = new RecoveryStore(dbPath);
+    this.database = new StateDatabase(path.join(options.stateDir, "authority.sqlite"));
+    this.store = new RecoveryStore(this.database);
+    this.folderStore = new FolderStore(this.database);
     this.diskFiles = options.diskFiles ?? nodeDiskFiles;
     const watcher =
       options.enableDiskWatcher === false || options.watchFile
@@ -123,7 +134,7 @@ export class AuthorityService {
     this.watchFile =
       options.watchFile ??
       (watcher ? (filePath, onChange) => watcher.watchFile(filePath, onChange) : undefined);
-    for (const folder of this.store.listFolders()) {
+    for (const folder of this.folderStore.listFolders()) {
       this.folders.set(folder.folderId, folder);
     }
     this.restoreDirtyUntitledBuffers();
@@ -138,7 +149,7 @@ export class AuthorityService {
 
   async openFolder(folderPath: string): Promise<PersistedFolderRecord> {
     const inspected = await inspectFolder(folderPath);
-    const existing = this.store.getFolderByRootUri(inspected.rootUri);
+    const existing = this.folderStore.getFolderByRootUri(inspected.rootUri);
     const record: PersistedFolderRecord = {
       folderId: existing?.folderId ?? crypto.randomUUID(),
       rootUri: inspected.rootUri,
@@ -147,7 +158,7 @@ export class AuthorityService {
       isWorktree: inspected.isWorktree,
       openedAtMs: existing?.openedAtMs ?? Date.now(),
     };
-    this.store.upsertFolder(record);
+    this.folderStore.upsertFolder(record);
     this.folders.set(record.folderId, record);
     this.emit({ kind: "folder_opened", folder: record });
     return record;
@@ -250,6 +261,17 @@ export class AuthorityService {
     if (this.activeUri === canonicalUri) {
       this.activeUri = this.buffers.keys().next().value;
     }
+  }
+
+  listUnsavedWork(): readonly UnsavedWork[] {
+    return this.store.listUnsavedWork().filter((work) => !this.buffers.has(work.uri));
+  }
+
+  discardUnsavedWork(uri: DocumentUri): void {
+    if (this.buffers.has(this.resolveBufferUri(uri))) {
+      throw new Error(`Buffer is open, close it to discard its unsaved work: ${uri}`);
+    }
+    this.store.deleteRecoveryBuffer(uri);
   }
 
   getBufferSnapshot(uri: DocumentUri): BufferSnapshot | undefined {
@@ -424,7 +446,7 @@ export class AuthorityService {
     }
     this.watchCleanups.clear();
     this.watcher?.close();
-    this.store.close();
+    this.database.close();
   }
 
   private restoreDirtyUntitledBuffers(): void {
@@ -520,6 +542,7 @@ export class AuthorityService {
         this.emit({ kind: "disk_conflict", uri, detectedAtMs });
       },
       onSavedState: (updatedState) => {
+        this.startWatchingFile(uri, filePath);
         this.buffers.set(uri, updatedState);
         persistDocumentRecovery(this.store, updatedState);
         this.emit({
@@ -607,10 +630,16 @@ export class AuthorityService {
     if (!this.watchFile || this.watchCleanups.has(uri)) {
       return;
     }
-    const stop = this.watchFile(filePath, () => {
-      void this.syncFileFromDisk(uri).catch(() => undefined);
-    });
-    this.watchCleanups.set(uri, stop);
+    try {
+      const stop = this.watchFile(filePath, () => {
+        void this.syncFileFromDisk(uri).catch(() => undefined);
+      });
+      this.watchCleanups.set(uri, stop);
+    } catch (error) {
+      if (!isMissingFileError(error)) {
+        throw error;
+      }
+    }
   }
 
   private stopWatchingFile(uri: DocumentUri): void {

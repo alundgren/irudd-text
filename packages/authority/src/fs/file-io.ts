@@ -78,6 +78,14 @@ export function serializeForDisk(
   return options.hasBom ? `${UTF8_BOM_CHAR}${withLineEndings}` : withLineEndings;
 }
 
+export function isMissingFileError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { readonly code?: unknown }).code === "ENOENT"
+  );
+}
+
 function isRetryableRenameError(error: unknown): boolean {
   if (process.platform !== "win32" || typeof error !== "object" || error === null) {
     return false;
