@@ -159,15 +159,23 @@ describe("things that move", () => {
     expect(seconds).toBeLessThan(1);
   });
 
-  it("brings a strip thrown past its end back to about the end", () => {
+  it("brings a strip thrown past its end back to the end", () => {
     const moving: Moving = { value: 900, speed: 4_000 };
 
     const seconds = secondsUntilStill((frame) =>
       glideWithin(moving, { smallest: 0, largest: 1_000 }, frame),
     );
 
-    expect(moving.value).toBeGreaterThan(940);
-    expect(moving.value).toBeLessThanOrEqual(1_000);
+    expect(moving.value).toBe(1_000);
     expect(seconds).toBeLessThan(2);
+  });
+
+  it.each([
+    ["before the start", -140, 0],
+    ["past the end", 1_140, 1_000],
+  ])("rests exactly at the edge after being pulled %s", (_where, from, edge) => {
+    const moving: Moving = { value: from, speed: 0 };
+    secondsUntilStill((frame) => glideWithin(moving, { smallest: 0, largest: 1_000 }, frame));
+    expect(moving).toEqual({ value: edge, speed: 0 });
   });
 });
