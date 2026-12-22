@@ -43,15 +43,6 @@ state, layouts, and caches survive path changes.
   read the file earlier never overwrites what a later read found, and never
   touches a buffer that was closed and reopened since.
 
-### Persistence
-
-- **One opener, separate owners:** One module opens the database and provides
-  versioning, transactions, and the sweep. Each feature has its own store that
-  owns its tables, and no other code reads or writes them.
-- **One shared sweep:** A store that needs periodic upkeep registers it with the
-  sweep instead of running its own timer. Each run must be short, because it
-  shares a thread with edits.
-
 ### Simulation
 
 - **Real parts, stand-in surroundings:** The parts under test are the ones the
