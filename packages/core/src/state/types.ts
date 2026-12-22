@@ -57,7 +57,7 @@ export interface RevisionCommit {
 }
 
 export interface DiskConflict {
-  readonly diskContent: string;
+  readonly diskText: Text;
   readonly detectedAtMs: number;
   readonly readOnly?: boolean | undefined;
 }

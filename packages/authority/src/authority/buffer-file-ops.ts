@@ -1,12 +1,15 @@
 import crypto from "node:crypto";
 import {
+  RopeText,
   applyDiskUpdate,
   createDocumentState,
   isDirty,
   markDocumentSavedAt,
+  normalizeLineEndings,
   type DocumentState,
   type DocumentUri,
   type RevisionCommit,
+  type Text,
 } from "@irudd-text/core";
 import {
   readDiskFile,
@@ -115,11 +118,7 @@ export interface SaveExecutionContext {
   readonly filePath: string;
   readonly force: boolean;
   readonly getLatestState: () => DocumentState | undefined;
-  readonly onConflictDetected: (
-    diskContent: string,
-    detectedAtMs: number,
-    readOnly: boolean,
-  ) => void;
+  readonly onConflictDetected: (diskText: Text, detectedAtMs: number, readOnly: boolean) => void;
   readonly onSavedState: (updatedState: DocumentState) => void;
 }
 
@@ -161,9 +160,10 @@ export async function executeSafeBufferSave(
 
   if (!context.force) {
     const currentDisk = await tryReadDiskFile(context.diskFiles, context.filePath);
-    if (currentDisk && currentDisk.content !== initial.knownFileText.toString()) {
+    const diskText = currentDisk && RopeText.of(normalizeLineEndings(currentDisk.rawContent));
+    if (diskText && !diskText.equals(initial.knownFileText)) {
       if (getStateOfThisLoad()) {
-        context.onConflictDetected(currentDisk.content, Date.now(), currentDisk.readOnly);
+        context.onConflictDetected(diskText, Date.now(), currentDisk.readOnly);
       }
       const afterConflict = getStateOfThisLoad();
       return {

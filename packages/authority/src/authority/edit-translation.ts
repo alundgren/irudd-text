@@ -68,8 +68,10 @@ function translateMatchEdit(
     matchIndex = edit.occurrence - 1;
   }
   const from = positions[matchIndex]!;
-  const normalizedNew = normalizeLineEndings(edit.newText);
-  const diff = computeMinimalChangeSet(RopeText.of(normalizedOld), normalizedNew);
+  const diff = computeMinimalChangeSet(
+    RopeText.of(normalizedOld),
+    RopeText.of(normalizeLineEndings(edit.newText)),
+  );
   const changes = diff.toChanges().map((change) => ({
     from: from + change.from,
     to: from + change.to,
@@ -97,8 +99,8 @@ export function translateStructuredEdits(
       return { ok: false, message: "A replace edit must be the only edit in a request." };
     }
     const replaceEdit = edits[0] as Extract<StructuredBufferEdit, { readonly kind: "replace" }>;
-    const normalized = normalizeLineEndings(replaceEdit.text);
-    const diff = computeMinimalChangeSet(baseText, normalized);
+    const replacement = RopeText.of(normalizeLineEndings(replaceEdit.text));
+    const diff = computeMinimalChangeSet(baseText, replacement);
     return { ok: true, changes: diff.toChanges() };
   }
   const matched: MatchedEdit[] = [];

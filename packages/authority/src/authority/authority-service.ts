@@ -261,7 +261,7 @@ export class AuthorityService {
       summary: summarizeBuffer(state),
       content: state.text.toString(),
       selection: state.sessions[HUMAN_ACTOR_ID]?.selection ?? createSelection(0, 0),
-      diskConflictContent: state.diskConflict?.diskContent,
+      diskConflictContent: state.diskConflict?.diskText.toString(),
     };
   }
 
@@ -508,12 +508,12 @@ export class AuthorityService {
       filePath,
       force,
       getLatestState: () => this.buffers.get(uri),
-      onConflictDetected: (diskContent, detectedAtMs, readOnly) => {
+      onConflictDetected: (diskText, detectedAtMs, readOnly) => {
         const latest = this.buffers.get(uri);
         if (!latest) return;
         const conflicted: DocumentState = {
           ...latest,
-          diskConflict: { diskContent, detectedAtMs, readOnly },
+          diskConflict: { diskText, detectedAtMs, readOnly },
         };
         this.buffers.set(uri, conflicted);
         persistDocumentRecovery(this.store, conflicted);

@@ -347,7 +347,6 @@ describe("Line ending detection and normalization on disk", () => {
     const crDisk = await readDiskFile(crFile);
     expect(crDisk.lineEnding).toBe("cr");
     expect(crDisk.preferredSaveLineEnding).toBe("lf");
-    expect(crDisk.content).toBe("one\ntwo\nthree\n");
 
     const mixedDisk = await readDiskFile(mixedFile);
     expect(mixedDisk.lineEnding).toBe("mixed");
