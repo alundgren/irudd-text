@@ -9,6 +9,7 @@ export interface HiddenDesktopAppOptions {
   readonly profile: string;
   readonly stateDir: string;
   readonly openFilePath?: string | undefined;
+  readonly openFolderPath?: string | undefined;
 }
 
 function inheritedEnvironment(): Record<string, string> {
@@ -21,6 +22,8 @@ function inheritedEnvironment(): Record<string, string> {
   return environment;
 }
 
+export const READY_WINDOW_SELECTOR = "[data-ready]";
+
 export function launchHiddenDesktopApp(
   options: HiddenDesktopAppOptions,
 ): Promise<ElectronApplication> {
@@ -32,6 +35,9 @@ export function launchHiddenDesktopApp(
       IRUDD_HEADLESS_TEST: "1",
       IRUDD_PROFILE: options.profile,
       IRUDD_STATE_DIR: options.stateDir,
+      ...(options.openFolderPath === undefined
+        ? {}
+        : { IRUDD_OPEN_FOLDER: options.openFolderPath }),
       ...(options.openFilePath === undefined ? {} : { IRUDD_OPEN_FILE: options.openFilePath }),
     },
   });

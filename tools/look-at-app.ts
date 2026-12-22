@@ -3,14 +3,28 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { launchHiddenDesktopApp } from "./hidden-desktop-app.ts";
+import { READY_WINDOW_SELECTOR, launchHiddenDesktopApp } from "./hidden-desktop-app.ts";
 import { LOOK_USAGE, parseLookOptions, type LookStep } from "./look-at-app-options.ts";
 
-const EDITOR_ROW_SELECTOR = ".irudd-editor-line-text";
+const DRAG_STEPS = 12;
+
+async function clickByName(page: Page, name: string): Promise<void> {
+  const roles = ["button", "radio", "tab", "menuitem", "option", "treeitem", "switch"] as const;
+  const [first, ...others] = roles.map((role) => page.getByRole(role, { name, exact: true }));
+  const control = others.reduce((all, next) => all.or(next), first!);
+  await control.first().click();
+}
 
 async function runStep(page: Page, step: LookStep): Promise<void> {
   if (step.kind === "click") {
     await page.mouse.click(step.x, step.y);
+  } else if (step.kind === "choose") {
+    await clickByName(page, step.name);
+  } else if (step.kind === "drag") {
+    await page.mouse.move(step.fromX, step.fromY);
+    await page.mouse.down();
+    await page.mouse.move(step.toX, step.toY, { steps: DRAG_STEPS });
+    await page.mouse.up();
   } else if (step.kind === "type") {
     await page.keyboard.type(step.text);
   } else if (step.kind === "press") {
@@ -56,10 +70,12 @@ async function lookAtApp(commandLineArguments: readonly string[]): Promise<void>
       profile: `look${runTag}`,
       stateDir: path.join(scratchFolder, "state"),
       openFilePath,
+      openFolderPath:
+        options.openFolderPath === undefined ? undefined : path.resolve(options.openFolderPath),
     });
     try {
       const page = await app.firstWindow();
-      await page.waitForSelector(EDITOR_ROW_SELECTOR, { state: "attached" });
+      await page.waitForSelector(READY_WINDOW_SELECTOR, { state: "attached" });
       for (const step of options.steps) {
         await runStep(page, step);
       }
