@@ -262,6 +262,23 @@ export class EditorController {
     return this.applyLocalReplace(normalized.to, next, "");
   }
 
+  moveCaretTo(offset: number, extendSelection: boolean): void {
+    const head = snapToCodePointBoundary(this.text, offset);
+    this.setSelection(
+      createSelection(extendSelection ? this.replica.selection.anchor : head, head),
+    );
+  }
+
+  deleteTo(offset: number): boolean {
+    const { from, to } = normalizeSelection(this.replica.selection);
+    if (from !== to) {
+      return this.applyLocalReplace(from, to, "");
+    }
+    return (
+      offset !== from && this.applyLocalReplace(Math.min(from, offset), Math.max(from, offset), "")
+    );
+  }
+
   moveCaretHorizontal(direction: -1 | 1, extendSelection: boolean): void {
     const current = this.replica.selection;
     if (!extendSelection && current.anchor !== current.head) {

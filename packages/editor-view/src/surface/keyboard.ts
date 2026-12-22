@@ -1,44 +1,40 @@
-import { createSelection } from "@irudd-text/core";
 import type { EditorController } from "../editor-controller.ts";
+import { farKeyFor } from "./far-keys.ts";
 
 const PAGE_SCROLL_LINES = 20;
 
 export interface SurfaceKeyboardCallbacks {
   readonly controller: EditorController;
-  readonly onRevealSelection: () => void;
   readonly onRenderAndSync: (forceEditContextSync: boolean, reportViewportNow: boolean) => void;
   readonly onEnsureCaretVisible: () => void;
 }
 
+const IS_MAC = navigator.platform.toLowerCase().includes("mac");
+
 function isPrimaryModifier(event: KeyboardEvent): boolean {
-  const isMac = navigator.platform.toLowerCase().includes("mac");
-  return isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  return IS_MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 }
 
 function isAltGrChord(event: KeyboardEvent): boolean {
   return event.getModifierState("AltGraph") || (event.ctrlKey && event.altKey);
 }
 
-function handleDocumentBoundaryKey(
-  event: KeyboardEvent,
-  callbacks: SurfaceKeyboardCallbacks,
-): void {
+function jumpOrDeleteFar(event: KeyboardEvent, callbacks: SurfaceKeyboardCallbacks): boolean {
   const { controller } = callbacks;
-  const key = event.key.toLowerCase();
-  if (key === "home") {
-    event.preventDefault();
-    const anchor = event.shiftKey ? controller.selection.anchor : 0;
-    controller.setSelection(createSelection(anchor, 0));
-    callbacks.onRevealSelection();
-    return;
+  const farKey = farKeyFor(event, IS_MAC);
+  if (!farKey) {
+    return false;
   }
-  if (key === "end") {
-    event.preventDefault();
-    const end = controller.text.length;
-    const anchor = event.shiftKey ? controller.selection.anchor : end;
-    controller.setSelection(createSelection(anchor, end));
-    callbacks.onRevealSelection();
+  event.preventDefault();
+  const target = farKey.goesTo(controller.text, controller.selection.head);
+  if (farKey.deletes) {
+    controller.deleteTo(target);
+  } else {
+    controller.moveCaretTo(target, event.shiftKey);
   }
+  callbacks.onEnsureCaretVisible();
+  callbacks.onRenderAndSync(true, false);
+  return true;
 }
 
 function handleNavigationOrEditKey(
@@ -113,11 +109,7 @@ export function handleSurfaceKeyDown(
   if (callbacks.controller.isComposing || event.isComposing || event.keyCode === 229) {
     return;
   }
-  if (isAltGrChord(event)) {
-    return;
-  }
-  if (isPrimaryModifier(event)) {
-    handleDocumentBoundaryKey(event, callbacks);
+  if (jumpOrDeleteFar(event, callbacks) || isAltGrChord(event) || isPrimaryModifier(event)) {
     return;
   }
   handleNavigationOrEditKey(event, callbacks);

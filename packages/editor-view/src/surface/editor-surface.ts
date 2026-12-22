@@ -249,7 +249,6 @@ export class EditorSurface {
     const onKeyDown = (event: KeyboardEvent): void => {
       handleSurfaceKeyDown(event, {
         controller: this.controller,
-        onRevealSelection: () => this.revealSelection(),
         onRenderAndSync: (force, reportNow) => this.renderAndSync(force, reportNow),
         onEnsureCaretVisible: () => {
           this.renderer.ensureOffsetVisible(this.controller.text, this.controller.selection.head);
