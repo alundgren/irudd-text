@@ -34,9 +34,12 @@ import {
   filePathToDocumentUri,
   normalizeTargetToFilePath,
 } from "../fs/uri.ts";
+import { searchFolder } from "../fs/folder-search.ts";
 import type {
   BufferReadResult,
   BufferSnapshot,
+  FolderSearchParams,
+  FolderSearchResult,
   PersistedFolderRecord,
   StructuredBufferEdit,
   UnsavedWork,
@@ -205,6 +208,12 @@ export class AuthorityService {
 
   listFolderFiles(folderPath: string, limit?: number): Promise<readonly string[]> {
     return this.run(listFolderFiles(folderPath, { limit }));
+  }
+
+  searchFolder(params: FolderSearchParams): Promise<FolderSearchResult> {
+    return this.run(
+      searchFolder(params, () => [...this.buffers.values()].filter((state) => isDirty(state))),
+    );
   }
 
   openFile(pathOrUri: string, options?: OpenFileOptions): Promise<OpenFileResult> {

@@ -9,6 +9,7 @@ import {
   AuthorityUnavailableError,
   BufferReadResultSchema,
   FolderRecordSchema,
+  FolderSearchResultSchema,
   OpenBufferSummarySchema,
   OpenFileResultSchema,
   ViewportSnapshotSchema,
@@ -57,6 +58,20 @@ const EditorOpenTool = Tool.make("editor_open", {
   }),
   failure: McpToolFailureSchema,
 });
+
+const FolderSearchTool = Tool.make("folder_search", {
+  description:
+    "Search text in a folder, including the user's unsaved edits, which a search on disk misses. Skips ignored and binary files. The query is plain text and ignores case unless regex or caseSensitive is true. Returns the first match on each line with a 1-based line and column; truncated means there are more matches than limit (500 by default). Pass a returned uri as filePath to editor_open to open it.",
+  parameters: Schema.Struct({
+    folderPath: Schema.String,
+    query: Schema.String,
+    regex: Schema.optionalKey(Schema.Boolean),
+    caseSensitive: Schema.optionalKey(Schema.Boolean),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  }),
+  success: FolderSearchResultSchema,
+  failure: McpToolFailureSchema,
+}).annotate(Tool.Readonly, true);
 
 const BufferReadTool = Tool.make("buffer_read", {
   description:
@@ -135,6 +150,7 @@ const EditorStateTool = Tool.make("editor_state", {
 
 export const EditorMcpToolkit = Toolkit.make(
   EditorOpenTool,
+  FolderSearchTool,
   BufferReadTool,
   BufferEditTool,
   BufferSaveTool,
@@ -244,6 +260,12 @@ export function createEditorMcpRegistrations(
 ): Layer.Layer<never, never, McpServer.McpServer> {
   const handlers = EditorMcpToolkit.toLayer({
     editor_open: (params) => handleEditorOpen(client, params),
+
+    folder_search: ({ folderPath, ...search }) =>
+      Effect.tryPromise({
+        try: () => client.call("searchFolder", { ...search, path: folderPath }),
+        catch: toToolFailure,
+      }),
 
     buffer_read: (params) =>
       Effect.tryPromise({

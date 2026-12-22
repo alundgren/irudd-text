@@ -47,6 +47,7 @@ export {
   AUTHORITY_API,
   BufferReadResultSchema,
   FolderRecordSchema,
+  FolderSearchResultSchema,
   OpenBufferSummarySchema,
   OpenFileResultSchema,
   ViewportSnapshotSchema,
