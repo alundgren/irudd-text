@@ -84,6 +84,35 @@ describe("searching a folder", () => {
     ]);
   });
 
+  it("finds unsaved text of a file that is gone from disk", async () => {
+    await writeFiles({ "gone.txt": "x\n" });
+    await openAndInsert("gone.txt", "typed ");
+    await fs.rm(path.join(folder, "gone.txt"));
+    expect((await authority.searchFolder({ path: folder, query: "typed" })).matches).toEqual([
+      { uri: uriOf("gone.txt"), line: 1, column: 1, text: "typed x" },
+    ]);
+  });
+
+  it("does not show the temporary file of a save in progress", async () => {
+    await writeFiles({ "a.txt": "needle\n", ".irudd-tmp-1-abc": "needle\n" });
+    expect((await authority.searchFolder({ path: folder, query: "needle" })).matches).toEqual([
+      { uri: uriOf("a.txt"), line: 1, column: 1, text: "needle" },
+    ]);
+  });
+
+  it("ends lines in the same place for Windows and Unix files", async () => {
+    await writeFiles({ "unix.txt": "hello\n", "windows.txt": "hello\r\n" });
+    const search = async (query: string) =>
+      (await authority.searchFolder({ path: folder, query, regex: true })).matches.map(
+        ({ uri, column }) => ({ uri, column }),
+      );
+    expect(await search("hello$")).toEqual([
+      { uri: uriOf("unix.txt"), column: 1 },
+      { uri: uriOf("windows.txt"), column: 1 },
+    ]);
+    expect(await search("o.$")).toEqual([]);
+  });
+
   it("treats the query as plain text unless asked for a regular expression", async () => {
     await writeFiles({ "a.txt": "a.c\nabc\nABC\n--files\n" });
     const linesFound = async (options: {
@@ -126,9 +155,11 @@ describe("searching a folder", () => {
     await expect(
       authority.searchFolder({ path: folder, query: "(", regex: true }),
     ).rejects.toMatchObject({ code: "invalid_search", message: expect.stringContaining("group") });
-    await expect(authority.searchFolder({ path: folder, query: "" })).rejects.toMatchObject({
-      code: "invalid_search",
-    });
+    for (const query of ["", "a\nb", "a\0b"]) {
+      await expect(authority.searchFolder({ path: folder, query })).rejects.toMatchObject({
+        code: "invalid_search",
+      });
+    }
     await expect(
       authority.searchFolder({ path: path.join(root, "missing"), query: "x" }),
     ).rejects.toMatchObject({ code: "file_not_found" });

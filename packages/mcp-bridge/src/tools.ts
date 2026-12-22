@@ -61,7 +61,7 @@ const EditorOpenTool = Tool.make("editor_open", {
 
 const FolderSearchTool = Tool.make("folder_search", {
   description:
-    "Search text in a folder, including the user's unsaved edits, which a search on disk misses. Skips ignored and binary files. The query is plain text and ignores case unless regex or caseSensitive is true. Returns the first match on each line with a 1-based line and column; truncated means there are more matches than limit (500 by default). Pass a returned uri as filePath to editor_open to open it.",
+    "Search text in a folder, given as an absolute path, including the user's unsaved edits, which a search on disk misses. Skips ignored and binary files. The query is a single line of plain text and ignores case unless regex or caseSensitive is true. Returns the first match on each line with a 1-based line and column; very long lines are shortened around the match. truncated means there are more matches than limit (500 by default, 5000 at most). Pass a returned uri as filePath to editor_open to open it.",
   parameters: Schema.Struct({
     folderPath: Schema.String,
     query: Schema.String,

@@ -12,6 +12,7 @@ import {
 } from "@irudd-text/core";
 import { toFileError, type AuthorityError } from "../authority-error.ts";
 
+export const TEMPORARY_FILE_PREFIX = ".irudd-tmp-";
 const UTF8_BOM_CHAR = "\uFEFF";
 const RENAME_RETRIES = 5;
 const RENAME_RETRY_DELAYS = Schedule.exponential("25 millis", 1.5);
@@ -140,7 +141,7 @@ const replaceFileContentAtomic = Effect.fnUntraced(function* (
   serialized: string,
 ): Effect.fn.Return<void, AuthorityError> {
   const { targetPath, existingMode } = yield* Effect.promise(() => resolveWriteTarget(filePath));
-  const tempName = `.irudd-tmp-${process.pid}-${crypto.randomBytes(6).toString("hex")}`;
+  const tempName = `${TEMPORARY_FILE_PREFIX}${process.pid}-${crypto.randomBytes(6).toString("hex")}`;
   const directory = path.dirname(targetPath);
   const tempPath = path.join(directory, tempName);
 

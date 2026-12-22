@@ -1,5 +1,6 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import * as Effect from "effect/Effect";
 import type { DocumentUri, Text } from "@irudd-text/core";
 import { AuthorityError } from "../authority-error.ts";
@@ -8,6 +9,7 @@ import type {
   FolderSearchParams,
   FolderSearchResult,
 } from "../ipc/authority-api.ts";
+import { TEMPORARY_FILE_PREFIX } from "./file-io.ts";
 import { inspectFolder } from "./folder-discovery.ts";
 import { runRipgrep } from "./ripgrep.ts";
 
@@ -15,7 +17,8 @@ const DEFAULT_MAX_MATCHES = 500;
 const MAX_ALLOWED_MATCHES = 5_000;
 const MAX_LINE_PREVIEW_LENGTH = 400;
 const PREVIEW_LENGTH_BEFORE_MATCH = 100;
-const VISIBLE_FILE_ARGS = ["--hidden", "--glob", "!.git"];
+const UNSAVED_FILES_SEARCHED_AT_ONCE = 8;
+const VISIBLE_FILE_ARGS = ["--hidden", "--glob", "!.git", "--glob", `!${TEMPORARY_FILE_PREFIX}*`];
 
 export interface UnsavedText {
   readonly uri: DocumentUri;
@@ -62,6 +65,7 @@ function toSearchMatch(uri: DocumentUri, match: RipgrepMatch["data"]): FolderSea
 function buildSearchArgs(params: FolderSearchParams): readonly string[] {
   return [
     "--json",
+    "--crlf",
     ...(params.regex ? [] : ["--fixed-strings"]),
     params.caseSensitive ? "--case-sensitive" : "--ignore-case",
     "--regexp",
@@ -70,7 +74,7 @@ function buildSearchArgs(params: FolderSearchParams): readonly string[] {
 }
 
 function validateSearch(params: FolderSearchParams): string | undefined {
-  if (params.query.length === 0 || /[\r\n]/.test(params.query)) {
+  if (params.query.length === 0 || /[\r\n\0]/.test(params.query)) {
     return "query must be a single line of text.";
   }
   const limit = params.limit ?? DEFAULT_MAX_MATCHES;
@@ -114,7 +118,9 @@ export const searchFolder = Effect.fnUntraced(function* (
     return "continue";
   };
 
-  const unsavedNotIgnored = new Set<DocumentUri>();
+  const unsavedNotIgnored = new Set(
+    [...unsavedUris].filter((uri) => !existsSync(fileURLToPath(uri))),
+  );
   if (unsaved.length > 0) {
     yield* runRipgrep({
       args: ["--files", ...VISIBLE_FILE_ARGS],
@@ -128,19 +134,24 @@ export const searchFolder = Effect.fnUntraced(function* (
       },
     });
   }
-  for (const { uri, text } of unsaved) {
-    if (unsavedNotIgnored.has(uri) && !truncated) {
-      yield* runRipgrep({
-        args: [...buildSearchArgs(params), "-"],
-        cwd: rootPath,
-        input: text.toString(),
-        onLine: (outputLine) => {
-          const match = parseMatch(outputLine);
-          return match ? collect(toSearchMatch(uri, match)) : "continue";
-        },
-      });
-    }
-  }
+  yield* Effect.forEach(
+    unsaved.filter(({ uri }) => unsavedNotIgnored.has(uri)),
+    ({ uri, text }) =>
+      Effect.suspend(() =>
+        truncated
+          ? Effect.void
+          : runRipgrep({
+              args: [...buildSearchArgs(params), "-"],
+              cwd: rootPath,
+              input: text.toString(),
+              onLine: (outputLine) => {
+                const match = parseMatch(outputLine);
+                return match ? collect(toSearchMatch(uri, match)) : "continue";
+              },
+            }),
+      ),
+    { concurrency: UNSAVED_FILES_SEARCHED_AT_ONCE, discard: true },
+  );
   if (!truncated) {
     yield* runRipgrep({
       args: [...buildSearchArgs(params), ...VISIBLE_FILE_ARGS, "."],
