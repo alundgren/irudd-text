@@ -373,6 +373,7 @@ describe("MCP stdio bridge lifecycle", () => {
         "buffer_save",
         "editor_open",
         "editor_state",
+        "folder_search",
       ]);
 
       const offlineState = await callTool(mcp, "editor_state");
@@ -415,6 +416,15 @@ describe("MCP stdio bridge lifecycle", () => {
           uri: uri as `file:${string}`,
           baseRev,
           changes: [{ from: 0, to: 5, insert: "LINE_ONE" }],
+        });
+
+        const found = await callTool(mcp, "folder_search", {
+          folderPath: workspaceDir,
+          query: "line_one",
+        });
+        expect(found.result?.["structuredContent"]).toEqual({
+          matches: [{ uri, line: 1, column: 1, text: "LINE_ONE" }],
+          truncated: false,
         });
 
         const disjointEdit = (

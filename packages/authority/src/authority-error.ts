@@ -5,6 +5,7 @@ export const AuthorityErrorCodeSchema = Schema.Literals([
   "buffer_still_open",
   "file_not_found",
   "file_access_failed",
+  "invalid_search",
   "invalid_target",
   "missing_tool",
 ]);

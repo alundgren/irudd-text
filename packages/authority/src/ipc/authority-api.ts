@@ -151,6 +151,26 @@ const UnsavedWorkSchema = Schema.Struct({
   unsavedSinceMs: Schema.Number,
 });
 
+const FolderSearchParamsSchema = Schema.Struct({
+  path: Schema.String,
+  query: Schema.String,
+  regex: Schema.optional(Schema.Boolean),
+  caseSensitive: Schema.optional(Schema.Boolean),
+  limit: Schema.optional(Schema.Number),
+});
+
+export const FolderSearchResultSchema = Schema.Struct({
+  matches: Schema.Array(
+    Schema.Struct({
+      uri: DocumentUriSchema,
+      line: Schema.Number,
+      column: Schema.Number,
+      text: Schema.String,
+    }),
+  ),
+  truncated: Schema.Boolean,
+});
+
 const BufferParamsSchema = Schema.Struct({ uri: DocumentUriSchema });
 
 export type PersistedFolderRecord = typeof FolderRecordSchema.Type;
@@ -162,6 +182,9 @@ export type BufferEditOutcome = typeof BufferEditOutcomeSchema.Type;
 export type SaveBufferResult = typeof SaveBufferResultSchema.Type;
 export type EditorStateSnapshot = typeof EditorStateSnapshotSchema.Type;
 export type UnsavedWork = typeof UnsavedWorkSchema.Type;
+export type FolderSearchParams = typeof FolderSearchParamsSchema.Type;
+export type FolderSearchResult = typeof FolderSearchResultSchema.Type;
+export type FolderSearchMatch = FolderSearchResult["matches"][number];
 export type StructuredBufferEdit = typeof StructuredBufferEditSchema.Type;
 
 const AUTHORITY_CALLS = {
@@ -175,6 +198,12 @@ const AUTHORITY_CALLS = {
     result: Schema.Array(Schema.String),
     safeToRepeat: true,
     run: (authority, { path, limit }) => authority.listFolderFiles(path, limit),
+  }),
+  searchFolder: defineCall({
+    params: FolderSearchParamsSchema,
+    result: FolderSearchResultSchema,
+    safeToRepeat: true,
+    run: (authority, params) => authority.searchFolder(params),
   }),
   openFile: defineCall({
     params: Schema.Struct({
