@@ -77,7 +77,6 @@ describe("unsaved work after a restart", () => {
       expect(opened).toMatchObject({ recoveredFromStore: true, dirty: true, readOnly: false });
       expect(authority.getBufferSnapshot(uri)?.content).toBe("abcon disk\n");
 
-      await fs.mkdir(path.dirname(filePath), { recursive: true });
       expect(await authority.saveBuffer(uri)).toMatchObject({ saved: true });
       expect(await fs.readFile(filePath, "utf8")).toBe("abcon disk\n");
 
@@ -86,6 +85,47 @@ describe("unsaved work after a restart", () => {
     });
     await withAuthority(async (authority) => {
       expect(authority.listUnsavedWork()).toEqual([]);
+    });
+  });
+
+  it("keeps the text of a missing file when it is edited back to what was saved", async () => {
+    const filePath = path.join(root, "notes.txt");
+    await leaveUnsavedWork(filePath);
+    await fs.rm(filePath);
+
+    await withAuthority(async (authority) => {
+      const { uri, rev } = await authority.openFile(filePath);
+      authority.applyRawChanges({
+        uri,
+        actorId: HUMAN_ACTOR_ID,
+        baseRev: rev,
+        changes: [{ from: 0, to: 3, insert: "" }],
+      });
+      expect(authority.getBufferSnapshot(uri)).toMatchObject({
+        content: "on disk\n",
+        summary: { dirty: true },
+      });
+    });
+    await withAuthority(async (authority) => {
+      const { uri } = await authority.openFile(filePath);
+      expect(authority.getBufferSnapshot(uri)?.content).toBe("on disk\n");
+    });
+  });
+
+  it("follows a file whose folder came back with other text", async () => {
+    const filePath = path.join(root, "folder", "notes.txt");
+    await leaveUnsavedWork(filePath);
+    await fs.rm(path.dirname(filePath), { recursive: true });
+
+    await withAuthority(async (authority) => {
+      const { uri } = await authority.openFile(filePath);
+      await fs.mkdir(path.dirname(filePath));
+      await fs.writeFile(filePath, "came back\n", "utf8");
+      expect(await authority.saveBuffer(uri)).toMatchObject({ saved: false, conflict: true });
+      await authority.resolveDiskConflict(uri, "reload_disk");
+
+      await fs.writeFile(filePath, "changed outside\n", "utf8");
+      await expect.poll(() => authority.getBufferSnapshot(uri)?.content).toBe("changed outside\n");
     });
   });
 
@@ -158,6 +198,32 @@ describe("closing the authority", () => {
   });
 });
 
+describe("discarding while the file is being opened", () => {
+  it("refuses, and the unsaved text is shown", async () => {
+    const filePath = path.join(root, "notes.txt");
+    await leaveUnsavedWork(filePath);
+    await withAuthority(async (authority) => {
+      const { uri } = authority.listUnsavedWork()[0]!;
+      const opening = authority.openFile(filePath);
+      expect(authority.listUnsavedWork()).toEqual([]);
+      expect(() => authority.discardUnsavedWork(uri)).toThrow("open");
+      await opening;
+      expect(authority.getBufferSnapshot(uri)?.content).toBe("abcon disk\n");
+    });
+  });
+
+  it.runIf(process.platform === "win32")("finds the work under another spelling", async () => {
+    await leaveUnsavedWork(path.join(root, "notes.txt"));
+    await withAuthority(async (authority) => {
+      const { uri } = authority.listUnsavedWork()[0]!;
+      authority.discardUnsavedWork(
+        uri.replace(/^file:\/\/\/(\w)/, (start) => start.toLowerCase()) as typeof uri,
+      );
+      expect(authority.listUnsavedWork()).toEqual([]);
+    });
+  });
+});
+
 describe("state database", () => {
   const databasePath = (): string => path.join(stateDir, "authority.sqlite");
 
@@ -186,6 +252,14 @@ describe("state database", () => {
     expect(after.prepare("PRAGMA user_version").get()).toEqual({ user_version: 9999 });
     expect(after.prepare("SELECT count(*) AS rows FROM recovery_edits").get()).toEqual({ rows: 2 });
     after.close();
+  });
+
+  it("recognizes a newer database even while the newer app is writing", () => {
+    const newer = new StateDatabase(databasePath());
+    newer.sqlite.exec("PRAGMA user_version = 9999; BEGIN IMMEDIATE;");
+    expect(() => new StateDatabase(databasePath())).toThrow("newer version");
+    newer.sqlite.exec("ROLLBACK");
+    newer.close();
   });
 
   it("merges piled-up edits in a sweep and keeps recording after it", () => {

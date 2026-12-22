@@ -140,11 +140,15 @@ const replaceFileContentAtomic = Effect.fnUntraced(function* (
 ): Effect.fn.Return<void, AuthorityError> {
   const { targetPath, existingMode } = yield* Effect.promise(() => resolveWriteTarget(filePath));
   const tempName = `.irudd-tmp-${process.pid}-${crypto.randomBytes(6).toString("hex")}`;
-  const tempPath = path.join(path.dirname(targetPath), tempName);
+  const directory = path.dirname(targetPath);
+  const tempPath = path.join(directory, tempName);
 
   yield* Effect.acquireUseRelease(
     Effect.tryPromise({
-      try: () => fs.open(tempPath, "wx", existingMode ?? 0o666),
+      try: async () => {
+        await fs.mkdir(directory, { recursive: true });
+        return fs.open(tempPath, "wx", existingMode ?? 0o666);
+      },
       catch: toFileError,
     }),
     (handle) =>

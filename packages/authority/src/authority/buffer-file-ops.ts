@@ -48,7 +48,7 @@ export const loadInitialFileState = Effect.fnUntraced(function* (
       content: recovered.content,
       lineEnding: recovered.lineEnding,
       hasBom: recovered.hasBom,
-      knownFileText: recovered.knownFileText,
+      knownFileText: Result.isSuccess(diskRead) ? recovered.knownFileText : "",
       initialRev: recovered.rev,
     });
     const state = Result.isSuccess(diskRead)
