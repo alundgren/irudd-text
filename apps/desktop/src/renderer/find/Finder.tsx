@@ -1,3 +1,4 @@
+import type { FolderSearchResult } from "@irudd-text/authority";
 import {
   Command,
   CommandEmpty,
@@ -13,9 +14,6 @@ import { useDesk, useDeskState, useStrip } from "../app/desk-context.ts";
 import type { FinderPage } from "../app/desk-window.ts";
 import { pathInFolder } from "../files/file-names.ts";
 import { findByName, type NameFound } from "../files/find-by-name.ts";
-import type { DesktopBridge } from "../../ipc.contract.ts";
-
-type FolderSearchResult = Awaited<ReturnType<DesktopBridge["searchFolder"]>>;
 
 const MOST_NAMES_SHOWN = 60;
 const MOST_LINES_SHOWN = 300;

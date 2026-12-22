@@ -56,8 +56,10 @@ export {
   type AuthorityParams,
   type BufferReadResult,
   type BufferSnapshot,
+  type FolderSearchResult,
   type PersistedFolderRecord,
   type StructuredBufferEdit,
+  type UnsavedWork,
 } from "./ipc/authority-api.ts";
 export { IPC_PROTOCOL_VERSION } from "./ipc/protocol.ts";
 export {
