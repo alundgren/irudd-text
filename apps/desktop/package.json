@@ -16,10 +16,17 @@
     "@irudd-text/authority": "workspace:*",
     "@irudd-text/core": "workspace:*",
     "@irudd-text/editor-view": "workspace:*",
-    "markdown-it": "catalog:"
+    "@ui-sdk/core": "catalog:",
+    "@ui-sdk/react": "catalog:",
+    "effect": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
     "electron": "catalog:",
     "vite": "catalog:"
   }
