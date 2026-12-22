@@ -8,7 +8,10 @@ import {
 } from "../ipc.contract.ts";
 import { startAuthorityHost, type AuthorityHost } from "./authority-host.ts";
 import { registerIpcHandlers } from "./ipc-handlers.ts";
+import { describeAgentSetup } from "./agent-setup.ts";
 import { buildApplicationMenuTemplate } from "./application-menu.ts";
+import { MarkPictures } from "./mark-pictures.ts";
+import { PreviewFiles, registerPreviewScheme } from "./preview-protocol.ts";
 import {
   createLockedMainWindow,
   createShellSenderGuard,
@@ -19,6 +22,7 @@ const APP_ROOT = path.resolve(import.meta.dirname, "../..");
 const DAEMON_ENTRY = fileURLToPath(import.meta.resolve("@irudd-text/authority/daemon"));
 const PRELOAD_PATH = path.join(APP_ROOT, "dist/preload/preload.cjs");
 const RENDERER_HTML_PATH = path.join(APP_ROOT, "dist/renderer/index.html");
+const AGENT_SHIM_PATH = path.resolve(APP_ROOT, "../../packages/mcp-bridge/src/bin/mcp-shim.ts");
 const SHELL_URL = pathToFileURL(RENDERER_HTML_PATH).href;
 
 let mainWindow: BrowserWindow | undefined;
@@ -34,19 +38,17 @@ function sendToRenderer<EventName extends ShellEventName>(
   }
 }
 
-async function openInitialBuffer(host: AuthorityHost): Promise<void> {
-  const initialFile = process.env["IRUDD_OPEN_FILE"];
-  if (initialFile) {
-    try {
-      await host.client.call("openFile", { path: initialFile });
-      return;
-    } catch {
-      process.stderr.write(`Could not open initial file: ${initialFile}\n`);
+async function openFromEnvironment(host: AuthorityHost): Promise<void> {
+  const targets = [
+    ["openFolder", process.env["IRUDD_OPEN_FOLDER"]],
+    ["openFile", process.env["IRUDD_OPEN_FILE"]],
+  ] as const;
+  for (const [method, target] of targets) {
+    if (target) {
+      await host.client.call(method, { path: target }).catch(() => {
+        process.stderr.write(`Could not open: ${target}\n`);
+      });
     }
-  }
-  const existingState = await host.client.call("getEditorState", {});
-  if (existingState.buffers.length === 0) {
-    await host.client.call("createUntitled", {});
   }
 }
 
@@ -80,9 +82,14 @@ async function boot(): Promise<void> {
   });
   authorityHost = host;
 
-  await openInitialBuffer(host);
+  await openFromEnvironment(host);
+  const previews = new PreviewFiles(host);
+  previews.install();
   registerIpcHandlers({
     host,
+    previews,
+    pictures: new MarkPictures(host.endpoint.stateDir, () => mainWindow),
+    agentSetup: describeAgentSetup({ shimPath: AGENT_SHIM_PATH, env: process.env }),
     getMainWindow: () => mainWindow,
     assertShellSender: createShellSenderGuard({
       shellUrl: SHELL_URL,
@@ -122,6 +129,7 @@ app.on("window-all-closed", () => {
   app.quit();
 });
 
+registerPreviewScheme();
 void boot().catch((error: unknown) => {
   const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
   process.stderr.write(`${message}\n`);

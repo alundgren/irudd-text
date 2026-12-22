@@ -4,7 +4,7 @@ import { buildApplicationMenuTemplate } from "../apps/desktop/src/main/applicati
 import {
   menuActionForKeyChord,
   type KeyChord,
-} from "../apps/desktop/src/renderer/shell-shortcuts.ts";
+} from "../apps/desktop/src/renderer/session/shell-shortcuts.ts";
 
 function chord(key: string, modifiers: Partial<Omit<KeyChord, "key">> = {}): KeyChord {
   return { key, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...modifiers };

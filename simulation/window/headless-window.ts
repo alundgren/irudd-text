@@ -3,12 +3,14 @@ import {
   type DesktopBridge,
   type ForwardedAuthorityCalls,
   type ForwardedAuthorityMethod,
+  type ShellCalls,
 } from "@irudd-text/desktop/src/ipc.contract.ts";
 import {
   DesktopSession,
   type DesktopSessionStatus,
-  type MountSurfaceOptions,
-} from "@irudd-text/desktop/src/renderer/desktop-session.ts";
+} from "@irudd-text/desktop/src/renderer/session/desktop-session.ts";
+import type { MountSurfaceOptions } from "@irudd-text/desktop/src/renderer/session/open-file.ts";
+import type { DocumentUri } from "@irudd-text/core";
 import type { EditorController } from "@irudd-text/editor-view";
 
 export function forwardAuthorityCalls(
@@ -23,18 +25,30 @@ export function forwardAuthorityCalls(
   return calls as unknown as ForwardedAuthorityCalls;
 }
 
+export const SHELL_CALLS_THAT_CHOOSE_NOTHING: ShellCalls = {
+  openFileDialog: () => Promise.resolve(null),
+  openFolderDialog: () => Promise.resolve(null),
+  saveUntitledFile: () => Promise.resolve(null),
+  takePictures: () => Promise.resolve([]),
+  getPreviewUrl: () => Promise.resolve(null),
+  openLink: () => Promise.resolve(),
+  getAgentSetup: () => Promise.resolve({ claudeCommand: "", codexCommand: "", otherClients: "" }),
+};
+
 export class HeadlessWindow {
   readonly session: DesktopSession;
-  private mountedSurface: MountSurfaceOptions | undefined;
+  private readonly mountedSurfaces = new Map<DocumentUri, MountSurfaceOptions>();
   private latestStatus: DesktopSessionStatus | undefined;
 
-  constructor(options: { readonly bridge: DesktopBridge; readonly onMount?: () => void }) {
+  constructor(options: {
+    readonly bridge: DesktopBridge;
+    readonly onViewportReportDue?: () => void;
+  }) {
     this.session = new DesktopSession({
       bridge: options.bridge,
       mountSurface: (surface) => {
         const { controller } = surface;
-        this.mountedSurface = surface;
-        options.onMount?.();
+        this.mountedSurfaces.set(controller.uri, surface);
         return {
           focus: () => undefined,
           receiveCommit: (commit) => {
@@ -45,7 +59,11 @@ export class HeadlessWindow {
           },
           revealSelection: () => undefined,
           refresh: () => undefined,
-          destroy: () => undefined,
+          reportViewport: () => options.onViewportReportDue?.(),
+          textChanged: () => undefined,
+          destroy: () => {
+            this.mountedSurfaces.delete(controller.uri);
+          },
         };
       },
       onStatusChange: (status) => {
@@ -55,11 +73,12 @@ export class HeadlessWindow {
   }
 
   get surface(): MountSurfaceOptions | undefined {
-    return this.mountedSurface;
+    const uri = this.session.activeFile?.uri;
+    return uri === undefined ? undefined : this.mountedSurfaces.get(uri);
   }
 
   get controller(): EditorController | undefined {
-    return this.mountedSurface?.controller;
+    return this.surface?.controller;
   }
 
   get status(): DesktopSessionStatus | undefined {

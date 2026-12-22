@@ -1,0 +1,294 @@
+import type { DocumentUri } from "@irudd-text/core";
+import type { AuthorityEvent } from "@irudd-text/authority";
+import type { DesktopBridge, MenuAction } from "../../ipc.contract.ts";
+import {
+  OpenFile,
+  formatError,
+  type FileEvent,
+  type FileStatus,
+  type JumpTarget,
+  type MountSurfaceOptions,
+  type MountedEditorSurface,
+} from "./open-file.ts";
+
+export interface DesktopSessionStatus {
+  readonly uri: DocumentUri | undefined;
+  readonly dirty: boolean;
+  readonly hasDiskConflict: boolean;
+  readonly authorityDisconnected: boolean;
+  readonly message: string;
+}
+
+export interface DesktopSessionOptions {
+  readonly bridge: DesktopBridge;
+  readonly mountSurface: (options: MountSurfaceOptions) => MountedEditorSurface;
+  readonly onStatusChange: (status: DesktopSessionStatus) => void;
+  readonly onFileStatusChange?: ((status: FileStatus) => void) | undefined;
+  readonly onFileShown?: ((uri: DocumentUri, target: JumpTarget | undefined) => void) | undefined;
+  readonly onFileClosed?: ((uri: DocumentUri) => void) | undefined;
+  readonly onOtherEvent?: ((event: AuthorityEvent) => void) | undefined;
+  readonly onOtherMenuAction?: ((action: MenuAction) => void) | undefined;
+}
+
+interface FileBeingLoaded {
+  readonly loaded: Promise<OpenFile | undefined>;
+  readonly eventsMeanwhile: FileEvent[];
+}
+
+export class DesktopSession {
+  private readonly options: DesktopSessionOptions;
+  private readonly bridge: DesktopBridge;
+  private readonly sessionPrefix = `win-${Math.random().toString(36).slice(2, 10)}`;
+  private readonly unsubscribers: Array<() => void> = [];
+  private readonly files = new Map<DocumentUri, OpenFile>();
+  private readonly loading = new Map<DocumentUri, FileBeingLoaded>();
+  private activeUri: DocumentUri | undefined;
+  private authorityLostReason: string | undefined;
+  private message = "";
+  private showSequence = 0;
+  private filesOpened = 0;
+  private latestShow: Promise<void> = Promise.resolve();
+
+  constructor(options: DesktopSessionOptions) {
+    this.options = options;
+    this.bridge = options.bridge;
+    this.unsubscribers.push(
+      this.bridge.onAuthorityEvent((event) => this.handleAuthorityEvent(event)),
+      this.bridge.onAuthorityLost((reason) => this.handleAuthorityLost(reason)),
+      this.bridge.onMenuAction((action) => this.runMenuAction(action)),
+    );
+  }
+
+  get activeFile(): OpenFile | undefined {
+    return this.activeUri === undefined ? undefined : this.files.get(this.activeUri);
+  }
+
+  fileAt(uri: DocumentUri): OpenFile | undefined {
+    return this.files.get(uri);
+  }
+
+  async init(fallbackUri?: DocumentUri): Promise<void> {
+    const showsBeforeInit = this.showSequence;
+    const state = await this.bridge.getEditorState({});
+    const uri = state.activeUri ?? fallbackUri ?? state.buffers[0]?.uri;
+    if (this.showSequence === showsBeforeInit && uri) {
+      await this.mountBuffer(uri);
+      return;
+    }
+    await this.latestShow;
+  }
+
+  dispose(): void {
+    for (const unsubscribe of this.unsubscribers.splice(0)) {
+      unsubscribe();
+    }
+    for (const file of this.files.values()) {
+      file.destroy();
+    }
+    this.files.clear();
+  }
+
+  async openFileDialog(): Promise<void> {
+    await this.askAuthority(() => this.bridge.openFileDialog());
+  }
+
+  async createUntitled(): Promise<void> {
+    await this.askAuthority(() => this.bridge.createUntitled({}));
+  }
+
+  async save(): Promise<void> {
+    await this.activeFile?.save();
+  }
+
+  async undo(): Promise<void> {
+    await this.activeFile?.runHistoryAction("undo");
+  }
+
+  async redo(): Promise<void> {
+    await this.activeFile?.runHistoryAction("redo");
+  }
+
+  async resolveDiskConflict(resolution: "keep_buffer" | "reload_disk"): Promise<void> {
+    await this.activeFile?.resolveDiskConflict(resolution);
+  }
+
+  selectAll(): void {
+    this.activeFile?.selectAll();
+  }
+
+  mountBuffer(uri: DocumentUri, jumpTarget?: JumpTarget): Promise<void> {
+    this.latestShow = this.showBuffer(uri, jumpTarget);
+    return this.latestShow;
+  }
+
+  makeActive(uri: DocumentUri): void {
+    const file = this.files.get(uri);
+    if (file && this.activeUri !== uri) {
+      this.showSequence++;
+      this.moveActiveTo(uri);
+      file.surface.reportViewport();
+      this.reportStatus(file.status.message);
+    }
+  }
+
+  load(uri: DocumentUri): Promise<OpenFile | undefined> {
+    const known = this.files.get(uri);
+    if (known) {
+      return Promise.resolve(known);
+    }
+    const alreadyLoading = this.loading.get(uri);
+    if (alreadyLoading) {
+      return alreadyLoading.loaded;
+    }
+    const entry: FileBeingLoaded = { eventsMeanwhile: [], loaded: this.fetchFile(uri) };
+    this.loading.set(uri, entry);
+    return entry.loaded;
+  }
+
+  forget(uri: DocumentUri): void {
+    const file = this.files.get(uri);
+    if (!file) {
+      return;
+    }
+    this.files.delete(uri);
+    file.destroy();
+    if (this.activeUri === uri) {
+      this.activeUri = undefined;
+      this.reportStatus("");
+    }
+  }
+
+  runMenuAction(action: MenuAction): void {
+    switch (action) {
+      case "open":
+        void this.openFileDialog();
+        return;
+      case "new":
+        void this.createUntitled();
+        return;
+      case "save":
+        void this.save();
+        return;
+      case "undo":
+        void this.undo();
+        return;
+      case "redo":
+        void this.redo();
+        return;
+      case "selectAll":
+        this.selectAll();
+        return;
+      default:
+        this.options.onOtherMenuAction?.(action);
+    }
+  }
+
+  private async showBuffer(uri: DocumentUri, jumpTarget?: JumpTarget): Promise<void> {
+    if (this.authorityLostReason !== undefined) {
+      return;
+    }
+    const token = ++this.showSequence;
+    const file = await this.load(uri);
+    if (!file || token !== this.showSequence) {
+      return;
+    }
+    this.moveActiveTo(uri);
+    this.options.onFileShown?.(uri, jumpTarget);
+    file.jumpTo(jumpTarget ?? {});
+    file.surface.focus();
+    file.surface.reportViewport();
+    this.reportStatus(file.status.message);
+  }
+
+  private moveActiveTo(uri: DocumentUri): void {
+    const left = this.activeFile;
+    this.activeUri = uri;
+    if (left && left.uri !== uri && left.controller.isComposing) {
+      left.controller.endComposition();
+    }
+  }
+
+  private async fetchFile(uri: DocumentUri): Promise<OpenFile | undefined> {
+    try {
+      const snapshot = await this.bridge.getBufferSnapshot({ uri });
+      if (!snapshot) {
+        return undefined;
+      }
+      const file = new OpenFile({
+        bridge: this.bridge,
+        uri,
+        snapshot,
+        sessionPrefix: `${this.sessionPrefix}-${++this.filesOpened}`,
+        mountSurface: this.options.mountSurface,
+        onStatusChange: (status) => this.handleFileStatus(status),
+        isActive: () => this.activeUri === uri,
+      });
+      this.files.set(uri, file);
+      if (this.authorityLostReason !== undefined) {
+        file.loseAuthority(this.authorityLostReason);
+      }
+      for (const event of this.loading.get(uri)?.eventsMeanwhile ?? []) {
+        file.handleEvent(event);
+      }
+      return file;
+    } finally {
+      this.loading.delete(uri);
+    }
+  }
+
+  private async askAuthority(ask: () => Promise<unknown>): Promise<void> {
+    if (this.authorityLostReason !== undefined) {
+      return;
+    }
+    try {
+      await ask();
+    } catch (error) {
+      this.reportStatus(formatError(error));
+    }
+  }
+
+  private reportStatus(message: string): void {
+    this.message = message;
+    const status = this.activeFile?.status;
+    this.options.onStatusChange({
+      uri: this.activeUri,
+      dirty: status?.dirty ?? false,
+      hasDiskConflict: status?.hasDiskConflict ?? false,
+      authorityDisconnected: this.authorityLostReason !== undefined,
+      message: this.message,
+    });
+  }
+
+  private handleFileStatus(status: FileStatus): void {
+    this.options.onFileStatusChange?.(status);
+    if (status.uri === this.activeUri) {
+      this.reportStatus(status.message);
+    }
+  }
+
+  private handleAuthorityLost(reason: string): void {
+    this.authorityLostReason = reason;
+    for (const file of this.files.values()) {
+      file.loseAuthority(reason);
+    }
+    this.reportStatus(reason);
+  }
+
+  private handleAuthorityEvent(event: AuthorityEvent): void {
+    if (event.kind === "active_buffer_changed") {
+      void this.mountBuffer(event.uri, { line: event.line, column: event.column });
+      return;
+    }
+    if (event.kind === "buffer_closed") {
+      this.forget(event.uri);
+      this.options.onFileClosed?.(event.uri);
+      return;
+    }
+    if (!("uri" in event)) {
+      this.options.onOtherEvent?.(event);
+      return;
+    }
+    this.loading.get(event.uri)?.eventsMeanwhile.push(event);
+    this.files.get(event.uri)?.handleEvent(event);
+  }
+}

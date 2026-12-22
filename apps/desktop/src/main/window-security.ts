@@ -1,4 +1,9 @@
 import { BrowserWindow, session, type IpcMainInvokeEvent } from "electron";
+import { PREVIEW_SCHEME } from "../ipc.contract.ts";
+
+const TOP_BAR_HEIGHT = 46;
+const TOP_BAR_COLOR = "#3a3530";
+const TOP_BAR_BUTTON_COLOR = "#eee9de";
 
 export interface LockedMainWindowOptions {
   readonly preloadPath: string;
@@ -28,8 +33,18 @@ export function createShellSenderGuard(options: {
 
 export function createLockedMainWindow(options: LockedMainWindowOptions): BrowserWindow {
   const win = new BrowserWindow({
-    width: 1_100,
-    height: 760,
+    width: 1_360,
+    height: 860,
+    minWidth: 480,
+    minHeight: 360,
+    backgroundColor: TOP_BAR_COLOR,
+    titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "hidden",
+    titleBarOverlay: {
+      color: TOP_BAR_COLOR,
+      symbolColor: TOP_BAR_BUTTON_COLOR,
+      height: TOP_BAR_HEIGHT,
+    },
+    autoHideMenuBar: true,
     show: !options.headlessTest,
     paintWhenInitiallyHidden: options.headlessTest,
     webPreferences: {
@@ -44,6 +59,11 @@ export function createLockedMainWindow(options: LockedMainWindowOptions): Browse
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (event, targetUrl) => {
     if (targetUrl !== options.shellUrl) {
+      event.preventDefault();
+    }
+  });
+  win.webContents.on("will-frame-navigate", (event) => {
+    if (!event.isMainFrame && !event.url.startsWith(`${PREVIEW_SCHEME}:`)) {
       event.preventDefault();
     }
   });

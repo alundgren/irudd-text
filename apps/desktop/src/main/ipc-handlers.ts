@@ -1,10 +1,14 @@
-import type { AuthorityParams } from "@irudd-text/authority";
-import { dialog, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
+import * as Schema from "effect/Schema";
+import { DocumentUriSchema, type AuthorityParams } from "@irudd-text/authority";
+import { dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import type { AuthorityHost } from "./authority-host.ts";
+import type { MarkPictures } from "./mark-pictures.ts";
+import type { PreviewFiles } from "./preview-protocol.ts";
 import {
   FORWARDED_AUTHORITY_CHANNEL_PREFIX,
   FORWARDED_AUTHORITY_METHODS,
   SHELL_CALL_CHANNELS,
+  type AgentSetup,
   type ShellCalls,
 } from "../ipc.contract.ts";
 
@@ -12,10 +16,36 @@ export interface RegisterIpcHandlersOptions {
   readonly host: AuthorityHost;
   readonly getMainWindow: () => BrowserWindow | undefined;
   readonly assertShellSender: (event: IpcMainInvokeEvent) => void;
+  readonly previews: PreviewFiles;
+  readonly pictures: MarkPictures;
+  readonly agentSetup: AgentSetup;
 }
 
+const LINK_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
+const decodeUriParams = Schema.decodeUnknownSync(Schema.Struct({ uri: DocumentUriSchema }));
+const decodeLinkParams = Schema.decodeUnknownSync(Schema.Struct({ url: Schema.String }));
+const decodePictureParams = Schema.decodeUnknownSync(
+  Schema.Struct({
+    areas: Schema.Array(
+      Schema.Struct({
+        x: Schema.Finite,
+        y: Schema.Finite,
+        width: Schema.Finite,
+        height: Schema.Finite,
+      }),
+    ),
+  }),
+);
+
 export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
-  const { host, getMainWindow, assertShellSender } = options;
+  const { host, getMainWindow, assertShellSender, previews, pictures, agentSetup } = options;
+  const choosePath = async (kind: "openFile" | "openDirectory"): Promise<string | undefined> => {
+    const windowRef = getMainWindow();
+    const { canceled, filePaths } = windowRef
+      ? await dialog.showOpenDialog(windowRef, { properties: [kind] })
+      : await dialog.showOpenDialog({ properties: [kind] });
+    return canceled ? undefined : filePaths[0];
+  };
   const handleFromShell = (channel: string, respond: (args: unknown[]) => unknown): void => {
     ipcMain.handle(channel, (event, ...args: unknown[]) => {
       assertShellSender(event);
@@ -31,16 +61,32 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
 
   const shellCalls: ShellCalls = {
     openFileDialog: async () => {
-      const windowRef = getMainWindow();
-      const dialogResult = windowRef
-        ? await dialog.showOpenDialog(windowRef, { properties: ["openFile"] })
-        : await dialog.showOpenDialog({ properties: ["openFile"] });
-      const selected = dialogResult.filePaths[0];
-      if (dialogResult.canceled || !selected) {
-        return null;
-      }
-      return host.client.call("openFile", { path: selected });
+      const selected = await choosePath("openFile");
+      return selected === undefined ? null : host.client.call("openFile", { path: selected });
     },
+    openFolderDialog: async () => {
+      const selected = await choosePath("openDirectory");
+      return selected === undefined ? null : host.client.call("openFolder", { path: selected });
+    },
+    saveUntitledFile: async (params) => {
+      const { uri } = decodeUriParams(params);
+      const windowRef = getMainWindow();
+      const { canceled, filePath } = windowRef
+        ? await dialog.showSaveDialog(windowRef, {})
+        : await dialog.showSaveDialog({});
+      return canceled || !filePath
+        ? null
+        : host.client.call("saveUntitledAs", { uri, path: filePath });
+    },
+    takePictures: (params) => pictures.take(decodePictureParams(params).areas),
+    getPreviewUrl: (params) => previews.urlFor(decodeUriParams(params).uri),
+    openLink: async (params) => {
+      const url = new URL(decodeLinkParams(params).url);
+      if (LINK_PROTOCOLS.has(url.protocol)) {
+        await shell.openExternal(url.href);
+      }
+    },
+    getAgentSetup: () => Promise.resolve(agentSetup),
   };
   for (const [method, channel] of Object.entries(SHELL_CALL_CHANNELS)) {
     handleFromShell(channel, (args): unknown =>

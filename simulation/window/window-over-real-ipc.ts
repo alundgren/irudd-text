@@ -6,7 +6,7 @@ import { type DesktopBridge, type MenuAction } from "@irudd-text/desktop/src/ipc
 import type {
   DesktopSession,
   DesktopSessionStatus,
-} from "@irudd-text/desktop/src/renderer/desktop-session.ts";
+} from "@irudd-text/desktop/src/renderer/session/desktop-session.ts";
 import {
   AuthorityIpcClient,
   AuthorityService,
@@ -16,7 +16,11 @@ import {
   type OpenBufferSummary,
 } from "@irudd-text/authority";
 import type { EditorController } from "@irudd-text/editor-view";
-import { HeadlessWindow, forwardAuthorityCalls } from "./headless-window.ts";
+import {
+  HeadlessWindow,
+  SHELL_CALLS_THAT_CHOOSE_NOTHING,
+  forwardAuthorityCalls,
+} from "./headless-window.ts";
 
 const WAIT_TIMEOUT_MS = 2_000;
 const WAIT_POLL_INTERVAL_MS = 5;
@@ -112,6 +116,7 @@ export async function startWindowOverRealIpc(options: {
   );
   const bridge: DesktopBridge = {
     ...forwardedCalls,
+    ...SHELL_CALLS_THAT_CHOOSE_NOTHING,
     applyRawChanges: (payload) => {
       if (nextEditFailure) {
         const failure = nextEditFailure;

@@ -1,7 +1,7 @@
 import type { AuthorityEvent, BufferSnapshot, EditorStateSnapshot } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
 import type { DesktopBridge } from "@irudd-text/desktop/src/ipc.contract.ts";
-import type { DesktopSessionStatus } from "@irudd-text/desktop/src/renderer/desktop-session.ts";
+import type { DesktopSessionStatus } from "@irudd-text/desktop/src/renderer/session/desktop-session.ts";
 import { waitForPendingWork } from "../engine/delivery-scheduler.ts";
 import { HeadlessWindow } from "./headless-window.ts";
 

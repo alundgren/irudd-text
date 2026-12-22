@@ -1,0 +1,292 @@
+import {
+  HUMAN_ACTOR_ID,
+  type ChangeSet,
+  type DocumentUri,
+  type SelectionRange,
+  type ViewportSnapshot,
+} from "@irudd-text/core";
+import type { AuthorityEvent, BufferSnapshot } from "@irudd-text/authority";
+import { EditorController, type IncomingCommit } from "@irudd-text/editor-view";
+import type { DesktopBridge } from "../../ipc.contract.ts";
+
+export interface FileStatus {
+  readonly uri: DocumentUri;
+  readonly dirty: boolean;
+  readonly hasDiskConflict: boolean;
+  readonly readOnly: boolean;
+  readonly message: string;
+}
+
+export interface JumpTarget {
+  readonly line?: number | undefined;
+  readonly column?: number | undefined;
+}
+
+export interface MountedEditorSurface {
+  focus(): void;
+  receiveCommit(commit: IncomingCommit): void;
+  resync(content: string, rev: number, selection?: SelectionRange): void;
+  revealSelection(align?: "nearest" | "center"): void;
+  refresh(): void;
+  reportViewport(): void;
+  textChanged(change: ChangeSet | undefined): void;
+  destroy(): void;
+}
+
+export interface MountSurfaceOptions {
+  readonly controller: EditorController;
+  readonly onSelectionChange: (selection: SelectionRange) => void;
+  readonly onViewportChange: (viewport: ViewportSnapshot) => void;
+}
+
+export interface OpenFileOptions {
+  readonly bridge: DesktopBridge;
+  readonly uri: DocumentUri;
+  readonly snapshot: BufferSnapshot;
+  readonly sessionPrefix: string;
+  readonly mountSurface: (options: MountSurfaceOptions) => MountedEditorSurface;
+  readonly onStatusChange: (status: FileStatus) => void;
+  readonly isActive: () => boolean;
+}
+
+export type FileEvent = Extract<AuthorityEvent, { readonly uri: DocumentUri }>;
+
+export function formatError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export class OpenFile {
+  readonly uri: DocumentUri;
+  readonly controller: EditorController;
+  readonly surface: MountedEditorSurface;
+  private readonly options: OpenFileOptions;
+  private dirty: boolean;
+  private conflict: boolean;
+  private authorityLost = false;
+  private message = "";
+  private resyncInFlight: Promise<void> | undefined;
+
+  constructor(options: OpenFileOptions) {
+    const { uri, snapshot } = options;
+    this.options = options;
+    this.uri = uri;
+    this.dirty = snapshot.summary.dirty;
+    this.conflict = snapshot.summary.hasDiskConflict;
+    this.controller = this.createController(snapshot);
+    this.surface = options.mountSurface({
+      controller: this.controller,
+      onSelectionChange: (selection) => {
+        void options.bridge.updateSelection({ uri, selection }).catch(() => undefined);
+      },
+      onViewportChange: (viewport) => {
+        if (options.isActive()) {
+          void options.bridge.updateViewport(viewport).catch(() => undefined);
+        }
+      },
+    });
+    this.report("");
+  }
+
+  get status(): FileStatus {
+    return {
+      uri: this.uri,
+      dirty: this.dirty,
+      hasDiskConflict: this.conflict,
+      readOnly: this.controller.readOnly,
+      message: this.message,
+    };
+  }
+
+  jumpTo(target: JumpTarget): void {
+    if (target.line === undefined) {
+      this.surface.revealSelection("nearest");
+      return;
+    }
+    this.controller.moveToLineColumn(target.line, target.column ?? 1);
+    this.surface.revealSelection("center");
+  }
+
+  loseAuthority(reason: string): void {
+    this.authorityLost = true;
+    this.controller.setReadOnly(true);
+    this.report(reason);
+  }
+
+  async save(): Promise<void> {
+    if (this.authorityLost) {
+      return;
+    }
+    await this.controller.whenSettled();
+    await this.reportFailure(async () => {
+      if (this.uri.startsWith("untitled:")) {
+        await this.options.bridge.saveUntitledFile({ uri: this.uri });
+        return;
+      }
+      const result = await this.options.bridge.saveBuffer({ uri: this.uri });
+      if (result.saved) {
+        this.report("Saved");
+      } else {
+        this.report(result.conflict ? "Disk conflict" : (result.error ?? "Save failed"));
+      }
+    });
+  }
+
+  async runHistoryAction(direction: "undo" | "redo"): Promise<void> {
+    if (this.authorityLost) {
+      return;
+    }
+    await this.controller.enqueueOrderedAction(async () => {
+      if (!this.authorityLost) {
+        await this.reportFailure(async () => {
+          await this.options.bridge[direction]({ uri: this.uri });
+        });
+      }
+    });
+  }
+
+  async resolveDiskConflict(resolution: "keep_buffer" | "reload_disk"): Promise<void> {
+    if (!this.authorityLost) {
+      await this.reportFailure(async () => {
+        await this.options.bridge.resolveDiskConflict({ uri: this.uri, resolution });
+      });
+    }
+  }
+
+  selectAll(): void {
+    this.controller.selectAll();
+    this.surface.refresh();
+  }
+
+  handleEvent(event: FileEvent): void {
+    switch (event.kind) {
+      case "buffer_committed":
+        this.receiveCommit(event);
+        return;
+      case "disk_conflict":
+        this.conflict = true;
+        this.report("Disk conflict");
+        return;
+      case "buffer_status_changed":
+        this.dirty = event.dirty;
+        this.conflict = event.hasDiskConflict;
+        this.setReadOnly(event.readOnly);
+        this.report("");
+        return;
+      case "buffer_saved":
+        this.dirty = event.dirty;
+        this.conflict = false;
+        this.report("Saved");
+        return;
+      default:
+    }
+  }
+
+  resync(): Promise<void> {
+    if (this.authorityLost) {
+      return Promise.resolve();
+    }
+    this.resyncInFlight ??= this.fetchAgain().finally(() => {
+      this.resyncInFlight = undefined;
+    });
+    return this.resyncInFlight;
+  }
+
+  destroy(): void {
+    this.surface.destroy();
+  }
+
+  private async fetchAgain(): Promise<void> {
+    await this.reportFailure(async () => {
+      const snapshot = await this.options.bridge.getBufferSnapshot({ uri: this.uri });
+      if (!snapshot) {
+        return;
+      }
+      this.dirty = snapshot.summary.dirty;
+      this.conflict = snapshot.summary.hasDiskConflict;
+      this.setReadOnly(snapshot.summary.readOnly);
+      this.surface.resync(snapshot.content, snapshot.summary.rev, snapshot.selection);
+      this.report("");
+    });
+  }
+
+  private async reportFailure(work: () => Promise<void>): Promise<void> {
+    try {
+      await work();
+    } catch (error) {
+      this.report(formatError(error));
+    }
+  }
+
+  private report(message: string): void {
+    this.message = message;
+    this.options.onStatusChange(this.status);
+  }
+
+  private setReadOnly(readOnly: boolean): void {
+    this.controller.setReadOnly(this.authorityLost || readOnly);
+  }
+
+  private receiveCommit(
+    event: Extract<AuthorityEvent, { readonly kind: "buffer_committed" }>,
+  ): void {
+    this.dirty = event.dirty;
+    this.conflict = event.hasDiskConflict;
+    this.setReadOnly(event.readOnly);
+    this.surface.receiveCommit({
+      rev: event.rev,
+      clientEditId: event.clientEditId,
+      changes: event.changes,
+    });
+    const wasTypedHere = event.clientEditId?.startsWith(`${this.options.sessionPrefix}-`) === true;
+    if (
+      event.actorId === HUMAN_ACTOR_ID &&
+      !wasTypedHere &&
+      !this.controller.hasUnconfirmedLocalEdits &&
+      !this.controller.isComposing
+    ) {
+      this.controller.setSelection(event.humanSelection);
+      this.surface.revealSelection("nearest");
+    }
+    this.report("");
+  }
+
+  private createController(snapshot: BufferSnapshot): EditorController {
+    const { bridge, uri, sessionPrefix } = this.options;
+    const controller: EditorController = new EditorController({
+      uri,
+      content: snapshot.content,
+      rev: snapshot.summary.rev,
+      selection: snapshot.selection,
+      readOnly: snapshot.summary.readOnly,
+      sessionPrefix,
+      onTextChange: (change) => {
+        this.surface.textChanged(change);
+      },
+      onSendEdit: (outbound) => {
+        void bridge
+          .applyRawChanges({
+            uri,
+            baseRev: outbound.baseRev,
+            changes: outbound.changes,
+            clientEditId: outbound.clientEditId,
+            selectionAfter: controller.selection,
+            groupable: true,
+          })
+          .then((outcome) => {
+            if (!outcome.applied) {
+              this.report(outcome.error ?? "Edit rejected; resyncing");
+              void this.resync();
+            }
+          })
+          .catch((error: unknown) => {
+            this.report(formatError(error));
+            void this.resync();
+          });
+      },
+      onRequestResync: () => {
+        void this.resync();
+      },
+    });
+    return controller;
+  }
+}

@@ -1,19 +1,65 @@
-import type { AuthorityCalls, AuthorityEvent, OpenFileResult } from "@irudd-text/authority";
+import type {
+  AuthorityCalls,
+  AuthorityEvent,
+  OpenFileResult,
+  PersistedFolderRecord,
+} from "@irudd-text/authority";
+import type { DocumentUri } from "@irudd-text/core";
 
-export type MenuAction = "new" | "open" | "save" | "undo" | "redo" | "selectAll";
+export type MenuAction =
+  | "new"
+  | "open"
+  | "openFolder"
+  | "save"
+  | "close"
+  | "undo"
+  | "redo"
+  | "selectAll"
+  | "find"
+  | "findInFolder"
+  | "goToFile"
+  | "toggleFiles"
+  | "toggleDrawer"
+  | "sendMarks"
+  | "toggleRead"
+  | "zoomIn"
+  | "zoomOut"
+  | "nextSheet"
+  | "previousSheet";
 
 export const MENU_ACTION_ACCELERATORS = {
   new: ["CmdOrCtrl+N"],
   open: ["CmdOrCtrl+O"],
+  openFolder: ["CmdOrCtrl+Shift+O"],
   save: ["CmdOrCtrl+S"],
+  close: ["CmdOrCtrl+W"],
   undo: ["CmdOrCtrl+Z"],
   redo: ["CmdOrCtrl+Shift+Z", "CmdOrCtrl+Y"],
   selectAll: ["CmdOrCtrl+A"],
+  find: ["CmdOrCtrl+F"],
+  findInFolder: ["CmdOrCtrl+Shift+F"],
+  goToFile: ["CmdOrCtrl+P"],
+  toggleFiles: ["CmdOrCtrl+B"],
+  toggleDrawer: ["CmdOrCtrl+,"],
+  sendMarks: ["CmdOrCtrl+Enter"],
+  toggleRead: ["CmdOrCtrl+E"],
+  zoomIn: ["CmdOrCtrl+Plus", "CmdOrCtrl+="],
+  zoomOut: ["CmdOrCtrl+-"],
+  nextSheet: ["CmdOrCtrl+PageDown"],
+  previousSheet: ["CmdOrCtrl+PageUp"],
 } as const satisfies Record<MenuAction, readonly [string, ...string[]]>;
 
 export const FORWARDED_AUTHORITY_METHODS = [
   "getEditorState",
+  "openFolder",
+  "listFolderFiles",
+  "searchFolder",
+  "openFile",
   "createUntitled",
+  "closeBuffer",
+  "leaveBuffer",
+  "listUnsavedWork",
+  "discardUnsavedWork",
   "getBufferSnapshot",
   "applyRawChanges",
   "saveBuffer",
@@ -22,6 +68,15 @@ export const FORWARDED_AUTHORITY_METHODS = [
   "resolveDiskConflict",
   "updateSelection",
   "updateViewport",
+  "loadDesk",
+  "loadStrip",
+  "saveStrip",
+  "saveSettings",
+  "askQuestion",
+  "askAgain",
+  "wipeQuestion",
+  "wipeMarks",
+  "removeScene",
 ] as const satisfies readonly (keyof AuthorityCalls)[];
 
 export const FORWARDED_AUTHORITY_CHANNEL_PREFIX = "irudd:authority:";
@@ -30,12 +85,43 @@ export type ForwardedAuthorityMethod = (typeof FORWARDED_AUTHORITY_METHODS)[numb
 
 export type ForwardedAuthorityCalls = Pick<AuthorityCalls, ForwardedAuthorityMethod>;
 
+export const PREVIEW_SCHEME = "irudd-preview";
+
+export interface PictureArea {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface AgentSetup {
+  readonly claudeCommand: string;
+  readonly codexCommand: string;
+  readonly otherClients: string;
+}
+
 export interface ShellCalls {
   readonly openFileDialog: () => Promise<OpenFileResult | null>;
+  readonly openFolderDialog: () => Promise<PersistedFolderRecord | null>;
+  readonly saveUntitledFile: (params: {
+    readonly uri: DocumentUri;
+  }) => Promise<OpenFileResult | null>;
+  readonly takePictures: (params: {
+    readonly areas: readonly PictureArea[];
+  }) => Promise<readonly string[]>;
+  readonly getPreviewUrl: (params: { readonly uri: DocumentUri }) => Promise<string | null>;
+  readonly openLink: (params: { readonly url: string }) => Promise<void>;
+  readonly getAgentSetup: () => Promise<AgentSetup>;
 }
 
 export const SHELL_CALL_CHANNELS = {
   openFileDialog: "irudd:shell:openFileDialog",
+  openFolderDialog: "irudd:shell:openFolderDialog",
+  saveUntitledFile: "irudd:shell:saveUntitledFile",
+  takePictures: "irudd:shell:takePictures",
+  getPreviewUrl: "irudd:shell:getPreviewUrl",
+  openLink: "irudd:shell:openLink",
+  getAgentSetup: "irudd:shell:getAgentSetup",
 } as const satisfies Record<keyof ShellCalls, string>;
 
 export interface ShellEventPayloads {

@@ -132,6 +132,7 @@ describe("desktop session against a real in-process authority", () => {
       path: editor.filePath("other.txt"),
       line: 3,
       column: 2,
+      activate: true,
     });
     await waitUntil("the editor shows the other file", () =>
       editor.editorText().startsWith("first"),

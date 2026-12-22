@@ -8,7 +8,7 @@ import {
 } from "@irudd-text/authority";
 import { HUMAN_ACTOR_ID, type DocumentUri } from "@irudd-text/core";
 import type { DesktopBridge, MenuAction } from "@irudd-text/desktop/src/ipc.contract.ts";
-import type { DesktopSessionStatus } from "@irudd-text/desktop/src/renderer/desktop-session.ts";
+import type { DesktopSessionStatus } from "@irudd-text/desktop/src/renderer/session/desktop-session.ts";
 import {
   startAuthorityOnScheduledDisk,
   type AuthorityOnScheduledDisk,
@@ -18,7 +18,11 @@ import { waitForPendingWork } from "../engine/delivery-scheduler.ts";
 import { BrokenRule, quote, requireRule } from "../engine/rules.ts";
 import { ScheduledWire } from "../fakes/scheduled-wire.ts";
 import { startSimulatedClock, type SimulatedClock } from "../fakes/simulated-clock.ts";
-import { HeadlessWindow, forwardAuthorityCalls } from "./headless-window.ts";
+import {
+  HeadlessWindow,
+  SHELL_CALLS_THAT_CHOOSE_NOTHING,
+  forwardAuthorityCalls,
+} from "./headless-window.ts";
 import { WindowModel } from "./model.ts";
 import { WINDOW_WORLD_FILE_COUNT, type WindowStep } from "./steps.ts";
 
@@ -98,7 +102,7 @@ export class WindowWorld {
 
     const window = new HeadlessWindow({
       bridge: world.createBridge(),
-      onMount: () => {
+      onViewportReportDue: () => {
         world.viewportReportIsDue = true;
       },
     });
@@ -314,7 +318,7 @@ export class WindowWorld {
     const { wire } = this;
     return {
       ...forwardAuthorityCalls((method, params) => wire.callFromRenderer(method, params)),
-      openFileDialog: () => Promise.resolve(null),
+      ...SHELL_CALLS_THAT_CHOOSE_NOTHING,
       onAuthorityEvent: (listener) => wire.onEventForRenderer(listener),
       onMenuAction: (listener) => {
         this.menuListeners.add(listener);
