@@ -1,5 +1,6 @@
 import {
   createSelection,
+  normalizeSelection,
   type ChangeSet,
   type OutboundLocalEdit,
   type SelectionRange,
@@ -9,7 +10,7 @@ import { selectionFitsInWindow, type EditContextWindow } from "../edit-window.ts
 import { EditorController, type IncomingCommit } from "../editor-controller.ts";
 import { SyntaxLines } from "../syntax/line-states.ts";
 import type { Language } from "../syntax/tokens.ts";
-import type { FoundText } from "../viewport/highlights.ts";
+import type { FoundText, TextSpan } from "../viewport/highlights.ts";
 import { PooledLineRenderer } from "../viewport/line-pool.ts";
 import { EditContextBinding, type CompositionRange } from "./edit-context.ts";
 import { handleSurfaceKeyDown } from "./keyboard.ts";
@@ -134,6 +135,29 @@ export class EditorSurface {
   revealSelection(align: "nearest" | "center" = "nearest"): void {
     this.renderer.ensureOffsetVisible(this.controller.text, this.controller.selection.head, align);
     this.renderAndSync(false, true);
+  }
+
+  get selectedText(): { readonly selection: TextSpan; readonly text: string } {
+    return {
+      selection: normalizeSelection(this.controller.selection),
+      text: this.controller.getSelectedText(),
+    };
+  }
+
+  select(span: TextSpan): void {
+    this.controller.setSelection(createSelection(span.from, span.to));
+    this.revealSelection();
+  }
+
+  reveal(offset: number): void {
+    this.renderer.ensureOffsetVisible(this.controller.text, offset);
+    this.renderAndSync(false, true);
+  }
+
+  replaceSelectedText(text: string): void {
+    this.controller.replaceSelection(text);
+    this.renderer.ensureOffsetVisible(this.controller.text, this.controller.selection.head);
+    this.renderAndSync(true, false);
   }
 
   refresh(): void {
