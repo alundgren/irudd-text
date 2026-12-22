@@ -1,5 +1,6 @@
 import type { SelectionRange, Text } from "@irudd-text/core";
 import type { SyntaxLines } from "../syntax/line-states.ts";
+import { gutterColumnsFor, setGutterColumns, styleGutter } from "./gutter.ts";
 import { HighlightPainter, type FoundText } from "./highlights.ts";
 import { HORIZONTAL_REVEAL_MARGIN_PX, computeRevealScrollLeft } from "./horizontal-reveal.ts";
 import { drawnScaleOf, hitTestTextPointToOffset, measureTextOffsetRect } from "./text-geometry.ts";
@@ -24,6 +25,7 @@ export class PooledLineRenderer {
   private readonly pool: PooledRow[] = [];
   private readonly activeByLine = new Map<number, PooledRow>();
   private lastTotalHeight = 0;
+  private lastGutterColumns = 0;
   private pendingHorizontalRevealOffset: number | undefined;
   private lastVisibleRange: VisibleLineRange = {
     firstVisibleLine: 1,
@@ -102,6 +104,11 @@ export class PooledLineRenderer {
     if (totalHeight !== this.lastTotalHeight) {
       this.spacer.style.height = `${totalHeight}px`;
       this.lastTotalHeight = totalHeight;
+    }
+    const gutterColumns = gutterColumnsFor(text.lines);
+    if (gutterColumns !== this.lastGutterColumns) {
+      setGutterColumns(this.rowsLayer, gutterColumns);
+      this.lastGutterColumns = gutterColumns;
     }
 
     const effectiveScrollTop = Math.max(0, this.host.scrollTop - this.spacer.offsetTop);
@@ -219,11 +226,7 @@ export class PooledLineRenderer {
 
       const gutter = document.createElement("span");
       gutter.className = "irudd-editor-gutter";
-      gutter.style.display = "inline-block";
-      gutter.style.minWidth = "4ch";
-      gutter.style.paddingRight = "1ch";
-      gutter.style.textAlign = "right";
-      gutter.style.userSelect = "none";
+      styleGutter(gutter);
 
       const content = document.createElement("span");
       content.className = "irudd-editor-line-text";

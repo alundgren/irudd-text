@@ -21,6 +21,7 @@ export { EditorSurface, type EditorSurfaceOptions } from "./surface/editor-surfa
 export { languageForName } from "./syntax/languages.ts";
 export { SyntaxLines } from "./syntax/line-states.ts";
 export { TOKEN_KINDS, type Language, type Token, type TokenKind } from "./syntax/tokens.ts";
+export { gutterColumnsFor } from "./viewport/gutter.ts";
 export type { FoundText, TextSpan } from "./viewport/highlights.ts";
 export { computeRevealScrollLeft } from "./viewport/horizontal-reveal.ts";
 export { PooledLineRenderer } from "./viewport/line-pool.ts";

@@ -93,6 +93,21 @@ async function expectCaretStaysInViewOnLongLine(page: Page, sheet: Locator): Pro
   });
 }
 
+async function expectTextStartsInOneColumn(sheet: Locator, line: number): Promise<void> {
+  const rows = sheet.locator(".irudd-editor-row:visible");
+  await sheet.locator(".text-host").evaluate((host, lineAbove) => {
+    const rowHeight = host.querySelector(".irudd-editor-row")!.clientHeight;
+    host.scrollTop = lineAbove * rowHeight;
+  }, line - 5);
+  await waitForCondition(async () =>
+    (await rows.locator(".irudd-editor-gutter").allTextContents()).includes(String(line)),
+  );
+  const starts = await rows
+    .locator(".irudd-editor-line-text")
+    .evaluateAll((texts) => texts.map((text) => (text as HTMLElement).offsetLeft));
+  expect(new Set(starts).size).toBe(1);
+}
+
 describe("Electron 46 desktop shell E2E", () => {
   it.concurrent("handles rapid edit+save, hit-test padding, Enter, undo after agent edit, IME queueing, disk conflict, and 5k-line virtualization", async () => {
     const root = await makeTempDir("irudd-desktop-e2e-");
@@ -219,6 +234,7 @@ describe("Electron 46 desktop shell E2E", () => {
         });
         return read.lines[0]?.text === "AT500 line-500-content";
       });
+      await expectTextStartsInOneColumn(bigSheet, 1_000);
 
       await page.keyboard.press(`${MOD_KEY}+a`);
       await page.keyboard.press("Backspace");

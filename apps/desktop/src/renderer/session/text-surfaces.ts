@@ -1,10 +1,14 @@
 import type { ChangeSet, DocumentUri } from "@irudd-text/core";
-import { EditorSurface, languageForName, type FoundText } from "@irudd-text/editor-view";
+import {
+  EditorSurface,
+  gutterColumnsFor,
+  languageForName,
+  type FoundText,
+} from "@irudd-text/editor-view";
 import { fileNameOf } from "../files/file-names.ts";
 import type { TextGrid } from "../glass/mark-geometry.ts";
 import type { MountSurfaceOptions, MountedEditorSurface } from "./open-file.ts";
 
-const GUTTER_COLUMNS = 4;
 const LINE_HEIGHT_PER_TEXT_SIZE = 1.57;
 const SPACE_BELOW_TEXT = 160;
 const MAX_LINES_MEASURED = 4_000;
@@ -89,8 +93,7 @@ export class TextSurfaces {
         text: controller.text,
         lineHeight: lineHeightFor(this.textSize),
         columnWidth: this.columnWidth,
-        textLeft:
-          (Math.max(GUTTER_COLUMNS, String(controller.text.lines).length) + 1) * this.columnWidth,
+        textLeft: gutterColumnsFor(controller.text.lines) * this.columnWidth,
       }),
     });
     return {
