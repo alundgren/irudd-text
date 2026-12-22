@@ -1,0 +1,341 @@
+.strip {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: clip;
+  background: radial-gradient(
+    120% 90% at 30% -10%,
+    color-mix(in srgb, var(--desk) 84%, #fff),
+    var(--desk) 45%,
+    var(--desk-deep)
+  );
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.strip[data-dragging],
+.strip[data-dragging] * {
+  cursor: grabbing !important;
+}
+
+.world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.sheet {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 50% 0;
+}
+
+.sheet[data-held] {
+  z-index: 3;
+}
+
+.paper {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+  border-radius: 5px;
+  background: linear-gradient(
+    170deg,
+    color-mix(in srgb, var(--sheet) 90%, #fff),
+    var(--sheet) 35%,
+    var(--sheet-shade)
+  );
+  box-shadow:
+    inset 0 1.5px 0 var(--edge),
+    0 1px 2px rgb(0 0 0 / 0.42),
+    0 7px 14px rgb(0 0 0 / 0.26),
+    0 24px 42px rgb(0 0 0 / 0.3);
+}
+
+.sheet[data-held] .paper {
+  box-shadow:
+    inset 0 1.5px 0 var(--edge),
+    0 3px 5px rgb(0 0 0 / 0.36),
+    0 24px 34px rgb(0 0 0 / 0.36),
+    0 60px 90px rgb(0 0 0 / 0.4);
+}
+
+.sheet[data-loose] .paper {
+  border-radius: 5px 26px 5px 5px;
+}
+
+.sheet-top {
+  flex: none;
+}
+
+.sheet header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 8px 0 18px;
+  border-bottom: 1px solid var(--groove);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--edge) 60%, transparent);
+  cursor: grab;
+}
+
+.sheet h2 {
+  padding-right: 3px;
+  overflow: hidden;
+  font-size: 18px;
+  font-weight: 700;
+  font-stretch: 86%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet:not([data-active]) h2 {
+  font-weight: 580;
+}
+
+.sheet[data-loose] h2 {
+  font-style: italic;
+}
+
+.sheet-folder {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet-state {
+  flex: none;
+  color: var(--agent);
+  font-style: normal;
+  font-weight: 640;
+}
+
+.sheet-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+}
+
+.sheet-actions .key {
+  min-height: 28px;
+  padding: 0 10px;
+}
+
+.sheet-actions .choice {
+  background: rgb(0 0 0 / 0.1);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.26);
+}
+
+.sheet-actions .choice [data-slot="segmented-control-item"] {
+  min-height: 24px;
+  padding: 0 9px;
+}
+
+.sheet-question {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px 9px 18px;
+  background: color-mix(in srgb, var(--gold) 55%, var(--sheet));
+}
+
+.sheet-question p {
+  flex: 1 1 200px;
+  font-weight: 600;
+}
+
+.scene-note {
+  flex: none;
+  padding: 11px 18px 12px;
+  border-bottom: 1px solid var(--groove);
+  background: rgb(255 255 255 / 0.22);
+}
+
+.scene-note .page-text {
+  font: 460 16px/1.45 var(--reading-font);
+}
+
+.sheet-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.not-text {
+  padding: 30px 34px;
+  font: 17px/1.5 var(--reading-font);
+}
+
+.far-face {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  cursor: grab;
+}
+
+.far-text {
+  padding: 22px 20px;
+  transform-origin: 0 0;
+}
+
+.far-name {
+  display: block;
+  width: 100%;
+  padding: 0 0 8px;
+  border: 0;
+  background: none;
+  font-size: 19px;
+  font-weight: 720;
+  font-stretch: 80%;
+  line-height: 1.1;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.far-count {
+  display: block;
+  padding-top: 5px;
+  color: var(--you);
+  font-size: 14px;
+  font-weight: 640;
+  font-stretch: 100%;
+}
+
+.outline {
+  font-size: 14px;
+}
+
+.outline button {
+  width: 100%;
+  padding: 4px 0;
+  overflow: hidden;
+  border: 0;
+  border-top: 1px solid var(--groove);
+  background: none;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outline button:hover {
+  background: rgb(255 255 255 / 0.25);
+}
+
+.outline-empty {
+  color: var(--soft);
+}
+
+.line-picture {
+  position: absolute;
+  inset: 250px 40px auto;
+  display: block;
+  width: calc(100% - 80px);
+}
+
+.strip:not([data-distance="text"]) .sheet:not([data-live-page]) :is(.sheet-top, .sheet-body),
+.strip:not([data-distance="text"]) .sheet-top,
+.strip:not([data-distance="text"]) :is(.notes, .leaders, .find-bar, .sheet-question, .scene-note) {
+  visibility: hidden;
+}
+
+.strip:not([data-distance="text"]) .sheet[data-live-page] .sheet-body {
+  pointer-events: none;
+}
+
+.far-face[data-live-page] .far-text {
+  padding: 14px 16px;
+}
+
+.far-face[data-live-page] .far-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.far-face[data-live-page] .far-count {
+  display: inline;
+  padding-left: 9px;
+}
+
+.strip:not([data-distance="text"]) .sheet[data-live-page] .sheet-body {
+  margin-top: calc(var(--far-scale) * 50px - 44px);
+}
+
+.strip[data-reading] .sheet-top {
+  zoom: calc(1 / var(--zoom));
+}
+
+.rail {
+  position: absolute;
+  right: 14px;
+  bottom: 8px;
+  left: 14px;
+  display: flex;
+  gap: 3px;
+  height: 12px;
+  z-index: 4;
+}
+
+.rail button {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.34);
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.5);
+}
+
+.rail button:hover {
+  background: rgb(0 0 0 / 0.2);
+}
+
+.rail button[data-visible]::after {
+  position: absolute;
+  inset: 2px var(--to) 2px var(--from);
+  border-radius: 4px;
+  background: #b9b0a2;
+  content: "";
+}
+
+.rail button[aria-current][data-visible]::after {
+  background: var(--on-bar);
+}
+
+.empty-desk {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.empty-desk .key {
+  justify-content: space-between;
+  width: 250px;
+  min-height: 42px;
+  font-size: 15px;
+}
+
+kbd {
+  color: var(--soft);
+  font: 500 13px var(--window-font);
+}

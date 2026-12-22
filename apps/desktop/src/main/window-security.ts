@@ -33,8 +33,8 @@ export function createShellSenderGuard(options: {
 
 export function createLockedMainWindow(options: LockedMainWindowOptions): BrowserWindow {
   const win = new BrowserWindow({
-    width: 1_360,
-    height: 860,
+    width: 1_440,
+    height: 900,
     minWidth: 480,
     minHeight: 360,
     backgroundColor: TOP_BAR_COLOR,
@@ -53,6 +53,7 @@ export function createLockedMainWindow(options: LockedMainWindowOptions): Browse
       nodeIntegration: false,
       sandbox: true,
       backgroundThrottling: !options.headlessTest,
+      offscreen: options.headlessTest,
     },
   });
 

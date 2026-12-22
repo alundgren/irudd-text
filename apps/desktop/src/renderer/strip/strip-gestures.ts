@@ -1,0 +1,173 @@
+import type { DocumentUri } from "@irudd-text/core";
+import type { DeskWindow } from "../app/desk-window.ts";
+
+const DRAG_STARTS_AFTER = 4;
+const LINE_SCROLL_PIXELS = 30;
+const ZOOM_PER_PIXEL = 0.0032;
+const STILL_BEFORE_LETTING_GO_MS = 90;
+const LEFT_BUTTON = 0;
+const MIDDLE_BUTTON = 1;
+
+interface Press {
+  readonly pointerId: number;
+  readonly startX: number;
+  readonly startY: number;
+  readonly sheetUri: DocumentUri | undefined;
+  lastX: number;
+  lastY: number;
+  lastAt: number;
+  isDragging: boolean;
+}
+
+function sheetUriAt(target: Element): DocumentUri | undefined {
+  const sheet = target.closest<HTMLElement>("[data-sheet]");
+  return sheet?.dataset["sheet"] as DocumentUri | undefined;
+}
+
+function canScrollSideways(target: Element, distance: number): boolean {
+  const scroller = target.closest<HTMLElement>("[data-scrolls]");
+  if (!scroller) {
+    return false;
+  }
+  const room = scroller.scrollWidth - scroller.clientWidth;
+  return distance > 0 ? scroller.scrollLeft < room - 1 : scroller.scrollLeft > 0;
+}
+
+export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () => void {
+  const { stage } = desk;
+  let press: Press | undefined;
+  let justDragged = false;
+
+  const pressStarts = (event: PointerEvent): "sheet" | "desk" | undefined => {
+    const target = event.target as Element;
+    if (event.button === MIDDLE_BUTTON) {
+      return "desk";
+    }
+    if (event.button !== LEFT_BUTTON || target.closest("[data-over-desk]")) {
+      return undefined;
+    }
+    const isFar = stage.view.get().distance !== "text";
+    if (sheetUriAt(target) === undefined) {
+      return "desk";
+    }
+    const isOnControl = target.closest("button, input, textarea, [role='radiogroup']") !== null;
+    if (isFar) {
+      return "sheet";
+    }
+    return target.closest("[data-sheet-handle]") && !isOnControl ? "sheet" : undefined;
+  };
+
+  const onPointerDown = (event: PointerEvent): void => {
+    justDragged = false;
+    const kind = pressStarts(event);
+    if (press || kind === undefined) {
+      return;
+    }
+    press = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      sheetUri: kind === "sheet" ? sheetUriAt(event.target as Element) : undefined,
+      lastX: event.clientX,
+      lastY: event.clientY,
+      lastAt: event.timeStamp,
+      isDragging: false,
+    };
+    if (kind === "desk") {
+      event.preventDefault();
+      stage.hold();
+    }
+  };
+
+  const onPointerMove = (event: PointerEvent): void => {
+    if (!press || event.pointerId !== press.pointerId) {
+      return;
+    }
+    const travelled = Math.hypot(event.clientX - press.startX, event.clientY - press.startY);
+    if (!press.isDragging && travelled < DRAG_STARTS_AFTER) {
+      return;
+    }
+    if (!press.isDragging) {
+      press.isDragging = true;
+      viewport.setPointerCapture(event.pointerId);
+      viewport.dataset["dragging"] = press.sheetUri === undefined ? "desk" : "sheet";
+      if (press.sheetUri !== undefined) {
+        desk.activateSheet(press.sheetUri);
+        stage.liftSheet(press.sheetUri, press.startX);
+      }
+    }
+    if (press.sheetUri === undefined) {
+      const seconds = (event.timeStamp - press.lastAt) / 1_000;
+      stage.dragDesk(event.clientX - press.lastX, event.clientY - press.lastY, seconds);
+    } else {
+      stage.carrySheet(event.clientX);
+    }
+    press.lastX = event.clientX;
+    press.lastY = event.clientY;
+    press.lastAt = event.timeStamp;
+  };
+
+  const onPointerEnd = (event: PointerEvent): void => {
+    if (!press || event.pointerId !== press.pointerId) {
+      return;
+    }
+    const { sheetUri, isDragging, lastAt } = press;
+    press = undefined;
+    delete viewport.dataset["dragging"];
+    justDragged = isDragging;
+    if (sheetUri === undefined) {
+      stage.letGo(isDragging && event.timeStamp - lastAt < STILL_BEFORE_LETTING_GO_MS);
+    } else if (isDragging) {
+      stage.dropSheet();
+    }
+  };
+
+  const onClick = (event: MouseEvent): void => {
+    if (justDragged) {
+      justDragged = false;
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+
+  const onWheel = (event: WheelEvent): void => {
+    const target = event.target as Element;
+    if (target.closest("[data-over-desk]")) {
+      return;
+    }
+    const unit = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 1 : LINE_SCROLL_PIXELS;
+    const down = event.deltaY * unit;
+    const across = event.deltaX * unit;
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+      stage.zoomBy(Math.exp(-down * ZOOM_PER_PIXEL), event.clientX, event.timeStamp);
+      return;
+    }
+    const isAcross = event.shiftKey || Math.abs(across) > Math.abs(down);
+    const isOverPage = stage.view.get().distance === "text" && target.closest("[data-pane]");
+    if (isOverPage && !isAcross) {
+      return;
+    }
+    const distance = Math.abs(across) > Math.abs(down) ? across : down;
+    if (isOverPage && canScrollSideways(target, distance)) {
+      return;
+    }
+    event.preventDefault();
+    stage.scrollSideways(distance, event.timeStamp);
+  };
+
+  viewport.addEventListener("pointerdown", onPointerDown);
+  viewport.addEventListener("pointermove", onPointerMove);
+  viewport.addEventListener("pointerup", onPointerEnd);
+  viewport.addEventListener("pointercancel", onPointerEnd);
+  viewport.addEventListener("click", onClick, true);
+  viewport.addEventListener("wheel", onWheel, { passive: false });
+  return () => {
+    viewport.removeEventListener("pointerdown", onPointerDown);
+    viewport.removeEventListener("pointermove", onPointerMove);
+    viewport.removeEventListener("pointerup", onPointerEnd);
+    viewport.removeEventListener("pointercancel", onPointerEnd);
+    viewport.removeEventListener("click", onClick, true);
+    viewport.removeEventListener("wheel", onWheel);
+  };
+}

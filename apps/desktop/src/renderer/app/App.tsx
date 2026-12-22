@@ -1,0 +1,63 @@
+import { Button } from "@ui-sdk/react/button";
+import type { ReactNode } from "react";
+import { Drawer } from "../drawer/DeskDrawer.tsx";
+import { FilesPanel } from "../files/FilesPanel.tsx";
+import { Finder } from "../find/Finder.tsx";
+import { Composer } from "../glass/Composer.tsx";
+import { shortcutText } from "../shared/shortcut-text.ts";
+import { StripView } from "../strip/StripView.tsx";
+import { useDesk, useDeskState, useStage, useStrip } from "./desk-context.ts";
+import { LinkQuestion } from "./LinkQuestion.tsx";
+import { Notices } from "./Notices.tsx";
+import { TopBar } from "./TopBar.tsx";
+
+function EmptyDesk(): ReactNode {
+  const desk = useDesk();
+  const folder = useDeskState((state) => state.folder);
+  const isReady = useDeskState((state) => state.isReady);
+  const hasSheets = useStrip((strip) => strip.sheets.length > 0);
+  if (!isReady || hasSheets) {
+    return null;
+  }
+  return (
+    <div className="empty-desk" data-over-desk>
+      <Button className="key" onClick={() => void desk.openFolderDialog()}>
+        Open folder <kbd>{shortcutText("openFolder")}</kbd>
+      </Button>
+      {folder && (
+        <Button className="key" onClick={() => desk.state.patch({ finderPage: "files" })}>
+          Go to a file <kbd>{shortcutText("goToFile")}</kbd>
+        </Button>
+      )}
+      <Button className="key" onClick={() => void desk.openFileDialog()}>
+        Open file <kbd>{shortcutText("open")}</kbd>
+      </Button>
+      <Button className="key" onClick={() => void desk.createFile()}>
+        New file <kbd>{shortcutText("new")}</kbd>
+      </Button>
+    </div>
+  );
+}
+
+export function App(): ReactNode {
+  const isReady = useDeskState((state) => state.isReady);
+  const filesOpen = useDeskState((state) => state.settings.filesOpen);
+  const calmMotion = useDeskState((state) => state.settings.calmMotion);
+  const isReading = useStage((stage) => stage.readingUri !== undefined);
+  return (
+    <div className="window" data-ready={isReady || undefined} data-calm={calmMotion || undefined}>
+      <TopBar />
+      <div className="desk-row">
+        {filesOpen && <FilesPanel isHidden={isReading} />}
+        <StripView>
+          <EmptyDesk />
+          <Notices />
+          <Composer />
+        </StripView>
+      </div>
+      <Finder />
+      <Drawer />
+      <LinkQuestion />
+    </div>
+  );
+}

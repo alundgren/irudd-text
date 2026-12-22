@@ -49,6 +49,7 @@ export function buildApplicationMenuTemplate(
         menuCommand("Find", "find"),
         menuCommand("Find in Folder", "findInFolder"),
         { type: "separator" },
+        menuCommand("Mark Selection", "markSelection"),
         menuCommand("Send Marks", "sendMarks"),
       ],
     },

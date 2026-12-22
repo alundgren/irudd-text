@@ -1,0 +1,123 @@
+import type { ChangeSet, DocumentUri } from "@irudd-text/core";
+import { EditorSurface, languageForName, type FoundText } from "@irudd-text/editor-view";
+import { fileNameOf } from "../files/file-names.ts";
+import type { TextGrid } from "../glass/mark-geometry.ts";
+import type { MountSurfaceOptions, MountedEditorSurface } from "./open-file.ts";
+
+const GUTTER_COLUMNS = 4;
+const LINE_HEIGHT_PER_TEXT_SIZE = 1.57;
+const SPACE_BELOW_TEXT = 160;
+const MAX_LINES_MEASURED = 4_000;
+
+export interface TextSurface {
+  readonly host: HTMLElement;
+  readonly surface: EditorSurface;
+  readonly longestLine: number;
+  readonly isText: boolean;
+  readonly grid: () => TextGrid;
+}
+
+export interface TextSurfacesOptions {
+  readonly textSize: number;
+  readonly onTextChange: (uri: DocumentUri, change: ChangeSet | undefined) => void;
+}
+
+function lineHeightFor(textSize: number): number {
+  return Math.round(textSize * LINE_HEIGHT_PER_TEXT_SIZE);
+}
+
+export class TextSurfaces {
+  private readonly options: TextSurfacesOptions;
+  private readonly surfaces = new Map<DocumentUri, TextSurface>();
+  private textSize: number;
+  private measuredColumnWidth: number | undefined;
+
+  constructor(options: TextSurfacesOptions) {
+    this.options = options;
+    this.textSize = options.textSize;
+  }
+
+  get columnWidth(): number {
+    this.measuredColumnWidth ??= this.measureColumn();
+    return this.measuredColumnWidth;
+  }
+
+  at(uri: DocumentUri | undefined): TextSurface | undefined {
+    return uri === undefined ? undefined : this.surfaces.get(uri);
+  }
+
+  setTextSize(textSize: number): void {
+    this.textSize = textSize;
+    this.measuredColumnWidth = undefined;
+    document.documentElement.style.setProperty("--text-size", `${textSize}px`);
+    for (const { surface } of this.surfaces.values()) {
+      surface.setLineHeight(lineHeightFor(textSize));
+    }
+  }
+
+  setFoundText(uri: DocumentUri, found: FoundText | undefined): void {
+    this.surfaces.get(uri)?.surface.setFoundText(found);
+  }
+
+  readonly mount = (options: MountSurfaceOptions): MountedEditorSurface => {
+    const { controller } = options;
+    const { uri, text } = controller;
+    const name = fileNameOf(uri);
+    const host = document.createElement("div");
+    host.className = "text-host";
+    const surface = new EditorSurface({
+      ...options,
+      container: host,
+      lineHeight: lineHeightFor(this.textSize),
+      language: languageForName(name),
+      label: name,
+    });
+    surface.setSpaceBelow(SPACE_BELOW_TEXT);
+    let longestLine = 0;
+    let isText = true;
+    for (let line = 1; line <= Math.min(text.lines, MAX_LINES_MEASURED); line++) {
+      const content = text.line(line).text;
+      longestLine = Math.max(longestLine, content.length);
+      isText &&= !content.includes("\0");
+    }
+    this.surfaces.set(uri, {
+      host,
+      surface,
+      longestLine,
+      isText,
+      grid: () => ({
+        text: controller.text,
+        lineHeight: lineHeightFor(this.textSize),
+        columnWidth: this.columnWidth,
+        textLeft:
+          (Math.max(GUTTER_COLUMNS, String(controller.text.lines).length) + 1) * this.columnWidth,
+      }),
+    });
+    return {
+      focus: () => surface.focus(),
+      receiveCommit: (commit) => surface.receiveCommit(commit),
+      resync: (content, rev, selection) => surface.resync(content, rev, selection),
+      revealSelection: (align) => surface.revealSelection(align),
+      refresh: () => surface.refresh(),
+      reportViewport: () => surface.reportViewport(),
+      textChanged: (change) => {
+        surface.textChanged(change);
+        this.options.onTextChange(uri, change);
+      },
+      destroy: () => {
+        surface.destroy();
+        host.remove();
+        this.surfaces.delete(uri);
+      },
+    };
+  };
+
+  private measureColumn(): number {
+    const pen = document.createElement("canvas").getContext("2d");
+    if (!pen) {
+      return this.textSize * 0.6;
+    }
+    pen.font = `${this.textSize}px "JetBrains Mono Variable", Consolas, monospace`;
+    return pen.measureText("0".repeat(100)).width / 100;
+  }
+}

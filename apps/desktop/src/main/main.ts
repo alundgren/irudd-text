@@ -3,6 +3,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Menu, app, type BrowserWindow } from "electron";
 import {
   SHELL_EVENT_CHANNELS,
+  type MenuAction,
   type ShellEventName,
   type ShellEventPayloads,
 } from "../ipc.contract.ts";
@@ -12,6 +13,7 @@ import { describeAgentSetup } from "./agent-setup.ts";
 import { buildApplicationMenuTemplate } from "./application-menu.ts";
 import { MarkPictures } from "./mark-pictures.ts";
 import { PreviewFiles, registerPreviewScheme } from "./preview-protocol.ts";
+import { installTextMenu } from "./text-menu.ts";
 import {
   createLockedMainWindow,
   createShellSenderGuard,
@@ -38,17 +40,23 @@ function sendToRenderer<EventName extends ShellEventName>(
   }
 }
 
+async function openFolderFromEnvironment(host: AuthorityHost, folderPath: string): Promise<void> {
+  const { folderId } = await host.client.call("openFolder", { path: folderPath });
+  const strip = await host.client.call("loadStrip", { folderId });
+  await host.client.call("saveStrip", strip ?? { folderId, sheets: [], zoom: 1, drafts: [] });
+}
+
 async function openFromEnvironment(host: AuthorityHost): Promise<void> {
-  const targets = [
-    ["openFolder", process.env["IRUDD_OPEN_FOLDER"]],
-    ["openFile", process.env["IRUDD_OPEN_FILE"]],
-  ] as const;
-  for (const [method, target] of targets) {
-    if (target) {
-      await host.client.call(method, { path: target }).catch(() => {
-        process.stderr.write(`Could not open: ${target}\n`);
-      });
-    }
+  const reportFailure = (target: string) => (): void => {
+    process.stderr.write(`Could not open: ${target}\n`);
+  };
+  const folderPath = process.env["IRUDD_OPEN_FOLDER"];
+  if (folderPath) {
+    await openFolderFromEnvironment(host, folderPath).catch(reportFailure(folderPath));
+  }
+  const filePath = process.env["IRUDD_OPEN_FILE"];
+  if (filePath) {
+    await host.client.call("openFile", { path: filePath }).catch(reportFailure(filePath));
   }
 }
 
@@ -96,9 +104,10 @@ async function boot(): Promise<void> {
       getMainWindow: () => mainWindow,
     }),
   });
-  const menuTemplate = buildApplicationMenuTemplate((action) => {
+  const sendMenuAction = (action: MenuAction): void => {
     sendToRenderer("menuAction", action);
-  });
+  };
+  const menuTemplate = buildApplicationMenuTemplate(sendMenuAction);
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate));
 
   mainWindow = createLockedMainWindow({
@@ -109,6 +118,7 @@ async function boot(): Promise<void> {
       mainWindow = undefined;
     },
   });
+  installTextMenu(mainWindow, sendMenuAction);
   await mainWindow.loadURL(SHELL_URL);
 }
 

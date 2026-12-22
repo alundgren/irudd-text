@@ -23,6 +23,7 @@ export interface PlacedMark {
   readonly right: number;
   readonly top: number;
   readonly bottom: number;
+  readonly start: Point;
 }
 
 export function lineOfAnchor(text: Text, anchor: Anchor): number {
@@ -51,6 +52,7 @@ function boundsOf(points: readonly Point[]): Omit<PlacedMark, "path"> {
     right: Math.max(...xs),
     top: Math.min(...ys),
     bottom: Math.max(...ys),
+    start: points[0] ?? { x: 0, y: 0 },
   };
 }
 
@@ -192,4 +194,26 @@ export function stackNotes(
     nextFree = top + note.height + gap;
   }
   return tops;
+}
+
+export function boxAround(grid: TextGrid, selection: Anchor): readonly Point[] {
+  const first = grid.text.lineAt(Math.min(selection.from, selection.to));
+  const last = grid.text.lineAt(Math.max(selection.from, selection.to));
+  const isOneLine = first.number === last.number && selection.from !== selection.to;
+  let columns = 0;
+  for (let line = first.number; line <= last.number; line++) {
+    columns = Math.max(columns, grid.text.line(line).text.length);
+  }
+  const fromColumn = isOneLine ? Math.min(selection.from, selection.to) - first.from : 0;
+  const toColumn = isOneLine ? Math.max(selection.from, selection.to) - first.from : columns;
+  return [
+    {
+      x: grid.textLeft + (fromColumn - 0.5) * grid.columnWidth,
+      y: (first.number - 1) * grid.lineHeight + 1,
+    },
+    {
+      x: grid.textLeft + (Math.max(toColumn, fromColumn + 1) + 0.5) * grid.columnWidth,
+      y: last.number * grid.lineHeight - 1,
+    },
+  ];
 }

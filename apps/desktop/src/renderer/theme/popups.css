@@ -1,0 +1,224 @@
+.tip {
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: #26221e;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.4);
+  color: var(--on-bar);
+  font-size: 13px;
+}
+
+.menu {
+  min-width: 190px;
+  margin: 0;
+  padding: 5px;
+  border: 0;
+  border-radius: 10px;
+  background: linear-gradient(#e6e0d5, #d3ccbf);
+  box-shadow: var(--floating);
+  color: var(--ink);
+}
+
+.menu [role="menuitem"] {
+  padding: 6px 11px;
+  border-radius: 6px;
+  cursor: default;
+  outline: 0;
+}
+
+.menu [role="menuitem"]:is([data-highlighted], :focus-visible, :hover) {
+  background: var(--you);
+  color: #fff;
+}
+
+.menu [role="separator"] {
+  height: 1px;
+  margin: 5px 8px;
+  background: var(--groove);
+}
+
+.backdrop {
+  background: rgb(24 20 16 / 0.42);
+}
+
+.question,
+.finder {
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: linear-gradient(#e6e0d5, #d0c9bc);
+  box-shadow: var(--floating);
+  color: var(--ink);
+}
+
+.question {
+  position: fixed;
+  inset: 0;
+  height: fit-content;
+  margin: auto;
+  display: grid;
+  gap: 12px;
+  width: min(460px, calc(100vw - 40px));
+  padding: 20px;
+}
+
+.question h2 {
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.address {
+  font: 500 14px/1.5 var(--code-font);
+  overflow-wrap: anywhere;
+}
+
+.question-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.finder {
+  width: min(640px, calc(100vw - 40px));
+  position: fixed;
+  inset: 74px 0 auto;
+  margin: 0 auto;
+  overflow: clip;
+}
+
+.finder input {
+  width: 100%;
+  height: 52px;
+  padding: 0 20px;
+  border: 0;
+  border-bottom: 1px solid var(--groove);
+  outline: 0;
+  background: none;
+  font-size: 18px;
+}
+
+.finder input::placeholder {
+  color: var(--soft);
+  opacity: 1;
+}
+
+.found-list {
+  max-height: min(56vh, 520px);
+  padding: 6px;
+  overflow: auto;
+}
+
+.found-empty,
+.found-more {
+  padding: 14px 20px;
+  color: var(--soft);
+}
+
+.found-empty:empty {
+  display: none;
+}
+
+.found {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 14px;
+  border-radius: 7px;
+  cursor: default;
+}
+
+.found[data-highlighted] {
+  background: var(--you);
+  color: #fff;
+}
+
+.found-name {
+  flex: none;
+  font-weight: 620;
+}
+
+.found-folder {
+  overflow: hidden;
+  color: var(--soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.found[data-highlighted] :is(.found-folder, .found-number) {
+  color: #d9e2f3;
+}
+
+.found mark {
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+.found-file {
+  padding: 10px 14px 3px;
+  font-weight: 680;
+}
+
+.found-number {
+  flex: none;
+  width: 42px;
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.found-text {
+  overflow: hidden;
+  font: 480 13px/1.6 var(--code-font);
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.notices {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  display: grid;
+  justify-items: end;
+  gap: 9px;
+  max-width: calc(100% - 32px);
+  z-index: 6;
+}
+
+.strip:has(.composer[data-sending]) .notices {
+  visibility: hidden;
+}
+
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  max-width: 460px;
+  padding: 9px 9px 9px 15px;
+  border-radius: 12px;
+  background: linear-gradient(#e9e4d9, #d5cec1);
+  box-shadow: var(--floating);
+  cursor: auto;
+}
+
+.notice[data-scene] {
+  position: fixed;
+  bottom: 32px;
+  left: 50%;
+  flex-wrap: nowrap;
+  max-width: calc(100vw - 40px);
+  translate: -50%;
+}
+
+.notice p {
+  flex: 1 1 auto;
+  max-width: 320px;
+  overflow-wrap: anywhere;
+}
+
+.notice[data-problem] p {
+  color: var(--agent);
+  font-weight: 600;
+}

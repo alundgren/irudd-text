@@ -11,8 +11,13 @@ export const OUTLINE_DISTANCE_ZOOM = 0.33;
 export const SMALLEST_ZOOM = 0.12;
 
 const NARROWEST_TEXT = 640;
+const NARROWEST_READING = 320;
 const WIDEST_TEXT = 920;
 const TEXT_BESIDE_PAGE = 600;
+const BOTH_WIDTH = TEXT_BESIDE_PAGE + PAGE_WIDTH;
+const SMALLEST_PAGE_SCALE = 0.6;
+const NARROWEST_SIDE_BY_SIDE = 420;
+const ROOM_AROUND_SHEET = 28;
 const TEXT_EDGE_COLUMNS = 9;
 const LARGEST_READING_ZOOM = 2.6;
 const SIDE_ROOM = 14;
@@ -32,6 +37,7 @@ export interface SheetContent {
   readonly columnWidth: number;
   readonly hasNotes: boolean;
   readonly lineCount: number;
+  readonly widest?: number | undefined;
 }
 
 export interface SheetSize {
@@ -55,36 +61,56 @@ export function distanceAt(zoom: number): Distance {
   return zoom > OUTLINE_DISTANCE_ZOOM ? "outline" : "overview";
 }
 
-export function restingSize(content: SheetContent): SheetSize {
+export function widthSideBySide(sheetCount: number, windowWidth: number): number {
+  const available = windowWidth - ROOM_AROUND_SHEET - (sheetCount - 1) * SHEET_GAP;
+  return Math.max(NARROWEST_SIDE_BY_SIDE, available / sheetCount);
+}
+
+export function pageScaleFor(
+  content: Pick<SheetContent, "view" | "hasNotes">,
+  windowWidth: number,
+): number {
+  const notesWidth = content.hasNotes ? NOTES_WIDTH : 0;
+  const fitting = (windowWidth - ROOM_AROUND_SHEET - notesWidth) / BOTH_WIDTH;
+  return content.view === "both" ? Math.max(SMALLEST_PAGE_SCALE, Math.min(1, fitting)) : 1;
+}
+
+export function restingSize(content: SheetContent, windowWidth: number): SheetSize {
+  const notesWidth = content.hasNotes ? NOTES_WIDTH : 0;
   const wanted = Math.ceil((content.longestLine + TEXT_EDGE_COLUMNS) * content.columnWidth);
+  const fitting = Math.max(NARROWEST_TEXT, windowWidth - ROOM_AROUND_SHEET - notesWidth);
+  const text = Math.max(NARROWEST_TEXT, Math.min(WIDEST_TEXT, wanted, fitting));
   const widths: Readonly<Record<SheetView, number>> = {
-    text: Math.max(NARROWEST_TEXT, Math.min(WIDEST_TEXT, wanted)),
-    both: TEXT_BESIDE_PAGE + PAGE_WIDTH,
+    text: Math.min(text, content.widest ?? Infinity),
+    both: BOTH_WIDTH * pageScaleFor(content, windowWidth),
     preview: PAGE_WIDTH,
   };
-  return { width: widths[content.view], notesWidth: content.hasNotes ? NOTES_WIDTH : 0 };
+  return { width: widths[content.view], notesWidth };
 }
 
 export function readingZoomLimits(
-  view: SheetView,
+  content: SheetContent,
   window: Size,
 ): { readonly start: number; readonly largest: number } {
-  if (view !== "preview") {
+  if (content.view !== "preview") {
     return { start: 1, largest: LARGEST_READING_ZOOM };
   }
-  const filling = (window.width - 2 * READING_EDGE) / PAGE_WIDTH;
-  const start = Math.max(1, Math.min(LARGEST_READING_ZOOM, filling));
-  return { start, largest: Math.max(start, LARGEST_READING_ZOOM) };
+  const { width, notesWidth } = restingSize(content, window.width);
+  const filling = (window.width - 2 * READING_EDGE) / (width + notesWidth);
+  return {
+    start: Math.max(1, Math.min(LARGEST_READING_ZOOM, filling)),
+    largest: LARGEST_READING_ZOOM,
+  };
 }
 
 export function readingSize(content: SheetContent, window: Size, zoom: number): SheetSize {
-  const resting = restingSize(content);
+  const resting = restingSize(content, window.width);
   if (content.view === "preview") {
     return resting;
   }
-  const available = (window.width - 2 * READING_EDGE) / zoom;
-  const smallest = content.view === "both" ? resting.width / zoom : 0;
-  return { width: Math.max(320, smallest, available), notesWidth: 0 };
+  const available = (window.width - 2 * READING_EDGE) / zoom - resting.notesWidth;
+  const smallest = content.view === "both" ? resting.width / zoom : NARROWEST_READING;
+  return { width: Math.max(smallest, available), notesWidth: resting.notesWidth };
 }
 
 export function layOut(sizes: readonly SheetSize[]): StripLayout {
@@ -113,6 +139,29 @@ export function cameraFor(sheet: PlacedSheet, windowWidth: number, zoom: number)
   return sheet.left + visible / 2 - SIDE_ROOM / zoom;
 }
 
+export function cameraForNotes(sheet: PlacedSheet, windowWidth: number, zoom: number): number {
+  const whole = sheet.width + sheet.notesWidth;
+  const visible = windowWidth / zoom;
+  return whole <= visible - ROOM_AROUND_SHEET
+    ? sheet.left + whole / 2
+    : sheet.left + whole + (SIDE_ROOM / zoom - visible / 2);
+}
+
+export function cameraShowing(
+  layout: StripLayout,
+  sheet: PlacedSheet,
+  windowWidth: number,
+  zoom: number,
+): number {
+  return showsWholeStrip(layout, windowWidth, zoom)
+    ? layout.width / 2
+    : cameraFor(sheet, windowWidth, zoom);
+}
+
+function showsWholeStrip(layout: StripLayout, windowWidth: number, zoom: number): boolean {
+  return layout.width * zoom <= windowWidth - ROOM_AROUND_SHEET;
+}
+
 export function cameraLimits(
   layout: StripLayout,
   windowWidth: number,
@@ -122,6 +171,9 @@ export function cameraLimits(
   const last = layout.sheets.at(-1);
   if (!first || !last) {
     return { smallest: 0, largest: 0 };
+  }
+  if (showsWholeStrip(layout, windowWidth, zoom)) {
+    return { smallest: layout.width / 2, largest: layout.width / 2 };
   }
   const smallest = cameraFor(first, windowWidth, zoom);
   const showingRightEdge = layout.width - (windowWidth / 2 - SIDE_ROOM) / zoom;

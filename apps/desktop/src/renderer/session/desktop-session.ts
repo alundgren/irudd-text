@@ -27,7 +27,7 @@ export interface DesktopSessionOptions {
   readonly onFileShown?: ((uri: DocumentUri, target: JumpTarget | undefined) => void) | undefined;
   readonly onFileClosed?: ((uri: DocumentUri) => void) | undefined;
   readonly onOtherEvent?: ((event: AuthorityEvent) => void) | undefined;
-  readonly onOtherMenuAction?: ((action: MenuAction) => void) | undefined;
+  readonly takeMenuAction?: ((action: MenuAction) => void) | undefined;
 }
 
 interface FileBeingLoaded {
@@ -55,7 +55,13 @@ export class DesktopSession {
     this.unsubscribers.push(
       this.bridge.onAuthorityEvent((event) => this.handleAuthorityEvent(event)),
       this.bridge.onAuthorityLost((reason) => this.handleAuthorityLost(reason)),
-      this.bridge.onMenuAction((action) => this.runMenuAction(action)),
+      this.bridge.onMenuAction((action) => {
+        if (options.takeMenuAction) {
+          options.takeMenuAction(action);
+        } else {
+          this.runMenuAction(action);
+        }
+      }),
     );
   }
 
@@ -121,14 +127,15 @@ export class DesktopSession {
     return this.latestShow;
   }
 
-  makeActive(uri: DocumentUri): void {
-    const file = this.files.get(uri);
-    if (file && this.activeUri !== uri) {
-      this.showSequence++;
-      this.moveActiveTo(uri);
-      file.surface.reportViewport();
-      this.reportStatus(file.status.message);
+  makeActive(uri: DocumentUri | undefined): void {
+    if (this.activeUri === uri) {
+      return;
     }
+    this.showSequence++;
+    const file = uri === undefined ? undefined : this.files.get(uri);
+    this.moveActiveTo(file?.uri);
+    file?.surface.reportViewport();
+    this.reportStatus(file?.status.message ?? "");
   }
 
   load(uri: DocumentUri): Promise<OpenFile | undefined> {
@@ -179,7 +186,6 @@ export class DesktopSession {
         this.selectAll();
         return;
       default:
-        this.options.onOtherMenuAction?.(action);
     }
   }
 
@@ -200,7 +206,7 @@ export class DesktopSession {
     this.reportStatus(file.status.message);
   }
 
-  private moveActiveTo(uri: DocumentUri): void {
+  private moveActiveTo(uri: DocumentUri | undefined): void {
     const left = this.activeFile;
     this.activeUri = uri;
     if (left && left.uri !== uri && left.controller.isComposing) {

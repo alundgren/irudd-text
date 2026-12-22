@@ -21,6 +21,7 @@ export type MenuAction =
   | "toggleFiles"
   | "toggleDrawer"
   | "sendMarks"
+  | "markSelection"
   | "toggleRead"
   | "zoomIn"
   | "zoomOut"
@@ -42,6 +43,7 @@ export const MENU_ACTION_ACCELERATORS = {
   toggleFiles: ["CmdOrCtrl+B"],
   toggleDrawer: ["CmdOrCtrl+,"],
   sendMarks: ["CmdOrCtrl+Enter"],
+  markSelection: ["CmdOrCtrl+Shift+M"],
   toggleRead: ["CmdOrCtrl+E"],
   zoomIn: ["CmdOrCtrl+Plus", "CmdOrCtrl+="],
   zoomOut: ["CmdOrCtrl+-"],

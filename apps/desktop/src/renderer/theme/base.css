@@ -1,0 +1,242 @@
+:root {
+  color-scheme: light;
+  --desk: #57524b;
+  --desk-deep: #443f39;
+  --sheet: #cbc5b9;
+  --sheet-shade: #bdb6a9;
+  --edge: #e6e1d6;
+  --ink: #1f1c18;
+  --soft: #4f4940;
+  --keyword: #6b2347;
+  --name: #1d3f73;
+  --string: #3c5218;
+  --you: #17479e;
+  --agent: #97300f;
+  --key: #d6d0c4;
+  --key-shade: #b5ada0;
+  --bar: #3a3530;
+  --on-bar: #eee9de;
+  --gold: #e3bf62;
+  --glass: rgb(240 236 228 / 0.8);
+  --groove: rgb(0 0 0 / 0.2);
+  --text-size: 14px;
+  --window-font: "Archivo Variable", Arial, sans-serif;
+  --reading-font: "Literata Variable", Georgia, serif;
+  --code-font: "JetBrains Mono Variable", Consolas, Menlo, monospace;
+  --floating:
+    inset 0 1px 0 rgb(255 255 255 / 0.55), 0 2px 5px rgb(0 0 0 / 0.3), 0 14px 34px rgb(0 0 0 / 0.42);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: var(--desk-deep);
+  color: var(--ink);
+  font: 450 14px/1.4 var(--window-font);
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+h2,
+h3,
+p,
+ul,
+dl,
+dd {
+  margin: 0;
+  padding: 0;
+}
+
+ul {
+  list-style: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--you);
+  outline-offset: 2px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.icon {
+  display: block;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex: none;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: linear-gradient(var(--key), var(--key-shade));
+  box-shadow:
+    inset 0 1.5px 0 var(--edge),
+    0 1px 0 rgb(0 0 0 / 0.55),
+    0 3px 6px rgb(0 0 0 / 0.32);
+  color: var(--ink);
+  font-weight: 620;
+  white-space: nowrap;
+}
+
+.key:hover {
+  background: linear-gradient(color-mix(in srgb, var(--key) 80%, #fff), var(--key));
+}
+
+.key:active,
+.key[aria-pressed="true"] {
+  background: var(--key-shade);
+  box-shadow: inset 0 2px 5px rgb(0 0 0 / 0.42);
+  translate: 0 1px;
+}
+
+.key:disabled {
+  opacity: 0.55;
+}
+
+.key.go {
+  background: linear-gradient(#efd284, #d0a849);
+}
+
+.key.go:hover {
+  background: linear-gradient(#f5dd9b, #dab458);
+}
+
+.icon-key {
+  width: 32px;
+  padding: 0;
+}
+
+.quiet,
+.plain-icon {
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-weight: 620;
+}
+
+.quiet {
+  min-height: 30px;
+  padding: 0 10px;
+}
+
+.plain-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+.quiet:hover,
+.plain-icon:hover {
+  background: rgb(0 0 0 / 0.12);
+}
+
+.choice {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 0.2);
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.42);
+}
+
+.choice [data-slot="segmented-control-item"] {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 26px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.choice-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--segmented-control-indicator-width);
+  height: var(--segmented-control-indicator-height);
+  translate: var(--segmented-control-indicator-left) var(--segmented-control-indicator-top);
+  border-radius: 6px;
+  background: linear-gradient(var(--key), var(--key-shade));
+  box-shadow:
+    inset 0 1.5px 0 var(--edge),
+    0 2px 4px rgb(0 0 0 / 0.38);
+}
+
+.choice-indicator:not([data-visible]) {
+  display: none;
+}
+
+::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.34) content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(0 0 0 / 0.5);
+}
+
+::-webkit-scrollbar-corner {
+  background: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
