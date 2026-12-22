@@ -172,12 +172,24 @@ export function hasPendingReplicaEdits(replica: OptimisticReplica): boolean {
   return replica.inFlight !== undefined || replica.pending.some((item) => item.kind === "edit");
 }
 
+export interface ReconciledCommit {
+  readonly replica: OptimisticReplica;
+  readonly displayChange: ChangeSet | undefined;
+}
+
 export function reconcileAuthorityCommit(
   replica: OptimisticReplica,
   commit: Pick<RevisionCommit, "rev" | "clientEditId" | "changeSet">,
 ): OptimisticReplica {
+  return reconcileCommitWithDisplayChange(replica, commit).replica;
+}
+
+export function reconcileCommitWithDisplayChange(
+  replica: OptimisticReplica,
+  commit: Pick<RevisionCommit, "rev" | "clientEditId" | "changeSet">,
+): ReconciledCommit {
   if (commit.rev <= replica.baseRev) {
-    return replica;
+    return { replica, displayChange: undefined };
   }
   if (commit.rev !== replica.baseRev + 1) {
     throw new RangeError(
@@ -193,13 +205,16 @@ export function reconcileAuthorityCommit(
   ) {
     const nextDisplay = applyPendingEdits(nextBaseText, replica.pending);
     return {
-      baseRev: commit.rev,
-      baseText: nextBaseText,
-      displayText: nextDisplay,
-      inFlight: undefined,
-      buffered: firstBufferedEdit(replica.pending),
-      pending: replica.pending,
-      selection: clampSelection(replica.selection, nextDisplay.length),
+      replica: {
+        baseRev: commit.rev,
+        baseText: nextBaseText,
+        displayText: nextDisplay,
+        inFlight: undefined,
+        buffered: firstBufferedEdit(replica.pending),
+        pending: replica.pending,
+        selection: clampSelection(replica.selection, nextDisplay.length),
+      },
+      displayChange: undefined,
     };
   }
 
@@ -232,13 +247,16 @@ export function reconcileAuthorityCommit(
   }
 
   return {
-    baseRev: commit.rev,
-    baseText: nextBaseText,
-    displayText: nextDisplay,
-    inFlight: nextInFlight,
-    buffered: firstBufferedEdit(nextPending),
-    pending: nextPending,
-    selection: mapSelection(replica.selection, incoming),
+    replica: {
+      baseRev: commit.rev,
+      baseText: nextBaseText,
+      displayText: nextDisplay,
+      inFlight: nextInFlight,
+      buffered: firstBufferedEdit(nextPending),
+      pending: nextPending,
+      selection: mapSelection(replica.selection, incoming),
+    },
+    displayChange: incoming,
   };
 }
 

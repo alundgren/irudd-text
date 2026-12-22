@@ -80,6 +80,7 @@ export {
   hasPendingReplicaEdits,
   queueReplicaBarrier,
   reconcileAuthorityCommit,
+  reconcileCommitWithDisplayChange,
   resyncReplica,
   setReplicaSelection,
   takeOutboundReplicaEdit,
@@ -88,4 +89,5 @@ export {
   type OptimisticReplica,
   type OutboundLocalEdit,
   type PendingReplicaItem,
+  type ReconciledCommit,
 } from "./sync/optimistic-replica.ts";

@@ -2,6 +2,12 @@ import type { Text } from "@irudd-text/core";
 import { codeUnitStepAt, snapToCodePointBoundary } from "../code-point.ts";
 import type { LineContentRow } from "./highlights.ts";
 
+export function drawnScaleOf(element: HTMLElement): number {
+  const laidOutWidth = element.offsetWidth;
+  const drawnWidth = element.getBoundingClientRect().width;
+  return laidOutWidth > 0 && drawnWidth > 0 ? drawnWidth / laidOutWidth : 1;
+}
+
 export function measureTextOffsetRect(options: {
   readonly text: Text;
   readonly offset: number;
@@ -53,8 +59,9 @@ export function hitTestTextPointToOffset(options: {
 }): number {
   const { text, spacer, activeByLine, lineHeight, clientX, clientY } = options;
   const spacerRect = spacer.getBoundingClientRect();
+  const drawnLineHeight = lineHeight * drawnScaleOf(spacer);
   const relativeY = clientY - spacerRect.top;
-  const lineNumber = Math.max(1, Math.min(text.lines, Math.floor(relativeY / lineHeight) + 1));
+  const lineNumber = Math.max(1, Math.min(text.lines, Math.floor(relativeY / drawnLineHeight) + 1));
   const lineInfo = text.line(lineNumber);
   const row = activeByLine.get(lineNumber);
   if (!row) {

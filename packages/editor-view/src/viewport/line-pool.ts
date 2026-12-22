@@ -1,7 +1,8 @@
 import type { SelectionRange, Text } from "@irudd-text/core";
-import { clearEditorHighlights, paintEditorHighlights } from "./highlights.ts";
+import type { SyntaxLines } from "../syntax/line-states.ts";
+import { HighlightPainter, type FoundText } from "./highlights.ts";
 import { HORIZONTAL_REVEAL_MARGIN_PX, computeRevealScrollLeft } from "./horizontal-reveal.ts";
-import { hitTestTextPointToOffset, measureTextOffsetRect } from "./text-geometry.ts";
+import { drawnScaleOf, hitTestTextPointToOffset, measureTextOffsetRect } from "./text-geometry.ts";
 import { computeVisibleLineRange, type VisibleLineRange } from "./visible-range.ts";
 
 interface PooledRow {
@@ -18,7 +19,8 @@ export class PooledLineRenderer {
   private readonly spacer: HTMLDivElement;
   private readonly rowsLayer: HTMLDivElement;
   private readonly caretElement: HTMLDivElement;
-  private readonly lineHeight: number;
+  private readonly painter = new HighlightPainter();
+  private lineHeight: number;
   private readonly pool: PooledRow[] = [];
   private readonly activeByLine = new Map<number, PooledRow>();
   private lastTotalHeight = 0;
@@ -45,6 +47,7 @@ export class PooledLineRenderer {
     this.rowsLayer.style.top = "0";
     this.rowsLayer.style.left = "0";
     this.rowsLayer.style.right = "0";
+    this.rowsLayer.style.minHeight = "100%";
 
     this.caretElement = document.createElement("div");
     this.caretElement.className = "irudd-editor-caret";
@@ -59,6 +62,29 @@ export class PooledLineRenderer {
     this.host.appendChild(this.spacer);
   }
 
+  get textElement(): HTMLElement {
+    return this.rowsLayer;
+  }
+
+  get contentElement(): HTMLElement {
+    return this.spacer;
+  }
+
+  setLineHeight(lineHeight: number): void {
+    this.lineHeight = lineHeight;
+    this.caretElement.style.height = `${lineHeight}px`;
+    this.lastTotalHeight = 0;
+    for (const row of this.pool) {
+      row.lineNumber = -1;
+      row.container.style.height = `${lineHeight}px`;
+      row.container.style.lineHeight = `${lineHeight}px`;
+    }
+  }
+
+  setSpaceBelow(pixels: number): void {
+    this.spacer.style.marginBottom = `${pixels}px`;
+  }
+
   get visibleRange(): VisibleLineRange {
     return this.lastVisibleRange;
   }
@@ -68,8 +94,10 @@ export class PooledLineRenderer {
     readonly selection: SelectionRange;
     readonly compositionRange?: { readonly from: number; readonly to: number } | undefined;
     readonly focused: boolean;
+    readonly found?: FoundText | undefined;
+    readonly syntax?: SyntaxLines | undefined;
   }): VisibleLineRange {
-    const { text, selection, compositionRange, focused } = options;
+    const { text, selection, compositionRange, focused, found, syntax } = options;
     const totalHeight = Math.max(this.lineHeight, text.lines * this.lineHeight);
     if (totalHeight !== this.lastTotalHeight) {
       this.spacer.style.height = `${totalHeight}px`;
@@ -118,12 +146,14 @@ export class PooledLineRenderer {
     }
 
     this.revealPendingOffsetHorizontally(text);
-    paintEditorHighlights({
+    this.painter.paint({
       text,
       activeByLine: this.activeByLine,
       visibleRange: this.lastVisibleRange,
       selection,
       compositionRange,
+      found,
+      syntax,
     });
     this.updateCaret(text, selection, focused);
     return range;
@@ -170,7 +200,7 @@ export class PooledLineRenderer {
   }
 
   destroy(): void {
-    clearEditorHighlights();
+    this.painter.clear();
     this.spacer.remove();
   }
 
@@ -228,11 +258,13 @@ export class PooledLineRenderer {
     if (!row || !caretRect) {
       return;
     }
-    const scrolledContentLeft =
-      this.host.getBoundingClientRect().left + this.host.clientLeft - this.host.scrollLeft;
+    const scale = drawnScaleOf(this.host);
+    const hostLeft = this.host.getBoundingClientRect().left;
+    const toContentX = (clientX: number): number =>
+      (clientX - hostLeft) / scale - this.host.clientLeft + this.host.scrollLeft;
     const targetScrollLeft = computeRevealScrollLeft({
-      caretX: caretRect.left - scrolledContentLeft,
-      lineTextStartX: row.content.getBoundingClientRect().left - scrolledContentLeft,
+      caretX: toContentX(caretRect.left),
+      lineTextStartX: toContentX(row.content.getBoundingClientRect().left),
       scrollLeft: this.host.scrollLeft,
       viewportWidth: this.host.clientWidth,
     });
@@ -251,8 +283,11 @@ export class PooledLineRenderer {
       this.caretElement.style.display = "none";
       return;
     }
+    const scale = drawnScaleOf(this.spacer);
     const spacerRect = this.spacer.getBoundingClientRect();
+    const x = (caretRect.left - spacerRect.left) / scale;
+    const y = (text.lineAt(selection.head).number - 1) * this.lineHeight;
     this.caretElement.style.display = "block";
-    this.caretElement.style.transform = `translate(${caretRect.left - spacerRect.left}px, ${caretRect.top - spacerRect.top}px)`;
+    this.caretElement.style.transform = `translate(${x}px, ${y}px)`;
   }
 }
