@@ -61,8 +61,8 @@ export class RecoveryStore {
       return false;
     }
     this.database.sqlite
-      .prepare("INSERT INTO recovery_edits (uri, rev, changes) VALUES (?, ?, ?)")
-      .run(uri, rev, JSON.stringify(changes));
+      .prepare("INSERT INTO recovery_edits (uri, rev, changes) VALUES (:uri, :rev, :changes)")
+      .run({ uri, rev, changes: JSON.stringify(changes) });
     this.lastRecordedRevs.set(uri, rev);
     return true;
   }
@@ -72,7 +72,9 @@ export class RecoveryStore {
       INSERT INTO recovery_buffers (
         uri, content, last_saved_content, line_ending, has_bom, dirty, rev, updated_at_ms
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (
+        :uri, :content, :knownFileText, :lineEnding, :hasBom, :dirty, :rev, :updatedAtMs
+      )
       ON CONFLICT(uri) DO UPDATE SET
         content = excluded.content,
         last_saved_content = excluded.last_saved_content,
@@ -82,22 +84,22 @@ export class RecoveryStore {
         rev = excluded.rev,
         updated_at_ms = excluded.updated_at_ms
     `);
-    statement.run(
-      record.uri,
-      record.content,
-      record.knownFileText,
-      record.lineEnding,
-      record.hasBom ? 1 : 0,
-      record.dirty ? 1 : 0,
-      record.rev,
-      record.updatedAtMs,
-    );
+    statement.run({
+      uri: record.uri,
+      content: record.content,
+      knownFileText: record.knownFileText,
+      lineEnding: record.lineEnding,
+      hasBom: record.hasBom ? 1 : 0,
+      dirty: record.dirty ? 1 : 0,
+      rev: record.rev,
+      updatedAtMs: record.updatedAtMs,
+    });
   }
 
   getRecoveryBuffer(uri: DocumentUri): PersistedRecoveryBuffer | undefined {
     const row = this.database.sqlite
-      .prepare("SELECT * FROM recovery_buffers WHERE uri = ?")
-      .get(uri) as RawBufferRow | undefined;
+      .prepare("SELECT * FROM recovery_buffers WHERE uri = :uri")
+      .get({ uri }) as RawBufferRow | undefined;
     return row ? this.mapBufferRow(row) : undefined;
   }
 
@@ -123,15 +125,15 @@ export class RecoveryStore {
   deleteRecoveryBuffer(uri: DocumentUri): void {
     this.lastRecordedRevs.delete(uri);
     this.database.runInTransaction(() => {
-      this.database.sqlite.prepare("DELETE FROM recovery_buffers WHERE uri = ?").run(uri);
+      this.database.sqlite.prepare("DELETE FROM recovery_buffers WHERE uri = :uri").run({ uri });
       this.deleteRecoveryEdits(uri);
     });
   }
 
   private mergePiledUpEdits(): void {
     const rows = this.database.sqlite
-      .prepare("SELECT uri FROM recovery_edits GROUP BY uri HAVING count(*) > ?")
-      .all(MAX_EDITS_BEFORE_MERGE) as unknown as { readonly uri: DocumentUri }[];
+      .prepare("SELECT uri FROM recovery_edits GROUP BY uri HAVING count(*) > :maxEdits")
+      .all({ maxEdits: MAX_EDITS_BEFORE_MERGE }) as unknown as { readonly uri: DocumentUri }[];
     for (const { uri } of rows) {
       const merged = this.getRecoveryBuffer(uri);
       if (merged) {
@@ -141,13 +143,13 @@ export class RecoveryStore {
   }
 
   private deleteRecoveryEdits(uri: DocumentUri): void {
-    this.database.sqlite.prepare("DELETE FROM recovery_edits WHERE uri = ?").run(uri);
+    this.database.sqlite.prepare("DELETE FROM recovery_edits WHERE uri = :uri").run({ uri });
   }
 
   private mapBufferRow(row: RawBufferRow): PersistedRecoveryBuffer {
     const edits = this.database.sqlite
-      .prepare("SELECT rev, changes FROM recovery_edits WHERE uri = ? ORDER BY rev ASC")
-      .all(row.uri) as unknown as RawEditRow[];
+      .prepare("SELECT rev, changes FROM recovery_edits WHERE uri = :uri ORDER BY rev ASC")
+      .all({ uri: row.uri }) as unknown as RawEditRow[];
     let text: Text = RopeText.of(row.content);
     for (const edit of edits) {
       text = text.apply(

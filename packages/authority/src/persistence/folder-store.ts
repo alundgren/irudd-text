@@ -32,27 +32,27 @@ export class FolderStore {
   upsertFolder(record: PersistedFolderRecord): void {
     const statement = this.database.sqlite.prepare(`
       INSERT INTO folders (folder_id, root_uri, root_path, is_git_repo, is_worktree, opened_at_ms)
-      VALUES (?, ?, ?, ?, ?, ?)
+      VALUES (:folderId, :rootUri, :rootPath, :isGitRepo, :isWorktree, :openedAtMs)
       ON CONFLICT(root_uri) DO UPDATE SET
         root_path = excluded.root_path,
         is_git_repo = excluded.is_git_repo,
         is_worktree = excluded.is_worktree,
         opened_at_ms = excluded.opened_at_ms
     `);
-    statement.run(
-      record.folderId,
-      record.rootUri,
-      record.rootPath,
-      record.isGitRepo ? 1 : 0,
-      record.isWorktree ? 1 : 0,
-      record.openedAtMs,
-    );
+    statement.run({
+      folderId: record.folderId,
+      rootUri: record.rootUri,
+      rootPath: record.rootPath,
+      isGitRepo: record.isGitRepo ? 1 : 0,
+      isWorktree: record.isWorktree ? 1 : 0,
+      openedAtMs: record.openedAtMs,
+    });
   }
 
   getFolderByRootUri(rootUri: DocumentUri): PersistedFolderRecord | undefined {
     const row = this.database.sqlite
-      .prepare("SELECT * FROM folders WHERE root_uri = ?")
-      .get(rootUri) as RawFolderRow | undefined;
+      .prepare("SELECT * FROM folders WHERE root_uri = :rootUri")
+      .get({ rootUri }) as RawFolderRow | undefined;
     return row ? mapFolderRow(row) : undefined;
   }
 
