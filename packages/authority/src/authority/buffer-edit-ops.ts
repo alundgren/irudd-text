@@ -11,7 +11,8 @@ import {
   type TextChange,
 } from "@irudd-text/core";
 import type { BufferEditOutcome } from "./authority-types.ts";
-import { translateStructuredEdits, type StructuredBufferEdit } from "./edit-translation.ts";
+import type { StructuredBufferEdit } from "../ipc/authority-api.ts";
+import { translateStructuredEdits } from "./edit-translation.ts";
 
 export type StateMutationResult =
   | {

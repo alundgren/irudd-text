@@ -1,3 +1,4 @@
+import type { AuthorityParams } from "@irudd-text/authority";
 import { dialog, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import type { AuthorityHost } from "./authority-host.ts";
 import {
@@ -23,8 +24,8 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
   };
 
   for (const method of FORWARDED_AUTHORITY_METHODS) {
-    handleFromShell(`${FORWARDED_AUTHORITY_CHANNEL_PREFIX}${method}`, (args): unknown =>
-      Reflect.apply(host.client[method], host.client, args),
+    handleFromShell(`${FORWARDED_AUTHORITY_CHANNEL_PREFIX}${method}`, ([params]) =>
+      host.client.call(method, params as AuthorityParams<typeof method>),
     );
   }
 
@@ -38,7 +39,7 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
       if (dialogResult.canceled || !selected) {
         return null;
       }
-      return host.client.openFile(selected);
+      return host.client.call("openFile", { path: selected });
     },
   };
   for (const [method, channel] of Object.entries(SHELL_CALL_CHANNELS)) {

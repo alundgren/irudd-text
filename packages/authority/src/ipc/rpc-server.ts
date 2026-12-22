@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import net from "node:net";
 import * as Schema from "effect/Schema";
-import { HUMAN_ACTOR_ID, type ActorId, type DocumentUri } from "@irudd-text/core";
+import { HUMAN_ACTOR_ID, type ActorId } from "@irudd-text/core";
 import type { AuthorityEvent, AuthorityService } from "../authority/authority-service.ts";
 import {
   clearStaleUnixSocket,
@@ -11,24 +11,14 @@ import {
   type LocalIpcEndpoint,
 } from "./endpoint.ts";
 import {
-  ApplyRawChangesParamsSchema,
-  CloseBufferParamsSchema,
-  CreateUntitledParamsSchema,
-  EditBufferParamsSchema,
-  GetBufferSnapshotParamsSchema,
-  HelloFrameSchema,
-  IPC_PROTOCOL_VERSION,
-  ListFolderFilesParamsSchema,
-  OpenFileParamsSchema,
-  OpenFolderParamsSchema,
-  ReadBufferParamsSchema,
-  RequestFrameSchema,
-  ResolveDiskConflictParamsSchema,
-  SaveBufferParamsSchema,
-  UndoRedoParamsSchema,
-  UpdateSelectionParamsSchema,
-  UpdateViewportParamsSchema,
-} from "./protocol.ts";
+  AUTHORITY_API,
+  isAuthorityMethod,
+  type AuthorityCall,
+  type AuthorityMethod,
+  type AuthorityParams,
+  type AuthorityResult,
+} from "./authority-api.ts";
+import { HelloFrameSchema, IPC_PROTOCOL_VERSION, RequestFrameSchema } from "./protocol.ts";
 
 const MAX_HELLO_BYTES = 4 * 1024;
 const MAX_FRAME_BYTES = 16 * 1024 * 1024;
@@ -40,15 +30,13 @@ interface ConnectionContext {
   readonly socket: net.Socket;
 }
 
-type MethodHandler = (authority: AuthorityService, actorId: ActorId, params: unknown) => unknown;
-
 function sendJsonLine(socket: net.Socket, payload: unknown): void {
   if (!socket.destroyed && socket.writable) {
     socket.write(`${JSON.stringify(payload)}\n`);
   }
 }
 
-function decodeParams<S extends Schema.Decoder<unknown, never>>(
+function decodePayload<S extends Schema.Decoder<unknown, never>>(
   schema: S,
   input: unknown,
 ): S["Type"] {
@@ -59,102 +47,17 @@ function formatErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-const METHOD_HANDLERS: Readonly<Record<string, MethodHandler>> = {
-  openFolder: (authority, _actorId, params) => {
-    const parsed = decodeParams(OpenFolderParamsSchema, params);
-    return authority.openFolder(parsed.path);
-  },
-  listFolderFiles: (authority, _actorId, params) => {
-    const parsed = decodeParams(ListFolderFilesParamsSchema, params);
-    return authority.listFolderFiles(parsed.path, parsed.limit);
-  },
-  openFile: (authority, _actorId, params) => {
-    const parsed = decodeParams(OpenFileParamsSchema, params);
-    return authority.openFile(parsed.path, {
-      line: parsed.line,
-      column: parsed.column,
-      activate: parsed.activate,
-    });
-  },
-  createUntitled: (authority, _actorId, params) => {
-    const parsed = decodeParams(CreateUntitledParamsSchema, params);
-    return authority.createUntitled(parsed.content);
-  },
-  closeBuffer: (authority, _actorId, params) => {
-    const parsed = decodeParams(CloseBufferParamsSchema, params);
-    authority.closeBuffer(parsed.uri as DocumentUri);
-    return { ok: true };
-  },
-  getBufferSnapshot: (authority, _actorId, params) => {
-    const parsed = decodeParams(GetBufferSnapshotParamsSchema, params);
-    return authority.getBufferSnapshot(parsed.uri as DocumentUri) ?? null;
-  },
-  readBuffer: (authority, _actorId, params) => {
-    const parsed = decodeParams(ReadBufferParamsSchema, params);
-    return authority.readBuffer({
-      uri: parsed.uri as DocumentUri,
-      startLine: parsed.startLine,
-      endLine: parsed.endLine,
-      maxBytes: parsed.maxBytes,
-    });
-  },
-  editBuffer: (authority, actorId, params) => {
-    const parsed = decodeParams(EditBufferParamsSchema, params);
-    return authority.editBuffer({
-      uri: parsed.uri as DocumentUri,
-      actorId,
-      loadId: parsed.loadId,
-      baseRev: parsed.baseRev,
-      edits: parsed.edits,
-    });
-  },
-  applyRawChanges: (authority, actorId, params) => {
-    const parsed = decodeParams(ApplyRawChangesParamsSchema, params);
-    return authority.applyRawChanges({
-      uri: parsed.uri as DocumentUri,
-      actorId,
-      baseRev: parsed.baseRev,
-      changes: parsed.changes,
-      clientEditId: parsed.clientEditId,
-      selectionAfter: parsed.selectionAfter,
-      groupable: parsed.groupable,
-    });
-  },
-  saveBuffer: (authority, _actorId, params) => {
-    const parsed = decodeParams(SaveBufferParamsSchema, params);
-    return authority.saveBuffer(parsed.uri as DocumentUri, { force: parsed.force });
-  },
-  undo: (authority, actorId, params) => {
-    const parsed = decodeParams(UndoRedoParamsSchema, params);
-    return authority.undo(parsed.uri as DocumentUri, actorId);
-  },
-  redo: (authority, actorId, params) => {
-    const parsed = decodeParams(UndoRedoParamsSchema, params);
-    return authority.redo(parsed.uri as DocumentUri, actorId);
-  },
-  resolveDiskConflict: (authority, _actorId, params) => {
-    const parsed = decodeParams(ResolveDiskConflictParamsSchema, params);
-    return authority.resolveDiskConflict(parsed.uri as DocumentUri, parsed.resolution);
-  },
-  updateSelection: (authority, actorId, params) => {
-    const parsed = decodeParams(UpdateSelectionParamsSchema, params);
-    authority.updateSelection(parsed.uri as DocumentUri, actorId, parsed.selection);
-    return { ok: true };
-  },
-  updateViewport: (authority, _actorId, params) => {
-    const parsed = decodeParams(UpdateViewportParamsSchema, params);
-    authority.updateViewport({
-      ...parsed,
-      uri: parsed.uri as DocumentUri,
-    });
-    return { ok: true };
-  },
-  detachWindow: (authority) => {
-    authority.detachWindow();
-    return { ok: true };
-  },
-  getEditorState: (authority) => authority.getEditorState(),
-};
+function runAuthorityCall<Method extends AuthorityMethod>(
+  authority: AuthorityService,
+  actorId: ActorId,
+  method: Method,
+  params: unknown,
+): unknown {
+  const call: AuthorityCall<AuthorityParams<Method>, AuthorityResult<Method>> = AUTHORITY_API[
+    method
+  ];
+  return call.run(authority, decodePayload(call.params, params), actorId);
+}
 
 export async function dispatchAuthorityMethod(
   authority: AuthorityService,
@@ -162,11 +65,10 @@ export async function dispatchAuthorityMethod(
   method: string,
   params: unknown,
 ): Promise<unknown> {
-  const handler = METHOD_HANDLERS[method];
-  if (!handler) {
+  if (!isAuthorityMethod(method)) {
     throw new Error(`Unknown authority method: ${method}`);
   }
-  return handler(authority, actorId, params);
+  return runAuthorityCall(authority, actorId, method, params);
 }
 
 export interface AuthorityIpcServer {
@@ -186,7 +88,7 @@ function handleAuthenticatedLine(
 ): void {
   let request;
   try {
-    request = decodeParams(RequestFrameSchema, parsedJson);
+    request = decodePayload(RequestFrameSchema, parsedJson);
   } catch (error) {
     sendJsonLine(context.socket, {
       kind: "response",
@@ -252,7 +154,7 @@ function attachSocketConnection(options: {
     }
     let hello;
     try {
-      hello = decodeParams(HelloFrameSchema, parsedJson);
+      hello = decodePayload(HelloFrameSchema, parsedJson);
     } catch {
       sendJsonLine(socket, {
         kind: "error",

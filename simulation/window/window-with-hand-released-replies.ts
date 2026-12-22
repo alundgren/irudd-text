@@ -1,9 +1,6 @@
-import type { AuthorityEvent, EditorStateSnapshot } from "@irudd-text/authority";
+import type { AuthorityEvent, BufferSnapshot, EditorStateSnapshot } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
-import type {
-  BufferSnapshotResponse,
-  DesktopBridge,
-} from "@irudd-text/desktop/src/ipc.contract.ts";
+import type { DesktopBridge } from "@irudd-text/desktop/src/ipc.contract.ts";
 import type { DesktopSessionStatus } from "@irudd-text/desktop/src/renderer/desktop-session.ts";
 import { waitForPendingWork } from "../engine/delivery-scheduler.ts";
 import { HeadlessWindow } from "./headless-window.ts";
@@ -17,7 +14,7 @@ export interface SnapshotOptions {
   readonly dirty?: boolean;
 }
 
-function snapshotOf(uri: DocumentUri, options: SnapshotOptions = {}): BufferSnapshotResponse {
+function snapshotOf(uri: DocumentUri, options: SnapshotOptions = {}): BufferSnapshot {
   const content = options.content ?? "one\n";
   return {
     summary: {
@@ -62,7 +59,7 @@ export interface WindowWithHandReleasedReplies {
 export function startWindowWithHandReleasedReplies(): WindowWithHandReleasedReplies {
   const snapshotRequests: {
     readonly uri: DocumentUri;
-    readonly reply: (snapshot: BufferSnapshotResponse) => void;
+    readonly reply: (snapshot: BufferSnapshot) => void;
   }[] = [];
   let releaseEditorState: (state: EditorStateSnapshot) => void = () => undefined;
   let sendEvent: (event: AuthorityEvent) => void = () => undefined;
@@ -73,7 +70,7 @@ export function startWindowWithHandReleasedReplies(): WindowWithHandReleasedRepl
       new Promise((resolve) => {
         releaseEditorState = resolve;
       }),
-    getBufferSnapshot: (uri) =>
+    getBufferSnapshot: ({ uri }) =>
       new Promise((resolve) => {
         snapshotRequests.push({ uri, reply: resolve });
       }),

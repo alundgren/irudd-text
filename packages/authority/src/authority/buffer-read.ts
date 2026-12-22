@@ -1,21 +1,8 @@
 import { isDirty, type DocumentState } from "@irudd-text/core";
+import type { BufferReadResult } from "../ipc/authority-api.ts";
 
 const DEFAULT_READ_MAX_BYTES = 64 * 1024;
 const MAX_ALLOWED_READ_BYTES = 256 * 1024;
-
-export interface BufferReadResult {
-  readonly uri: string;
-  readonly loadId: string;
-  readonly rev: number;
-  readonly dirty: boolean;
-  readonly readOnly: boolean;
-  readonly hasDiskConflict: boolean;
-  readonly totalLines: number;
-  readonly startLine: number;
-  readonly endLine: number;
-  readonly truncated: boolean;
-  readonly lines: readonly { readonly number: number; readonly text: string }[];
-}
 
 function truncateUtf8OnCodePointBoundary(text: string, maxBytes: number): string {
   let bytes = 0;

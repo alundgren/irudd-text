@@ -38,15 +38,15 @@ async function openInitialBuffer(host: AuthorityHost): Promise<void> {
   const initialFile = process.env["IRUDD_OPEN_FILE"];
   if (initialFile) {
     try {
-      await host.client.openFile(initialFile);
+      await host.client.call("openFile", { path: initialFile });
       return;
     } catch {
       process.stderr.write(`Could not open initial file: ${initialFile}\n`);
     }
   }
-  const existingState = await host.client.getEditorState();
+  const existingState = await host.client.call("getEditorState", {});
   if (existingState.buffers.length === 0) {
-    await host.client.createUntitled("");
+    await host.client.call("createUntitled", {});
   }
 }
 

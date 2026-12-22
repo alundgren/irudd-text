@@ -5,18 +5,7 @@ import {
   type Text,
   type TextChange,
 } from "@irudd-text/core";
-
-export type StructuredBufferEdit =
-  | {
-      readonly kind: "replace";
-      readonly text: string;
-    }
-  | {
-      readonly kind: "match";
-      readonly oldText: string;
-      readonly newText: string;
-      readonly occurrence?: number | undefined;
-    };
+import type { StructuredBufferEdit } from "../ipc/authority-api.ts";
 
 export type EditTranslationResult =
   | { readonly ok: true; readonly changes: readonly TextChange[] }

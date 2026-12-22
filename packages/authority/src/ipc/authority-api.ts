@@ -1,0 +1,310 @@
+import * as Schema from "effect/Schema";
+import type { ActorId } from "@irudd-text/core";
+import type { AuthorityService } from "../authority/authority-service.ts";
+import { isDocumentUri } from "../fs/uri.ts";
+
+export interface AuthorityCall<Params, Result> {
+  readonly params: Schema.Decoder<Params>;
+  readonly result: Schema.Decoder<Result>;
+  readonly safeToRepeat?: boolean;
+  readonly run: (
+    authority: AuthorityService,
+    params: Params,
+    actorId: ActorId,
+  ) => Result | Promise<Result>;
+}
+
+function defineCall<Params, Result>(
+  call: AuthorityCall<Params, Result>,
+): AuthorityCall<Params, Result> {
+  return call;
+}
+
+const DocumentUriSchema = Schema.String.pipe(
+  Schema.refine(isDocumentUri, { message: "Expected a document URI such as file:///folder/a.txt" }),
+);
+
+const SelectionRangeSchema = Schema.Struct({
+  anchor: Schema.Number,
+  head: Schema.Number,
+});
+
+const TextLineSchema = Schema.Struct({
+  number: Schema.Number,
+  text: Schema.String,
+});
+
+export const ViewportSnapshotSchema = Schema.Struct({
+  uri: DocumentUriSchema,
+  rev: Schema.Number,
+  firstVisibleLine: Schema.Number,
+  lastVisibleLine: Schema.Number,
+  cursorLine: Schema.Number,
+  cursorColumn: Schema.Number,
+  selection: SelectionRangeSchema,
+  visibleLines: Schema.Array(TextLineSchema),
+});
+
+export const FolderRecordSchema = Schema.Struct({
+  folderId: Schema.String,
+  rootUri: DocumentUriSchema,
+  rootPath: Schema.String,
+  isGitRepo: Schema.Boolean,
+  isWorktree: Schema.Boolean,
+  openedAtMs: Schema.Number,
+});
+
+export const OpenBufferSummarySchema = Schema.Struct({
+  uri: DocumentUriSchema,
+  loadId: Schema.String,
+  rev: Schema.Number,
+  lineCount: Schema.Number,
+  dirty: Schema.Boolean,
+  readOnly: Schema.Boolean,
+  hasDiskConflict: Schema.Boolean,
+});
+
+export const OpenFileResultSchema = Schema.Struct({
+  uri: DocumentUriSchema,
+  loadId: Schema.String,
+  rev: Schema.Number,
+  lineCount: Schema.Number,
+  dirty: Schema.Boolean,
+  readOnly: Schema.Boolean,
+  recoveredFromStore: Schema.Boolean,
+  selection: SelectionRangeSchema,
+});
+
+const BufferSnapshotSchema = Schema.Struct({
+  summary: OpenBufferSummarySchema,
+  content: Schema.String,
+  selection: SelectionRangeSchema,
+  diskConflictContent: Schema.optional(Schema.String),
+});
+
+export const BufferReadResultSchema = Schema.Struct({
+  uri: DocumentUriSchema,
+  loadId: Schema.String,
+  rev: Schema.Number,
+  dirty: Schema.Boolean,
+  readOnly: Schema.Boolean,
+  hasDiskConflict: Schema.Boolean,
+  totalLines: Schema.Number,
+  startLine: Schema.Number,
+  endLine: Schema.Number,
+  truncated: Schema.Boolean,
+  lines: Schema.Array(TextLineSchema),
+});
+
+const BufferEditOutcomeSchema = Schema.Struct({
+  applied: Schema.Boolean,
+  saved: Schema.Boolean,
+  conflict: Schema.Boolean,
+  reloaded: Schema.optional(Schema.Boolean),
+  rebased: Schema.Boolean,
+  loadId: Schema.optional(Schema.String),
+  rev: Schema.Number,
+  dirty: Schema.Boolean,
+  error: Schema.optional(Schema.String),
+  conflictRegion: Schema.optional(
+    Schema.Struct({
+      startLine: Schema.Number,
+      endLine: Schema.Number,
+      currentText: Schema.String,
+      truncated: Schema.optional(Schema.Boolean),
+    }),
+  ),
+});
+
+const SaveBufferResultSchema = Schema.Struct({
+  uri: DocumentUriSchema,
+  loadId: Schema.String,
+  rev: Schema.Number,
+  saved: Schema.Boolean,
+  conflict: Schema.Boolean,
+  error: Schema.optional(Schema.String),
+});
+
+const EditorStateSnapshotSchema = Schema.Struct({
+  folders: Schema.Array(FolderRecordSchema),
+  buffers: Schema.Array(OpenBufferSummarySchema),
+  activeUri: Schema.optional(DocumentUriSchema),
+  windowAttached: Schema.Boolean,
+  viewport: Schema.optional(ViewportSnapshotSchema),
+});
+
+const StructuredBufferEditSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("replace"),
+    text: Schema.String,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("match"),
+    oldText: Schema.String,
+    newText: Schema.String,
+    occurrence: Schema.optional(Schema.Number),
+  }),
+]);
+
+const BufferParamsSchema = Schema.Struct({ uri: DocumentUriSchema });
+
+export type PersistedFolderRecord = typeof FolderRecordSchema.Type;
+export type OpenBufferSummary = typeof OpenBufferSummarySchema.Type;
+export type OpenFileResult = typeof OpenFileResultSchema.Type;
+export type BufferSnapshot = typeof BufferSnapshotSchema.Type;
+export type BufferReadResult = typeof BufferReadResultSchema.Type;
+export type BufferEditOutcome = typeof BufferEditOutcomeSchema.Type;
+export type SaveBufferResult = typeof SaveBufferResultSchema.Type;
+export type EditorStateSnapshot = typeof EditorStateSnapshotSchema.Type;
+export type StructuredBufferEdit = typeof StructuredBufferEditSchema.Type;
+
+const AUTHORITY_CALLS = {
+  openFolder: defineCall({
+    params: Schema.Struct({ path: Schema.String }),
+    result: FolderRecordSchema,
+    run: (authority, { path }) => authority.openFolder(path),
+  }),
+  listFolderFiles: defineCall({
+    params: Schema.Struct({ path: Schema.String, limit: Schema.optional(Schema.Number) }),
+    result: Schema.Array(Schema.String),
+    safeToRepeat: true,
+    run: (authority, { path, limit }) => authority.listFolderFiles(path, limit),
+  }),
+  openFile: defineCall({
+    params: Schema.Struct({
+      path: Schema.String,
+      line: Schema.optional(Schema.Number),
+      column: Schema.optional(Schema.Number),
+      activate: Schema.optional(Schema.Boolean),
+    }),
+    result: OpenFileResultSchema,
+    run: (authority, { path, ...options }) => authority.openFile(path, options),
+  }),
+  createUntitled: defineCall({
+    params: Schema.Struct({ content: Schema.optional(Schema.String) }),
+    result: OpenFileResultSchema,
+    run: (authority, { content }) => authority.createUntitled(content),
+  }),
+  closeBuffer: defineCall({
+    params: BufferParamsSchema,
+    result: Schema.Void,
+    run: (authority, { uri }) => authority.closeBuffer(uri),
+  }),
+  getBufferSnapshot: defineCall({
+    params: BufferParamsSchema,
+    result: Schema.NullOr(BufferSnapshotSchema),
+    safeToRepeat: true,
+    run: (authority, { uri }) => authority.getBufferSnapshot(uri) ?? null,
+  }),
+  readBuffer: defineCall({
+    params: Schema.Struct({
+      uri: DocumentUriSchema,
+      startLine: Schema.optional(Schema.Number),
+      endLine: Schema.optional(Schema.Number),
+      maxBytes: Schema.optional(Schema.Number),
+    }),
+    result: BufferReadResultSchema,
+    safeToRepeat: true,
+    run: (authority, params) => authority.readBuffer(params),
+  }),
+  editBuffer: defineCall({
+    params: Schema.Struct({
+      uri: DocumentUriSchema,
+      loadId: Schema.String,
+      baseRev: Schema.Number,
+      edits: Schema.Array(StructuredBufferEditSchema),
+    }),
+    result: BufferEditOutcomeSchema,
+    run: (authority, params, actorId) => authority.editBuffer({ ...params, actorId }),
+  }),
+  applyRawChanges: defineCall({
+    params: Schema.Struct({
+      uri: DocumentUriSchema,
+      baseRev: Schema.Number,
+      changes: Schema.Array(
+        Schema.Struct({ from: Schema.Number, to: Schema.Number, insert: Schema.String }),
+      ),
+      clientEditId: Schema.optional(Schema.String),
+      selectionAfter: Schema.optional(SelectionRangeSchema),
+      groupable: Schema.optional(Schema.Boolean),
+    }),
+    result: BufferEditOutcomeSchema,
+    run: (authority, params, actorId) => authority.applyRawChanges({ ...params, actorId }),
+  }),
+  saveBuffer: defineCall({
+    params: Schema.Struct({ uri: DocumentUriSchema, force: Schema.optional(Schema.Boolean) }),
+    result: SaveBufferResultSchema,
+    run: (authority, { uri, force }) => authority.saveBuffer(uri, { force }),
+  }),
+  undo: defineCall({
+    params: BufferParamsSchema,
+    result: BufferEditOutcomeSchema,
+    run: (authority, { uri }, actorId) => authority.undo(uri, actorId),
+  }),
+  redo: defineCall({
+    params: BufferParamsSchema,
+    result: BufferEditOutcomeSchema,
+    run: (authority, { uri }, actorId) => authority.redo(uri, actorId),
+  }),
+  resolveDiskConflict: defineCall({
+    params: Schema.Struct({
+      uri: DocumentUriSchema,
+      resolution: Schema.Literals(["keep_buffer", "reload_disk"]),
+    }),
+    result: OpenBufferSummarySchema,
+    run: (authority, { uri, resolution }) => authority.resolveDiskConflict(uri, resolution),
+  }),
+  updateSelection: defineCall({
+    params: Schema.Struct({ uri: DocumentUriSchema, selection: SelectionRangeSchema }),
+    result: Schema.Void,
+    run: (authority, { uri, selection }, actorId) =>
+      authority.updateSelection(uri, actorId, selection),
+  }),
+  updateViewport: defineCall({
+    params: ViewportSnapshotSchema,
+    result: Schema.Void,
+    run: (authority, snapshot) => authority.updateViewport(snapshot),
+  }),
+  detachWindow: defineCall({
+    params: Schema.Struct({}),
+    result: Schema.Void,
+    run: (authority) => authority.detachWindow(),
+  }),
+  getEditorState: defineCall({
+    params: Schema.Struct({}),
+    result: EditorStateSnapshotSchema,
+    safeToRepeat: true,
+    run: (authority) => authority.getEditorState(),
+  }),
+};
+
+export type AuthorityMethod = keyof typeof AUTHORITY_CALLS;
+
+type CallPayloads = {
+  readonly [Method in AuthorityMethod]: (typeof AUTHORITY_CALLS)[Method] extends AuthorityCall<
+    infer Params,
+    infer Result
+  >
+    ? { readonly params: Params; readonly result: Result }
+    : never;
+};
+
+export type AuthorityParams<Method extends AuthorityMethod> = CallPayloads[Method]["params"];
+export type AuthorityResult<Method extends AuthorityMethod> = CallPayloads[Method]["result"];
+
+export type AuthorityCalls = {
+  readonly [Method in AuthorityMethod]: (
+    params: AuthorityParams<Method>,
+  ) => Promise<AuthorityResult<Method>>;
+};
+
+export const AUTHORITY_API: {
+  readonly [Method in AuthorityMethod]: AuthorityCall<
+    AuthorityParams<Method>,
+    AuthorityResult<Method>
+  >;
+} = AUTHORITY_CALLS;
+
+export function isAuthorityMethod(method: string): method is AuthorityMethod {
+  return Object.hasOwn(AUTHORITY_API, method);
+}

@@ -120,19 +120,19 @@ describe("Electron 46 desktop shell E2E", () => {
 
       await page.keyboard.press("Enter");
       await waitForCondition(async () => {
-        const snap = await agentClient.getBufferSnapshot(
-          (await agentClient.getEditorState()).activeUri!,
-        );
+        const snap = await agentClient.call("getBufferSnapshot", {
+          uri: (await agentClient.call("getEditorState", {})).activeUri!,
+        });
         return snap?.content === "HELLO \nalpha\nbeta\ngamma\n";
       });
 
-      const state = await agentClient.getEditorState();
+      const state = await agentClient.call("getEditorState", {});
       expect(state.windowAttached).toBe(true);
       expect(state.viewport?.visibleLines[0]?.text).toBe("HELLO ");
       const activeUri = state.activeUri!;
 
       const activeBuffer = state.buffers[0]!;
-      const agentEdit = await agentClient.editBuffer({
+      const agentEdit = await agentClient.call("editBuffer", {
         uri: activeUri,
         loadId: activeBuffer.loadId,
         baseRev: activeBuffer.rev,
@@ -148,7 +148,7 @@ describe("Electron 46 desktop shell E2E", () => {
 
       await page.keyboard.press(`${MOD_KEY}+z`);
       await waitForCondition(async () => {
-        const snap = await agentClient.getBufferSnapshot(activeUri);
+        const snap = await agentClient.call("getBufferSnapshot", { uri: activeUri });
         return snap?.content === "HELLO alpha\nbeta\nGAMMA_LIVE\n";
       });
 
@@ -158,8 +158,8 @@ describe("Electron 46 desktop shell E2E", () => {
         selectionStart: 1,
         selectionEnd: 1,
       });
-      const beforeRemote = (await agentClient.getEditorState()).buffers[0]!;
-      await agentClient.editBuffer({
+      const beforeRemote = (await agentClient.call("getEditorState", {})).buffers[0]!;
+      await agentClient.call("editBuffer", {
         uri: activeUri,
         loadId: beforeRemote.loadId,
         baseRev: beforeRemote.rev,
@@ -170,7 +170,7 @@ describe("Electron 46 desktop shell E2E", () => {
 
       await cdp.send("Input.insertText", { text: "漢字" });
       await waitForCondition(async () => {
-        const snap = await agentClient.getBufferSnapshot(activeUri);
+        const snap = await agentClient.call("getBufferSnapshot", { uri: activeUri });
         const domLines = await page.locator(".irudd-editor-line-text").allTextContents();
         return Boolean(
           snap?.content.includes("漢字") &&
@@ -190,7 +190,11 @@ describe("Electron 46 desktop shell E2E", () => {
         return firstLine === "EXTERNAL_DISK_CHANGE" && visible === "false";
       });
 
-      const openedBig = await agentClient.openFile(bigFilePath, { line: 500, column: 1 });
+      const openedBig = await agentClient.call("openFile", {
+        path: bigFilePath,
+        line: 500,
+        column: 1,
+      });
       await waitForCondition(async () => {
         const lines = await page.locator(".irudd-editor-line-text").allTextContents();
         return lines.includes("line-500-content");
@@ -201,7 +205,7 @@ describe("Electron 46 desktop shell E2E", () => {
 
       await page.keyboard.type("AT500 ");
       await waitForCondition(async () => {
-        const read = await agentClient.readBuffer({
+        const read = await agentClient.call("readBuffer", {
           uri: openedBig.uri,
           startLine: 500,
           endLine: 500,
@@ -212,7 +216,7 @@ describe("Electron 46 desktop shell E2E", () => {
       await page.keyboard.press(`${MOD_KEY}+a`);
       await page.keyboard.press("Backspace");
       await waitForCondition(async () => {
-        const snap = await agentClient.getBufferSnapshot(openedBig.uri);
+        const snap = await agentClient.call("getBufferSnapshot", { uri: openedBig.uri });
         return snap?.content === "";
       });
 
@@ -226,7 +230,7 @@ describe("Electron 46 desktop shell E2E", () => {
       await page.keyboard.press("ArrowRight");
       await page.keyboard.press(`${MOD_KEY}+v`);
       await waitForCondition(async () => {
-        const snap = await agentClient.getBufferSnapshot(openedBig.uri);
+        const snap = await agentClient.call("getBufferSnapshot", { uri: openedBig.uri });
         return snap?.content === "CLIP_OKCLIP_OK";
       });
 
