@@ -1,0 +1,438 @@
+import crypto from "node:crypto";
+import type { DocumentUri, Text, TextChange } from "@irudd-text/core";
+import { AuthorityError } from "../authority-error.ts";
+import type { AuthorityEvent } from "../authority/authority-types.ts";
+import { documentUriToFilePath, filePathToDocumentUri } from "../fs/uri.ts";
+import type { PersistedFolderRecord } from "../ipc/authority-api.ts";
+import type { DeskStore } from "../persistence/desk-store.ts";
+import { AgentsListening } from "./agents-listening.ts";
+import {
+  anchorForLines,
+  findAgainIn,
+  followChanges,
+  linesOfAnchor,
+  moveQuestion,
+  moveScene,
+  quoteAt,
+} from "./anchors.ts";
+import type {
+  AgentPresence,
+  AnswerFromAgent,
+  LineInFile,
+  Mark,
+  MarkForAgent,
+  NewQuestion,
+  NewScene,
+  Place,
+  Question,
+  QuestionForAgent,
+  Scene,
+  Strip,
+  WindowSettings,
+} from "./desk-schemas.ts";
+
+const MAX_SCENES_KEPT = 10;
+const MAX_MARKED_TEXT_LENGTH = 6_000;
+const MAX_AGENT_NAME_LENGTH = 40;
+
+export interface DeskOptions {
+  readonly store: DeskStore;
+  readonly emit: (event: AuthorityEvent) => void;
+  readonly openForAgent: (filePath: string) => Promise<DocumentUri>;
+  readonly getText: (uri: DocumentUri) => Text | undefined;
+  readonly listFolders: () => readonly PersistedFolderRecord[];
+}
+
+export interface DeskState {
+  readonly settings: WindowSettings | null;
+  readonly folder: PersistedFolderRecord | null;
+  readonly recentFolders: readonly PersistedFolderRecord[];
+  readonly strip: Strip | null;
+  readonly questions: readonly Question[];
+  readonly scenes: readonly Scene[];
+  readonly presence: AgentPresence;
+}
+
+type MovePlace = (place: Place) => Place;
+
+function touches(question: Question, uri: DocumentUri): boolean {
+  return (
+    question.marks.some((mark) => mark.uri === uri || mark.head?.uri === uri) ||
+    question.answers.some((answer) => answer.place?.uri === uri)
+  );
+}
+
+function sceneTouches(scene: Scene, uri: DocumentUri): boolean {
+  return scene.sheets.some((sheet) => sheet.place.uri === uri);
+}
+
+export class Desk {
+  private readonly options: DeskOptions;
+  private readonly questions = new Map<string, Question>();
+  private readonly claims = new Map<string, string>();
+  private readonly listening: AgentsListening<string>;
+  private scenes: readonly Scene[] = [];
+  private strip: Strip | undefined;
+
+  constructor(options: DeskOptions) {
+    this.options = options;
+    this.listening = new AgentsListening((presence) => {
+      options.emit({ kind: "agent_presence", presence });
+    });
+    for (const question of options.store.listQuestions()) {
+      const wasClaimed = question.status === "looking";
+      this.questions.set(
+        question.questionId,
+        wasClaimed ? { ...question, status: "waiting" } : question,
+      );
+    }
+  }
+
+  get currentStrip(): Strip | undefined {
+    return this.strip;
+  }
+
+  load(): DeskState {
+    const folders = this.options.listFolders();
+    const lastFolderId = this.options.store.loadLastFolderId();
+    const folder = folders.find((candidate) => candidate.folderId === lastFolderId);
+    return {
+      settings: this.options.store.loadSettings() ?? null,
+      folder: folder ?? null,
+      recentFolders: [...folders].sort((left, right) => right.openedAtMs - left.openedAtMs),
+      strip: this.loadStrip(folder?.folderId ?? null),
+      questions: [...this.questions.values()],
+      scenes: this.scenes,
+      presence: this.listening.presence,
+    };
+  }
+
+  loadStrip(folderId: string | null): Strip | null {
+    this.strip = this.options.store.loadStrip(folderId);
+    return this.strip ?? null;
+  }
+
+  saveStrip(strip: Strip): void {
+    this.strip = strip;
+    this.options.store.saveStrip(strip);
+    this.options.store.saveLastFolderId(strip.folderId);
+  }
+
+  saveSettings(settings: WindowSettings): void {
+    this.options.store.saveSettings(settings);
+  }
+
+  askQuestion(asked: NewQuestion): Question {
+    const question: Question = {
+      ...asked,
+      questionId: crypto.randomUUID(),
+      marks: asked.marks.map((mark) => this.withQuote(mark)),
+      askedAtMs: Date.now(),
+      status: "waiting",
+      answers: [],
+    };
+    this.keep(question);
+    this.offerToListeningAgents();
+    return this.requireQuestion(question.questionId);
+  }
+
+  askAgain(questionId: string): void {
+    this.claims.delete(questionId);
+    this.keep({ ...this.requireQuestion(questionId), status: "waiting" });
+    this.offerToListeningAgents();
+  }
+
+  wipeMarks(questionId: string, markIds: readonly string[]): void {
+    const question = this.requireQuestion(questionId);
+    const marks = question.marks.filter((mark) => !markIds.includes(mark.markId));
+    const answers = question.answers.filter(
+      (answer) => answer.markId === undefined || !markIds.includes(answer.markId),
+    );
+    if (marks.length === 0) {
+      this.wipeQuestion(questionId);
+    } else {
+      this.keep({ ...question, marks, answers });
+    }
+  }
+
+  wipeQuestion(questionId: string): void {
+    this.claims.delete(questionId);
+    if (this.questions.delete(questionId)) {
+      this.options.store.deleteQuestion(questionId);
+      this.options.emit({ kind: "question_removed", questionId });
+    }
+  }
+
+  async takeQuestion(actorId: string, waitMs: number): Promise<QuestionForAgent | null> {
+    const waiting = this.nextWaitingQuestion();
+    const questionId = waiting?.questionId ?? (await this.listening.wait(actorId, waitMs));
+    if (questionId === undefined) {
+      return null;
+    }
+    if (waiting) {
+      this.claim(questionId, actorId);
+    }
+    await this.openMarkedFiles(questionId);
+    const question = this.questions.get(questionId);
+    return question ? this.describeForAgent(question) : null;
+  }
+
+  async answerQuestion(
+    questionId: string,
+    answersFromAgent: readonly AnswerFromAgent[],
+    isDone: boolean,
+  ): Promise<void> {
+    this.requireQuestion(questionId);
+    const places = await Promise.all(
+      answersFromAgent.map(async ({ filePath, line, endLine }) =>
+        filePath === undefined ? undefined : this.findPlace({ filePath, line, endLine }),
+      ),
+    );
+    const question = this.requireQuestion(questionId);
+    const answers = answersFromAgent.map((answer, index) => ({
+      answerId: crypto.randomUUID(),
+      text: answer.text,
+      ...(answer.markId === undefined ? {} : { markId: answer.markId }),
+      ...(answer.picture === undefined ? {} : { picture: answer.picture }),
+      ...(places[index] === undefined ? {} : { place: places[index] }),
+    }));
+    if (isDone) {
+      this.claims.delete(questionId);
+    }
+    this.keep({
+      ...question,
+      status: isDone ? "answered" : "looking",
+      answers: [...question.answers, ...answers],
+    });
+  }
+
+  async offerScene(actorId: string, wanted: NewScene): Promise<string> {
+    const sheets = await Promise.all(
+      wanted.sheets.map(async (sheet) => ({
+        place: await this.findPlace(sheet),
+        ...(sheet.note === undefined ? {} : { note: sheet.note }),
+      })),
+    );
+    const pointers = await Promise.all(
+      wanted.pointers.map(async (pointer) => ({
+        from: await this.findPlace(pointer.from),
+        to: await this.findPlace(pointer.to),
+        ...(pointer.label === undefined ? {} : { label: pointer.label }),
+      })),
+    );
+    const listed = new Set(sheets.map((sheet) => sheet.place.uri));
+    const pointedAt = pointers
+      .flatMap((pointer) => [pointer.from, pointer.to])
+      .filter((place) => {
+        const isNew = !listed.has(place.uri);
+        listed.add(place.uri);
+        return isNew;
+      })
+      .map((place) => ({ place }));
+    const scene: Scene = {
+      sceneId: crypto.randomUUID(),
+      title: wanted.title,
+      agentName: this.listening.nameOf(actorId),
+      offeredAtMs: Date.now(),
+      sheets: [...sheets, ...pointedAt],
+      pointers,
+    };
+    this.scenes = [...this.scenes, scene].slice(-MAX_SCENES_KEPT);
+    this.options.emit({ kind: "scene_offered", scene });
+    return scene.sceneId;
+  }
+
+  removeScene(sceneId: string): void {
+    this.scenes = this.scenes.filter((scene) => scene.sceneId !== sceneId);
+    this.options.emit({ kind: "scene_removed", sceneId });
+  }
+
+  offerFile(actorId: string, uri: DocumentUri, line: number | undefined): void {
+    const agentName = this.listening.nameOf(actorId);
+    this.options.emit({
+      kind: "file_offered",
+      file: { uri, agentName, ...(line === undefined ? {} : { line }) },
+    });
+  }
+
+  agentConnected(actorId: string, name: string): void {
+    this.listening.connect(actorId, name.trim().slice(0, MAX_AGENT_NAME_LENGTH) || "Agent");
+  }
+
+  agentIntroduced(actorId: string, name: string): void {
+    const trimmed = name.trim().slice(0, MAX_AGENT_NAME_LENGTH);
+    if (trimmed.length > 0) {
+      this.listening.rename(actorId, trimmed);
+    }
+  }
+
+  agentDisconnected(actorId: string): void {
+    this.listening.disconnect(actorId);
+    for (const [questionId, claimedBy] of this.claims) {
+      const question = this.questions.get(questionId);
+      if (claimedBy === actorId && question) {
+        this.claims.delete(questionId);
+        this.keep({ ...question, status: "waiting" });
+      }
+    }
+    this.offerToListeningAgents();
+  }
+
+  fileChanged(uri: DocumentUri, baseLength: number, changes: readonly TextChange[]): void {
+    this.movePlaces(uri, followChanges(uri, baseLength, changes));
+  }
+
+  fileLoaded(uri: DocumentUri, text: Text): void {
+    for (const question of this.movePlaces(uri, findAgainIn(uri, text))) {
+      this.options.emit({ kind: "question_changed", question });
+    }
+  }
+
+  saveMovedPlaces(uri: DocumentUri): void {
+    for (const question of this.questions.values()) {
+      if (touches(question, uri)) {
+        this.options.store.saveQuestion(question);
+      }
+    }
+  }
+
+  close(): void {
+    this.claims.clear();
+    this.listening.close();
+  }
+
+  private movePlaces(uri: DocumentUri, move: MovePlace): readonly Question[] {
+    const moved: Question[] = [];
+    for (const question of this.questions.values()) {
+      if (touches(question, uri)) {
+        const next = moveQuestion(question, move);
+        this.questions.set(question.questionId, next);
+        moved.push(next);
+      }
+    }
+    this.scenes = this.scenes.map((scene) =>
+      sceneTouches(scene, uri) ? moveScene(scene, move) : scene,
+    );
+    return moved;
+  }
+
+  private withQuote(mark: Mark): Mark {
+    const quoteFor = (place: Place): string => {
+      const text = this.options.getText(place.uri);
+      return text ? quoteAt(text, place.anchor) : (place.quote ?? "");
+    };
+    const isInText = mark.space === "text" && mark.anchor !== undefined;
+    return {
+      ...mark,
+      ...(isInText && mark.anchor
+        ? { quote: quoteFor({ uri: mark.uri, anchor: mark.anchor }) }
+        : {}),
+      ...(mark.head ? { head: { ...mark.head, quote: quoteFor(mark.head) } } : {}),
+    };
+  }
+
+  private nextWaitingQuestion(): Question | undefined {
+    return [...this.questions.values()].find((question) => question.status === "waiting");
+  }
+
+  private offerToListeningAgents(): void {
+    for (const question of this.questions.values()) {
+      const wasTaken =
+        question.status !== "waiting" ||
+        this.listening.offer((actorId) => {
+          this.claim(question.questionId, actorId);
+          return question.questionId;
+        });
+      if (!wasTaken) {
+        return;
+      }
+    }
+  }
+
+  private claim(questionId: string, actorId: string): void {
+    this.claims.set(questionId, actorId);
+    this.keep({
+      ...this.requireQuestion(questionId),
+      status: "looking",
+      agentName: this.listening.nameOf(actorId),
+    });
+  }
+
+  private async openMarkedFiles(questionId: string): Promise<void> {
+    const uris = this.questions
+      .get(questionId)
+      ?.marks.flatMap((mark) => (mark.head ? [mark.uri, mark.head.uri] : [mark.uri]));
+    await Promise.all(
+      [...new Set(uris)]
+        .map(documentUriToFilePath)
+        .filter((filePath) => filePath !== undefined)
+        .map((filePath) => this.options.openForAgent(filePath).catch(() => undefined)),
+    );
+  }
+
+  private describeForAgent(question: Question): QuestionForAgent {
+    return {
+      questionId: question.questionId,
+      message: question.message,
+      marks: question.marks.map((mark) => this.describeMark(mark)),
+      ...(question.picturePath === undefined ? {} : { picturePath: question.picturePath }),
+    };
+  }
+
+  private describeMark(mark: Mark): MarkForAgent {
+    const text = this.options.getText(mark.uri);
+    const lines = text && mark.anchor ? linesOfAnchor(text, mark.anchor) : undefined;
+    const markedText =
+      text && lines
+        ? text.slice(text.line(lines.startLine).from, text.line(lines.endLine).to)
+        : mark.quote;
+    const filePath = documentUriToFilePath(mark.uri);
+    const headText = mark.head && this.options.getText(mark.head.uri);
+    const headPath = mark.head && documentUriToFilePath(mark.head.uri);
+    return {
+      markId: mark.markId,
+      number: mark.number,
+      kind: mark.kind,
+      words: mark.words,
+      uri: mark.uri,
+      ...(filePath === undefined ? {} : { filePath }),
+      ...lines,
+      ...(markedText === undefined
+        ? {}
+        : { markedText: markedText.slice(0, MAX_MARKED_TEXT_LENGTH) }),
+      ...(mark.element === undefined ? {} : { element: mark.element }),
+      ...(headPath === undefined ? {} : { pointsToFilePath: headPath }),
+      ...(headText && mark.head
+        ? { pointsToLine: linesOfAnchor(headText, mark.head.anchor).startLine }
+        : {}),
+    };
+  }
+
+  private async findPlace(target: LineInFile): Promise<Place> {
+    const uri = await this.options.openForAgent(target.filePath);
+    const text = this.options.getText(uri);
+    if (!text) {
+      return { uri: filePathToDocumentUri(target.filePath), anchor: { from: 0, to: 0 } };
+    }
+    const line = target.line ?? 1;
+    const anchor = anchorForLines(text, line, target.endLine ?? line);
+    return { uri, anchor, quote: quoteAt(text, anchor) };
+  }
+
+  private requireQuestion(questionId: string): Question {
+    const question = this.questions.get(questionId);
+    if (!question) {
+      throw new AuthorityError({
+        code: "question_not_found",
+        message: `There is no question ${questionId}. The user may have wiped it.`,
+      });
+    }
+    return question;
+  }
+
+  private keep(question: Question): void {
+    this.questions.set(question.questionId, question);
+    this.options.store.saveQuestion(question);
+    this.options.emit({ kind: "question_changed", question });
+  }
+}

@@ -8,6 +8,7 @@ export const AuthorityErrorCodeSchema = Schema.Literals([
   "invalid_search",
   "invalid_target",
   "missing_tool",
+  "question_not_found",
 ]);
 
 export class AuthorityError extends Schema.TaggedError<AuthorityError>()("AuthorityError", {

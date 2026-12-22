@@ -188,6 +188,8 @@ function attachSocketConnection(options: {
     context = { actorId, role: hello.role, socket };
     if (hello.role === "renderer") {
       rendererSockets.add(socket);
+    } else {
+      authority.desk.agentConnected(actorId, hello.clientName);
     }
     if (hello.subscribeEvents) {
       const unsubscribe = authority.subscribe((event: AuthorityEvent) => {
@@ -251,6 +253,9 @@ function attachSocketConnection(options: {
     if (cleanup) {
       cleanup();
       eventCleanups.delete(socket);
+    }
+    if (context?.role === "agent") {
+      authority.agentDisconnected(context.actorId);
     }
     if (rendererSockets.delete(socket) && rendererSockets.size === 0) {
       authority.detachWindow();

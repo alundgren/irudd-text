@@ -1,7 +1,18 @@
 import * as Schema from "effect/Schema";
-import type { ActorId } from "@irudd-text/core";
+import { HUMAN_ACTOR_ID, type ActorId } from "@irudd-text/core";
 import type { AuthorityService } from "../authority/authority-service.ts";
-import { isDocumentUri } from "../fs/uri.ts";
+import {
+  AgentPresenceSchema,
+  AnswerFromAgentSchema,
+  DocumentUriSchema,
+  NewQuestionSchema,
+  NewSceneSchema,
+  QuestionForAgentSchema,
+  QuestionSchema,
+  SceneSchema,
+  StripSchema,
+  WindowSettingsSchema,
+} from "../desk/desk-schemas.ts";
 
 export interface AuthorityCall<Params, Result> {
   readonly params: Schema.Decoder<Params>;
@@ -19,10 +30,6 @@ function defineCall<Params, Result>(
 ): AuthorityCall<Params, Result> {
   return call;
 }
-
-const DocumentUriSchema = Schema.String.pipe(
-  Schema.refine(isDocumentUri, { message: "Expected a document URI such as file:///folder/a.txt" }),
-);
 
 const SelectionRangeSchema = Schema.Struct({
   anchor: Schema.Number,
@@ -131,7 +138,20 @@ const EditorStateSnapshotSchema = Schema.Struct({
   activeUri: Schema.optional(DocumentUriSchema),
   windowAttached: Schema.Boolean,
   viewport: Schema.optional(ViewportSnapshotSchema),
+  strip: Schema.optional(StripSchema),
 });
+
+const DeskStateSchema = Schema.Struct({
+  settings: Schema.NullOr(WindowSettingsSchema),
+  folder: Schema.NullOr(FolderRecordSchema),
+  recentFolders: Schema.Array(FolderRecordSchema),
+  strip: Schema.NullOr(StripSchema),
+  questions: Schema.Array(QuestionSchema),
+  scenes: Schema.Array(SceneSchema),
+  presence: AgentPresenceSchema,
+});
+
+const QuestionParamsSchema = Schema.Struct({ questionId: Schema.String });
 
 const StructuredBufferEditSchema = Schema.Union([
   Schema.Struct({
@@ -187,6 +207,8 @@ export type FolderSearchResult = typeof FolderSearchResultSchema.Type;
 export type FolderSearchMatch = FolderSearchResult["matches"][number];
 export type StructuredBufferEdit = typeof StructuredBufferEditSchema.Type;
 
+export const LONGEST_WAIT_MS = 8_000;
+
 const AUTHORITY_CALLS = {
   openFolder: defineCall({
     params: Schema.Struct({ path: Schema.String }),
@@ -213,7 +235,10 @@ const AUTHORITY_CALLS = {
       activate: Schema.optional(Schema.Boolean),
     }),
     result: OpenFileResultSchema,
-    run: (authority, { path, ...options }) => authority.openFile(path, options),
+    run: (authority, { path, ...options }, actorId) =>
+      actorId === HUMAN_ACTOR_ID || options.activate === true
+        ? authority.openFile(path, options)
+        : authority.openFileForAgent(path, actorId, options),
   }),
   createUntitled: defineCall({
     params: Schema.Struct({ content: Schema.optional(Schema.String) }),
@@ -224,6 +249,16 @@ const AUTHORITY_CALLS = {
     params: BufferParamsSchema,
     result: Schema.Void,
     run: (authority, { uri }) => authority.closeBuffer(uri),
+  }),
+  leaveBuffer: defineCall({
+    params: BufferParamsSchema,
+    result: Schema.Void,
+    run: (authority, { uri }) => authority.leaveBuffer(uri),
+  }),
+  saveUntitledAs: defineCall({
+    params: Schema.Struct({ uri: DocumentUriSchema, path: Schema.String }),
+    result: OpenFileResultSchema,
+    run: (authority, { uri, path }) => authority.saveUntitledAs(uri, path),
   }),
   listUnsavedWork: defineCall({
     params: Schema.Struct({}),
@@ -321,6 +356,80 @@ const AUTHORITY_CALLS = {
     result: EditorStateSnapshotSchema,
     safeToRepeat: true,
     run: (authority) => authority.getEditorState(),
+  }),
+  loadDesk: defineCall({
+    params: Schema.Struct({}),
+    result: DeskStateSchema,
+    safeToRepeat: true,
+    run: ({ desk }) => desk.load(),
+  }),
+  loadStrip: defineCall({
+    params: Schema.Struct({ folderId: Schema.NullOr(Schema.String) }),
+    result: Schema.NullOr(StripSchema),
+    safeToRepeat: true,
+    run: ({ desk }, { folderId }) => desk.loadStrip(folderId),
+  }),
+  saveStrip: defineCall({
+    params: StripSchema,
+    result: Schema.Void,
+    run: ({ desk }, strip) => desk.saveStrip(strip),
+  }),
+  saveSettings: defineCall({
+    params: WindowSettingsSchema,
+    result: Schema.Void,
+    run: ({ desk }, settings) => desk.saveSettings(settings),
+  }),
+  askQuestion: defineCall({
+    params: NewQuestionSchema,
+    result: QuestionSchema,
+    run: ({ desk }, question) => desk.askQuestion(question),
+  }),
+  askAgain: defineCall({
+    params: QuestionParamsSchema,
+    result: Schema.Void,
+    run: ({ desk }, { questionId }) => desk.askAgain(questionId),
+  }),
+  wipeQuestion: defineCall({
+    params: QuestionParamsSchema,
+    result: Schema.Void,
+    run: ({ desk }, { questionId }) => desk.wipeQuestion(questionId),
+  }),
+  wipeMarks: defineCall({
+    params: Schema.Struct({ questionId: Schema.String, markIds: Schema.Array(Schema.String) }),
+    result: Schema.Void,
+    run: ({ desk }, { questionId, markIds }) => desk.wipeMarks(questionId, markIds),
+  }),
+  removeScene: defineCall({
+    params: Schema.Struct({ sceneId: Schema.String }),
+    result: Schema.Void,
+    run: ({ desk }, { sceneId }) => desk.removeScene(sceneId),
+  }),
+  introduceAgent: defineCall({
+    params: Schema.Struct({ name: Schema.String }),
+    result: Schema.Void,
+    run: ({ desk }, { name }, actorId) => desk.agentIntroduced(actorId, name),
+  }),
+  takeQuestion: defineCall({
+    params: Schema.Struct({
+      waitMs: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: LONGEST_WAIT_MS })),
+    }),
+    result: Schema.NullOr(QuestionForAgentSchema),
+    run: ({ desk }, { waitMs }, actorId) => desk.takeQuestion(actorId, waitMs),
+  }),
+  answerQuestion: defineCall({
+    params: Schema.Struct({
+      questionId: Schema.String,
+      answers: Schema.Array(AnswerFromAgentSchema),
+      isDone: Schema.Boolean,
+    }),
+    result: Schema.Void,
+    run: ({ desk }, { questionId, answers, isDone }) =>
+      desk.answerQuestion(questionId, answers, isDone),
+  }),
+  offerScene: defineCall({
+    params: NewSceneSchema,
+    result: Schema.String,
+    run: ({ desk }, scene, actorId) => desk.offerScene(actorId, scene),
   }),
 };
 

@@ -27,4 +27,16 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (uri, rev)
   );
   `,
+  `
+  CREATE TABLE IF NOT EXISTS window_state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS questions (
+    question_id TEXT PRIMARY KEY,
+    asked_at_ms INTEGER NOT NULL,
+    body TEXT NOT NULL
+  );
+  `,
 ];

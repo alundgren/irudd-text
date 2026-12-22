@@ -5,47 +5,21 @@ import * as Struct from "effect/Struct";
 import { McpServer, Tool, Toolkit } from "effect/ai";
 import type { DocumentUri } from "@irudd-text/core";
 import {
-  AuthorityError,
-  AuthorityUnavailableError,
   BufferReadResultSchema,
   FolderRecordSchema,
   FolderSearchResultSchema,
   OpenBufferSummarySchema,
   OpenFileResultSchema,
+  StripSchema,
   ViewportSnapshotSchema,
   type AuthorityIpcClient,
 } from "@irudd-text/authority";
-
-const ConflictRegionSchema = Schema.Struct({
-  startLine: Schema.Number,
-  endLine: Schema.Number,
-  currentText: Schema.String,
-  truncated: Schema.optionalKey(Schema.Boolean),
-});
-
-export const McpToolFailureSchema = Schema.Struct({
-  code: Schema.String,
-  message: Schema.String,
-  currentLoadId: Schema.optionalKey(Schema.String),
-  currentRev: Schema.optionalKey(Schema.Number),
-  conflictRegion: Schema.optionalKey(ConflictRegionSchema),
-});
-
-type McpToolFailure = typeof McpToolFailureSchema.Type;
-
-function toToolFailure(error: unknown): McpToolFailure {
-  if (error instanceof AuthorityUnavailableError || error instanceof AuthorityError) {
-    return { code: error.code, message: error.message };
-  }
-  return {
-    code: "authority_error",
-    message: error instanceof Error ? error.message : String(error),
-  };
-}
+import { DESK_TOOLS, createDeskHandlers, introduceAgent } from "./desk-tools.ts";
+import { McpToolFailureSchema, toToolFailure } from "./tool-failure.ts";
 
 const EditorOpenTool = Tool.make("editor_open", {
   description:
-    "Open a local folder (or git worktree) and/or a file in irudd-text using absolute paths, optionally jumping to a 1-based line and column.",
+    "Open a local folder (or git worktree) and/or a file in irudd-text using absolute paths, optionally at a 1-based line and column. Opening a folder shows it in the window. Opening a file never moves what the user is looking at: the window tells them you opened it, and they go there when they want.",
   parameters: Schema.Struct({
     folderPath: Schema.optionalKey(Schema.String),
     filePath: Schema.optionalKey(Schema.String),
@@ -136,7 +110,7 @@ const BufferSaveTool = Tool.make("buffer_save", {
 
 const EditorStateTool = Tool.make("editor_state", {
   description:
-    "Inspect open folders, open buffers, active buffer URI, and the attached window viewport snapshot (what the human currently sees on screen).",
+    "Inspect open folders, open buffers, active buffer URI, the user's strip (the files laid side by side in their window, in order), and the attached window viewport snapshot (what the human currently sees on screen).",
   parameters: Tool.EmptyParams,
   success: Schema.Struct({
     folders: Schema.Array(FolderRecordSchema),
@@ -144,6 +118,7 @@ const EditorStateTool = Tool.make("editor_state", {
     activeUri: Schema.optionalKey(Schema.String),
     windowAttached: Schema.Boolean,
     viewport: Schema.optionalKey(ViewportSnapshotSchema),
+    strip: Schema.optionalKey(Schema.Array(StripSchema.fields.sheets.value)),
   }),
   failure: McpToolFailureSchema,
 }).annotate(Tool.Readonly, true);
@@ -155,6 +130,7 @@ export const EditorMcpToolkit = Toolkit.make(
   BufferEditTool,
   BufferSaveTool,
   EditorStateTool,
+  ...DESK_TOOLS,
 );
 
 function handleEditorOpen(
@@ -259,7 +235,10 @@ export function createEditorMcpRegistrations(
   client: AuthorityIpcClient,
 ): Layer.Layer<never, never, McpServer.McpServer> {
   const handlers = EditorMcpToolkit.toLayer({
-    editor_open: (params) => handleEditorOpen(client, params),
+    ...createDeskHandlers(client),
+
+    editor_open: (params) =>
+      introduceAgent(client).pipe(Effect.andThen(handleEditorOpen(client, params))),
 
     folder_search: ({ folderPath, ...search }) =>
       Effect.tryPromise({
@@ -310,6 +289,7 @@ export function createEditorMcpRegistrations(
             buffers: [...snapshot.buffers],
             ...(snapshot.activeUri ? { activeUri: snapshot.activeUri } : {}),
             windowAttached: snapshot.windowAttached,
+            ...(snapshot.strip ? { strip: snapshot.strip.sheets } : {}),
             ...(snapshot.viewport
               ? {
                   viewport: {

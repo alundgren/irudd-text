@@ -1,0 +1,120 @@
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { McpSchema, Tool } from "effect/ai";
+import {
+  AnswerFromAgentSchema,
+  LONGEST_WAIT_MS,
+  NewSceneSchema,
+  QuestionForAgentSchema,
+  type AuthorityIpcClient,
+} from "@irudd-text/authority";
+import { McpToolFailureSchema, toToolFailure } from "./tool-failure.ts";
+
+const DEFAULT_WAIT_SECONDS = 50;
+const MAX_WAIT_SECONDS = 600;
+const MS_PER_SECOND = 1_000;
+
+const MarksWaitTool = Tool.make("marks_wait", {
+  description:
+    "Wait for the user to send marks: boxes, lines, arrows and words they drew on files in the irudd-text window, with an optional message. Returns the question with each mark's file, 1-based lines, the marked text as it is now (including unsaved edits) and the user's words. picturePath is a picture of the marked sheets, worth reading for drawings and previews. Returns question null when nothing arrived in time; call it again to keep listening. While you are in this call the window tells the user you are listening, so call it whenever the user asks you to watch, listen or look at their marks, and again after each answer.",
+  parameters: Schema.Struct({
+    waitSeconds: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_WAIT_SECONDS })),
+    ),
+  }),
+  success: Schema.Struct({ question: Schema.NullOr(QuestionForAgentSchema) }),
+  failure: McpToolFailureSchema,
+});
+
+const MarksAnswerTool = Tool.make("marks_answer", {
+  description:
+    "Answer marks from marks_wait. Each answer is a short note shown beside the mark given by markId, or beside the lines given by filePath and line when the answer is about another place. Write for a small note: a few sentences, `code` in backticks. picture may hold a standalone SVG drawing when a picture explains it better. To change the files, use buffer_edit; the user sees the edit live, so the note only needs to say what changed and why. Pass isDone false to send a first note while you keep working, and answer again when finished.",
+  parameters: Schema.Struct({
+    questionId: Schema.String,
+    answers: Schema.Array(AnswerFromAgentSchema),
+    isDone: Schema.optionalKey(Schema.Boolean),
+  }),
+  success: Schema.Struct({ shown: Schema.Literal(true) }),
+  failure: McpToolFailureSchema,
+});
+
+const StripShowTool = Tool.make("strip_show", {
+  description:
+    "Explain something that spans files by laying them side by side in the order you choose, with a note above each and arrows between lines in them. Use absolute paths and 1-based lines. The user's own strip stays as it is: they are offered yours, look at it when they want, and can go back. Best with two to six sheets and few pointers.",
+  parameters: NewSceneSchema,
+  success: Schema.Struct({ sceneId: Schema.String }),
+  failure: McpToolFailureSchema,
+});
+
+export const DESK_TOOLS = [MarksWaitTool, MarksAnswerTool, StripShowTool] as const;
+
+export function introduceAgent(client: AuthorityIpcClient): Effect.Effect<void> {
+  return Effect.gen(function* () {
+    const mcpClient = yield* Effect.serviceOption(McpSchema.McpServerClient);
+    if (Option.isSome(mcpClient)) {
+      const { title, name } = mcpClient.value.clientInfo;
+      yield* Effect.tryPromise(() => client.call("introduceAgent", { name: title ?? name }));
+    }
+  }).pipe(Effect.ignore);
+}
+
+async function waitForQuestion(
+  client: AuthorityIpcClient,
+  waitSeconds: number,
+  signal: AbortSignal,
+): Promise<{ readonly question: typeof QuestionForAgentSchema.Type | null }> {
+  const stopAtMs = Date.now() + waitSeconds * MS_PER_SECOND;
+  for (;;) {
+    const waitMs = Math.max(0, Math.min(LONGEST_WAIT_MS, stopAtMs - Date.now()));
+    const question = await client.call("takeQuestion", { waitMs });
+    if (question && signal.aborted) {
+      await client.call("askAgain", { questionId: question.questionId });
+      return { question: null };
+    }
+    if (question || signal.aborted || Date.now() >= stopAtMs) {
+      return { question };
+    }
+  }
+}
+
+export function createDeskHandlers(client: AuthorityIpcClient) {
+  return {
+    marks_wait: ({ waitSeconds }: { readonly waitSeconds?: number }) =>
+      introduceAgent(client).pipe(
+        Effect.andThen(
+          Effect.tryPromise({
+            try: (signal) => waitForQuestion(client, waitSeconds ?? DEFAULT_WAIT_SECONDS, signal),
+            catch: toToolFailure,
+          }),
+        ),
+      ),
+
+    marks_answer: ({
+      questionId,
+      answers,
+      isDone,
+    }: {
+      readonly questionId: string;
+      readonly answers: readonly (typeof AnswerFromAgentSchema.Type)[];
+      readonly isDone?: boolean;
+    }) =>
+      Effect.tryPromise({
+        try: async () => {
+          await client.call("answerQuestion", { questionId, answers, isDone: isDone ?? true });
+          return { shown: true as const };
+        },
+        catch: toToolFailure,
+      }),
+
+    strip_show: (scene: typeof NewSceneSchema.Type) =>
+      introduceAgent(client).pipe(
+        Effect.andThen(
+          Effect.tryPromise({
+            try: async () => ({ sceneId: await client.call("offerScene", scene) }),
+            catch: toToolFailure,
+          }),
+        ),
+      ),
+  };
+}

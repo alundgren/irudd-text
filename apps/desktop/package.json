@@ -10,9 +10,13 @@
     "start": "vp run build && electron ./src/main/main.ts"
   },
   "dependencies": {
+    "@fontsource-variable/archivo": "catalog:",
+    "@fontsource-variable/jetbrains-mono": "catalog:",
+    "@fontsource-variable/literata": "catalog:",
     "@irudd-text/authority": "workspace:*",
     "@irudd-text/core": "workspace:*",
-    "@irudd-text/editor-view": "workspace:*"
+    "@irudd-text/editor-view": "workspace:*",
+    "markdown-it": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",

@@ -27,7 +27,12 @@ import {
 } from "@irudd-text/core";
 import { AuthorityError, toFileError } from "../authority-error.ts";
 import { DiskWatcher } from "../fs/disk-watcher.ts";
-import { nodeDiskFiles, type DiskFiles, type WatchFile } from "../fs/file-io.ts";
+import {
+  nodeDiskFiles,
+  writeDiskFileAtomic,
+  type DiskFiles,
+  type WatchFile,
+} from "../fs/file-io.ts";
 import { inspectFolder, listFolderFiles, type InspectedFolder } from "../fs/folder-discovery.ts";
 import {
   documentUriToFilePath,
@@ -44,6 +49,8 @@ import type {
   StructuredBufferEdit,
   UnsavedWork,
 } from "../ipc/authority-api.ts";
+import { Desk } from "../desk/desk.ts";
+import { DeskStore } from "../persistence/desk-store.ts";
 import { FolderStore } from "../persistence/folder-store.ts";
 import { RecoveryStore } from "../persistence/recovery-store.ts";
 import { StateDatabase } from "../persistence/state-database.ts";
@@ -138,6 +145,8 @@ interface OpenFileOptions {
 }
 
 export class AuthorityService {
+  readonly desk: Desk;
+  private readonly agentsUsingBuffer = new Map<DocumentUri, Set<ActorId>>();
   private readonly database: StateDatabase;
   private readonly store: RecoveryStore;
   private readonly folderStore: FolderStore;
@@ -182,6 +191,14 @@ export class AuthorityService {
       this.folders.set(folder.folderId, folder);
     }
     this.restoreDirtyUntitledBuffers();
+    this.desk = new Desk({
+      store: new DeskStore(this.database),
+      emit: (event) => this.emit(event),
+      openForAgent: async (filePath) => (await this.openFile(filePath, { activate: false })).uri,
+      getText: (uri) => this.buffers.get(uri)?.text,
+      listFolders: () => [...this.folders.values()],
+    });
+    this.onClose(() => this.desk.close());
   }
 
   subscribe(listener: (event: AuthorityEvent) => void): () => void {
@@ -205,7 +222,7 @@ export class AuthorityService {
       rootPath: inspected.rootPath,
       isGitRepo: inspected.isGitRepo,
       isWorktree: inspected.isWorktree,
-      openedAtMs: existing?.openedAtMs ?? Date.now(),
+      openedAtMs: Date.now(),
     };
     this.folderStore.upsertFolder(record);
     this.folders.set(record.folderId, record);
@@ -317,10 +334,87 @@ export class AuthorityService {
     this.stopWatchingFile(canonicalUri);
     this.buffers.delete(canonicalUri);
     this.store.deleteRecoveryBuffer(canonicalUri);
+    this.agentsUsingBuffer.delete(canonicalUri);
+    this.desk.saveMovedPlaces(canonicalUri);
     if (this.activeUri === canonicalUri) {
       this.activeUri = this.buffers.keys().next().value;
     }
+    this.emit({ kind: "buffer_closed", uri: canonicalUri });
   }
+
+  leaveBuffer(uri: DocumentUri): void {
+    const state = this.buffers.get(this.resolveBufferUri(uri));
+    if (state && !isDirty(state) && !this.agentsUsingBuffer.has(state.uri)) {
+      this.closeBuffer(state.uri);
+    }
+  }
+
+  async openFileForAgent(
+    pathOrUri: string,
+    actorId: ActorId,
+    options?: OpenFileOptions,
+  ): Promise<OpenFileResult> {
+    const opened = await this.openFile(pathOrUri, { ...options, activate: false });
+    this.rememberAgentUse(opened.uri, actorId);
+    this.desk.offerFile(actorId, opened.uri, options?.line);
+    return opened;
+  }
+
+  agentDisconnected(actorId: ActorId): void {
+    for (const [uri, agents] of this.agentsUsingBuffer) {
+      agents.delete(actorId);
+      if (agents.size === 0) {
+        this.agentsUsingBuffer.delete(uri);
+      }
+    }
+    this.desk.agentDisconnected(actorId);
+  }
+
+  private rememberAgentUse(uri: DocumentUri, actorId: ActorId): void {
+    const agents = this.agentsUsingBuffer.get(uri) ?? new Set();
+    this.agentsUsingBuffer.set(uri, agents.add(actorId));
+  }
+
+  saveUntitledAs(uri: DocumentUri, targetPath: string): Promise<OpenFileResult> {
+    return this.run(
+      resolveFileTarget(targetPath).pipe(
+        Effect.flatMap((filePath) => this.writeUntitledTo(uri, filePath)),
+      ),
+    ).then((filePath) => {
+      this.closeBuffer(uri);
+      return this.openFile(filePath);
+    });
+  }
+
+  private readonly writeUntitledTo = Effect.fnUntraced(function* (
+    this: AuthorityService,
+    uri: DocumentUri,
+    filePath: string,
+  ): Effect.fn.Return<string, AuthorityError> {
+    if (this.isOpenOrOpening(filePathToDocumentUri(filePath))) {
+      return yield* new AuthorityError({
+        code: "buffer_still_open",
+        message: `${filePath} is already open. Close it first, or choose another name.`,
+      });
+    }
+    let writtenRev: number | undefined;
+    for (;;) {
+      const state = this.buffers.get(uri);
+      if (!state) {
+        return yield* bufferNotOpen(uri);
+      }
+      if (state.rev === writtenRev) {
+        return filePath;
+      }
+      writtenRev = state.rev;
+      yield* writeDiskFileAtomic(
+        filePath,
+        state.text.toString(),
+        { lineEnding: state.lineEnding, hasBom: state.hasBom },
+        this.diskFiles,
+      );
+    }
+  });
 
   listUnsavedWork(): readonly UnsavedWork[] {
     return this.store.listUnsavedWork().filter((work) => !this.isOpenOrOpening(work.uri));
@@ -489,6 +583,7 @@ export class AuthorityService {
       activeUri: this.activeUri,
       windowAttached: this.windowAttached,
       viewport: this.viewport,
+      strip: this.desk.currentStrip,
     };
   }
 
@@ -592,6 +687,7 @@ export class AuthorityService {
         Effect.sync(() => {
           this.buffers.set(uri, loaded.state);
           persistDocumentRecovery(this.store, loaded.state);
+          this.desk.fileLoaded(uri, loaded.state.text);
         }),
       ),
       Effect.onError(() => Effect.sync(() => this.stopWatchingFile(uri))),
@@ -633,6 +729,7 @@ export class AuthorityService {
         this.startWatchingFile(uri, filePath);
         this.buffers.set(uri, updatedState);
         persistDocumentRecovery(this.store, updatedState);
+        this.desk.saveMovedPlaces(uri);
         this.emit({
           kind: "buffer_saved",
           uri,
@@ -681,6 +778,12 @@ export class AuthorityService {
     const previous = this.buffers.get(state.uri);
     this.buffers.set(state.uri, state);
     persistCommitForRecovery(this.store, previous, state, commit);
+    if (previous) {
+      this.desk.fileChanged(state.uri, previous.text.length, commit.changes);
+    }
+    if (commit.actorId.startsWith("agent:")) {
+      this.rememberAgentUse(state.uri, commit.actorId);
+    }
     this.emit({
       kind: "buffer_committed",
       uri: state.uri,

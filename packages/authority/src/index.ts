@@ -45,6 +45,7 @@ export {
 } from "./ipc/endpoint.ts";
 export {
   AUTHORITY_API,
+  LONGEST_WAIT_MS,
   BufferReadResultSchema,
   FolderRecordSchema,
   FolderSearchResultSchema,
@@ -69,5 +70,24 @@ export {
   startAuthorityIpcServer,
   type AuthorityIpcServer,
 } from "./ipc/rpc-server.ts";
+export {
+  AnswerFromAgentSchema,
+  NewSceneSchema,
+  QuestionForAgentSchema,
+  StripSchema,
+  type AgentPresence,
+  type Anchor,
+  type Answer,
+  type FileOfferedByAgent,
+  type Mark,
+  type NewQuestion,
+  type Place,
+  type Point,
+  type Question,
+  type Scene,
+  type SheetView,
+  type Strip,
+  type WindowSettings,
+} from "./desk/desk-schemas.ts";
 export { RecoveryStore, type PersistedRecoveryBuffer } from "./persistence/recovery-store.ts";
 export { StateDatabase } from "./persistence/state-database.ts";
