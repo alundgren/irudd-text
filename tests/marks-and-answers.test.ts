@@ -88,6 +88,10 @@ async function waitForMarks(waitSeconds = 3): Promise<{ readonly question: unkno
   return response.result?.["structuredContent"] as { readonly question: unknown };
 }
 
+function ask(marks: readonly Mark[], message = ""): Promise<Question> {
+  return human.call("askQuestion", { folderId: null, message, marks, picturePaths: [] });
+}
+
 async function currentQuestions(): Promise<readonly Question[]> {
   return (await human.call("loadDesk", {})).questions;
 }
@@ -174,6 +178,74 @@ describe("sending marks to an agent", () => {
     await mcp.close();
     await expect.poll(async () => (await currentQuestions())[0]?.status).toBe("waiting");
     expect((await human.call("loadDesk", {})).presence.agents).toEqual([]);
+  });
+
+  it("gives a question back when the agent goes away after a first answer", async () => {
+    const mark = await boxAround("beta");
+    const { questionId } = await ask([mark]);
+    await waitForMarks();
+    await callTool(mcp, "marks_answer", { questionId, answers: [{ text: "done" }] });
+    await callTool(mcp, "marks_answer", {
+      questionId,
+      answers: [{ text: "wait, more" }],
+      isDone: false,
+    });
+    expect((await currentQuestions())[0]?.status).toBe("looking");
+
+    await mcp.close();
+    await expect.poll(async () => (await currentQuestions())[0]?.status).toBe("waiting");
+  });
+
+  it("keeps marks on lines that were edited and not saved before a restart", async () => {
+    const mark = await boxAround("gamma");
+    await ask([mark]);
+    await human.call("applyRawChanges", {
+      uri: mark.uri,
+      baseRev: 0,
+      changes: [
+        { from: 0, to: FILE_TEXT.indexOf("delta"), insert: "one\ntwo\nthree\nfour\nGAMMA\n" },
+      ],
+    });
+    const before = (await currentQuestions())[0]?.marks[0]?.anchor;
+    await stopAuthority();
+    await startAuthority();
+
+    expect((await currentQuestions())[0]?.marks[0]?.anchor).toEqual(before);
+  });
+
+  it("wipes one answer and leaves the other marks and answers", async () => {
+    const beta = await boxAround("beta");
+    const gamma = { ...(await boxAround("gamma")), number: 2 };
+    const { questionId } = await ask([beta, gamma]);
+    await waitForMarks();
+    await callTool(mcp, "marks_answer", {
+      questionId,
+      answers: [
+        { text: "about all of it" },
+        { filePath: otherPath, line: 2, text: "over there" },
+        { markId: beta.markId, text: "about beta" },
+      ],
+    });
+    const wipe = async (text: string) => {
+      const answer = (await currentQuestions())[0]?.answers.find((given) => given.text === text);
+      await human.call("wipeAnswer", { questionId, answerId: answer!.answerId });
+      const [left] = await currentQuestions();
+      return {
+        marks: left?.marks.map((mark) => mark.markId),
+        answers: left?.answers.map((given) => given.text),
+      };
+    };
+
+    expect(await wipe("over there")).toEqual({
+      marks: [beta.markId, gamma.markId],
+      answers: ["about all of it", "about beta"],
+    });
+    expect(await wipe("about beta")).toEqual({
+      marks: [gamma.markId],
+      answers: ["about all of it"],
+    });
+    await wipe("about all of it");
+    expect(await currentQuestions()).toEqual([]);
   });
 
   it("returns nothing when no marks arrive in time", async () => {

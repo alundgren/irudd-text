@@ -380,10 +380,7 @@ export class AuthorityService {
       resolveFileTarget(targetPath).pipe(
         Effect.flatMap((filePath) => this.writeUntitledTo(uri, filePath)),
       ),
-    ).then((filePath) => {
-      this.closeBuffer(uri);
-      return this.openFile(filePath);
-    });
+    ).then((filePath) => this.openFile(filePath));
   }
 
   private readonly writeUntitledTo = Effect.fnUntraced(function* (
@@ -391,7 +388,8 @@ export class AuthorityService {
     uri: DocumentUri,
     filePath: string,
   ): Effect.fn.Return<string, AuthorityError> {
-    if (this.isOpenOrOpening(filePathToDocumentUri(filePath))) {
+    const targetUri = filePathToDocumentUri(filePath);
+    if (this.isOpenOrOpening(targetUri)) {
       return yield* new AuthorityError({
         code: "buffer_still_open",
         message: `${filePath} is already open. Close it first, or choose another name.`,
@@ -404,6 +402,10 @@ export class AuthorityService {
         return yield* bufferNotOpen(uri);
       }
       if (state.rev === writtenRev) {
+        if (!this.isOpenOrOpening(targetUri)) {
+          this.store.deleteRecoveryBuffer(targetUri);
+        }
+        this.closeBuffer(uri);
         return filePath;
       }
       writtenRev = state.rev;
@@ -417,7 +419,9 @@ export class AuthorityService {
   });
 
   listUnsavedWork(): readonly UnsavedWork[] {
-    return this.store.listUnsavedWork().filter((work) => !this.isOpenOrOpening(work.uri));
+    return this.store
+      .listUnsavedWork()
+      .map((work) => ({ ...work, isOpen: this.isOpenOrOpening(work.uri) }));
   }
 
   discardUnsavedWork(uri: DocumentUri): void {

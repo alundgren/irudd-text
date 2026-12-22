@@ -6,10 +6,14 @@ import {
   type Text,
   type TextChange,
 } from "@irudd-text/core";
-import type { UnsavedWork } from "../ipc/authority-api.ts";
 import type { StateDatabase } from "./state-database.ts";
 
 const MAX_EDITS_BEFORE_MERGE = 5_000;
+
+export interface UnsavedRecord {
+  readonly uri: DocumentUri;
+  readonly unsavedSinceMs: number;
+}
 
 export interface PersistedRecoveryBuffer {
   readonly uri: DocumentUri;
@@ -110,7 +114,7 @@ export class RecoveryStore {
     return rows.map((row) => this.mapBufferRow(row));
   }
 
-  listUnsavedWork(): readonly UnsavedWork[] {
+  listUnsavedWork(): readonly UnsavedRecord[] {
     const rows = this.database.sqlite
       .prepare(
         "SELECT uri, updated_at_ms FROM recovery_buffers WHERE dirty = 1 ORDER BY updated_at_ms ASC",

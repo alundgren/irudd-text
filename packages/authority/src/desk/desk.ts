@@ -73,6 +73,7 @@ export class Desk {
   private readonly listening: AgentsListening<string>;
   private scenes: readonly Scene[] = [];
   private strip: Strip | undefined;
+  private readonly movedSinceSaved = new Set<string>();
 
   constructor(options: DeskOptions) {
     this.options = options;
@@ -155,8 +156,23 @@ export class Desk {
     }
   }
 
+  wipeAnswer(questionId: string, answerId: string): void {
+    const question = this.requireQuestion(questionId);
+    const wiped = question.answers.find((answer) => answer.answerId === answerId);
+    const answers = question.answers.filter((answer) => answer !== wiped);
+    const isMarkDone = !answers.some((answer) => answer.markId === wiped?.markId);
+    const marks = question.marks.filter((mark) => mark.markId !== wiped?.markId || !isMarkDone);
+    const isNothingLeft = answers.length === 0 && question.status === "answered";
+    if (isNothingLeft || (marks.length === 0 && answers.length === 0)) {
+      this.wipeQuestion(questionId);
+    } else {
+      this.keep({ ...question, marks, answers });
+    }
+  }
+
   wipeQuestion(questionId: string): void {
     this.claims.delete(questionId);
+    this.movedSinceSaved.delete(questionId);
     if (this.questions.delete(questionId)) {
       this.options.store.deleteQuestion(questionId);
       this.options.emit({ kind: "question_removed", questionId });
@@ -178,6 +194,7 @@ export class Desk {
   }
 
   async answerQuestion(
+    actorId: string,
     questionId: string,
     answersFromAgent: readonly AnswerFromAgent[],
     isDone: boolean,
@@ -196,12 +213,16 @@ export class Desk {
       ...(answer.picture === undefined ? {} : { picture: answer.picture }),
       ...(places[index] === undefined ? {} : { place: places[index] }),
     }));
-    if (isDone) {
+    const isStillWorking = !isDone && this.listening.isConnected(actorId);
+    if (isStillWorking) {
+      this.claims.set(questionId, actorId);
+    } else {
       this.claims.delete(questionId);
     }
+    const unfinished = isStillWorking ? "looking" : "waiting";
     this.keep({
       ...question,
-      status: isDone ? "answered" : "looking",
+      status: isDone ? "answered" : unfinished,
       answers: [...question.answers, ...answers],
     });
   }
@@ -289,16 +310,23 @@ export class Desk {
   }
 
   saveMovedPlaces(uri: DocumentUri): void {
-    for (const question of this.questions.values()) {
-      if (touches(question, uri)) {
-        this.options.store.saveQuestion(question);
-      }
-    }
+    this.saveMovedQuestions((question) => touches(question, uri));
   }
 
   close(): void {
+    this.saveMovedQuestions(() => true);
     this.claims.clear();
     this.listening.close();
+  }
+
+  private saveMovedQuestions(isWanted: (question: Question) => boolean): void {
+    for (const questionId of this.movedSinceSaved) {
+      const question = this.questions.get(questionId);
+      if (question && isWanted(question)) {
+        this.options.store.saveQuestion(question);
+        this.movedSinceSaved.delete(questionId);
+      }
+    }
   }
 
   private movePlaces(uri: DocumentUri, move: MovePlace): readonly Question[] {
@@ -307,6 +335,7 @@ export class Desk {
       if (touches(question, uri)) {
         const next = moveQuestion(question, move);
         this.questions.set(question.questionId, next);
+        this.movedSinceSaved.add(question.questionId);
         moved.push(next);
       }
     }

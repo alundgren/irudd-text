@@ -29,6 +29,10 @@ export class AgentsListening<Work> {
     };
   }
 
+  isConnected(actorId: string): boolean {
+    return this.agents.has(actorId);
+  }
+
   nameOf(actorId: string): string {
     return this.agents.get(actorId)?.name ?? "The agent";
   }
@@ -71,7 +75,9 @@ export class AgentsListening<Work> {
         deliver: (work) => {
           clearTimeout(timer);
           agent.waiters.delete(waiter);
-          this.expectAnotherWait(agent, work !== undefined);
+          if (this.agents.get(actorId) === agent) {
+            this.expectAnotherWait(agent, work !== undefined);
+          }
           resolve(work);
         },
       };

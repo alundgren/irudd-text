@@ -169,6 +169,7 @@ const StructuredBufferEditSchema = Schema.Union([
 const UnsavedWorkSchema = Schema.Struct({
   uri: DocumentUriSchema,
   unsavedSinceMs: Schema.Number,
+  isOpen: Schema.Boolean,
 });
 
 const FolderSearchParamsSchema = Schema.Struct({
@@ -399,6 +400,11 @@ const AUTHORITY_CALLS = {
     result: Schema.Void,
     run: ({ desk }, { questionId, markIds }) => desk.wipeMarks(questionId, markIds),
   }),
+  wipeAnswer: defineCall({
+    params: Schema.Struct({ questionId: Schema.String, answerId: Schema.String }),
+    result: Schema.Void,
+    run: ({ desk }, { questionId, answerId }) => desk.wipeAnswer(questionId, answerId),
+  }),
   removeScene: defineCall({
     params: Schema.Struct({ sceneId: Schema.String }),
     result: Schema.Void,
@@ -423,8 +429,8 @@ const AUTHORITY_CALLS = {
       isDone: Schema.Boolean,
     }),
     result: Schema.Void,
-    run: ({ desk }, { questionId, answers, isDone }) =>
-      desk.answerQuestion(questionId, answers, isDone),
+    run: ({ desk }, { questionId, answers, isDone }, actorId) =>
+      desk.answerQuestion(actorId, questionId, answers, isDone),
   }),
   offerScene: defineCall({
     params: NewSceneSchema,

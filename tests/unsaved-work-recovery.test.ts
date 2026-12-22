@@ -52,7 +52,7 @@ async function leaveUnsavedWork(filePath: string): Promise<void> {
 }
 
 describe("unsaved work after a restart", () => {
-  it("lists files with unsaved work until they are open again", async () => {
+  it("lists files with unsaved work and says which are open", async () => {
     const filePath = path.join(root, "notes.txt");
     await leaveUnsavedWork(filePath);
 
@@ -60,9 +60,27 @@ describe("unsaved work after a restart", () => {
       const [work, ...others] = authority.listUnsavedWork();
       expect(others).toEqual([]);
       expect(work?.uri.endsWith("/notes.txt")).toBe(true);
+      expect(work?.isOpen).toBe(false);
 
-      await authority.openFile(filePath);
+      const { uri } = await authority.openFile(filePath);
+      expect(authority.listUnsavedWork()).toMatchObject([{ uri, isOpen: true }]);
+      authority.leaveBuffer(uri);
+      expect(authority.listUnsavedWork()).toMatchObject([{ uri, isOpen: true }]);
+      await authority.saveBuffer(uri);
       expect(authority.listUnsavedWork()).toEqual([]);
+    });
+  });
+
+  it("shows the text just saved, not older unsaved work for the same path", async () => {
+    const filePath = path.join(root, "notes.txt");
+    await leaveUnsavedWork(filePath);
+
+    await withAuthority(async (authority) => {
+      const { uri } = authority.createUntitled("brand new\n");
+      const saved = await authority.saveUntitledAs(uri, filePath);
+      expect(saved).toMatchObject({ recoveredFromStore: false, dirty: false });
+      expect(authority.getBufferSnapshot(saved.uri)?.content).toBe("brand new\n");
+      expect(authority.getBufferSnapshot(uri)).toBeUndefined();
     });
   });
 
@@ -317,7 +335,7 @@ describe("discarding while the file is being opened", () => {
     await withAuthority(async (authority) => {
       const { uri } = authority.listUnsavedWork()[0]!;
       const opening = authority.openFile(filePath);
-      expect(authority.listUnsavedWork()).toEqual([]);
+      expect(authority.listUnsavedWork()).toMatchObject([{ uri, isOpen: true }]);
       expect(() => authority.discardUnsavedWork(uri)).toThrow("open");
       await opening;
       expect(authority.getBufferSnapshot(uri)?.content).toBe("abcon disk\n");
