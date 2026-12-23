@@ -7,6 +7,7 @@
   background: linear-gradient(#e6e0d5, #d3ccbf);
   box-shadow: var(--floating);
   color: var(--ink);
+  app-region: no-drag;
 }
 
 .menu [role="menuitem"] {

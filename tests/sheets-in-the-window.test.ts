@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { expect, it } from "vite-plus/test";
+import { it } from "vite-plus/test";
 import { READY_WINDOW_SELECTOR, launchHiddenDesktopApp } from "../tools/hidden-desktop-app.ts";
 
 const STEP_TIMEOUT_MS = 8_000;
@@ -31,23 +31,20 @@ async function withFolderOpen(work: (page: Page) => Promise<void>): Promise<void
   }
 }
 
+function appRegionOf(element: Element): string {
+  return getComputedStyle(element).getPropertyValue("app-region");
+}
+
 async function widthOf(sheet: Locator): Promise<number> {
   return sheet.evaluate((element: HTMLElement) => element.offsetWidth);
 }
 
 async function grabRightEdge(page: Page, sheet: Locator): Promise<{ x: number; y: number }> {
-  await sheet.evaluate(async (element) => {
-    let before = -1;
-    while (before !== element.getBoundingClientRect().left) {
-      before = element.getBoundingClientRect().left;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-  });
-  const box = (await sheet.boundingBox())!;
-  const edge = { x: box.x + box.width + 4, y: box.y + 200 };
-  await page.mouse.move(edge.x, edge.y);
+  const edge = sheet.locator("[data-sheet-edge]");
+  await edge.hover();
+  const box = (await edge.boundingBox())!;
   await page.mouse.down();
-  return edge;
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
 function animationRequestsPerFrame(page: Page): Promise<number> {
@@ -67,7 +64,9 @@ function animationRequestsPerFrame(page: Page): Promise<number> {
   });
 }
 
-it.concurrent("adds a new file beside the one you were looking at, and marks the row you are on", async () => {
+it.concurrent("adds a new file beside the one you were looking at, and marks the row you are on", async ({
+  expect,
+}) => {
   await withFolderOpen(async (page) => {
     const looking = page.getByRole("region", { name: "looking.txt" });
     await looking.locator(".irudd-editor-line-text").nth(1).click();
@@ -82,7 +81,9 @@ it.concurrent("adds a new file beside the one you were looking at, and marks the
   });
 });
 
-it.concurrent("widens a sheet by its edge, past the window too, in one drawing loop", async () => {
+it.concurrent("widens a sheet by its edge, past the window too, in one drawing loop", async ({
+  expect,
+}) => {
   await withFolderOpen(async (page) => {
     const sheet = page.getByRole("region", { name: "looking.txt" });
     const before = await widthOf(sheet);
@@ -97,5 +98,18 @@ it.concurrent("widens a sheet by its edge, past the window too, in one drawing l
     await page.mouse.up();
 
     expect(await sheet.getByRole("button", { name: "Keep", exact: true }).count()).toBe(0);
+  });
+});
+
+it.concurrent("lets the mouse reach the folder menu, which hangs from the window's drag area", async ({
+  expect,
+}) => {
+  await withFolderOpen(async (page) => {
+    await page.getByTitle(/folder$/).click();
+    const item = page.getByRole("menuitem", { name: "Open folder" });
+    await item.waitFor();
+
+    expect(await item.evaluate(appRegionOf)).toBe("no-drag");
+    expect(await page.getByRole("banner").evaluate(appRegionOf)).toBe("drag");
   });
 });
