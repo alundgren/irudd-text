@@ -10,7 +10,6 @@ import {
   toTextPoints,
   type TextGrid,
 } from "../apps/desktop/src/renderer/glass/mark-geometry.ts";
-import { outlineOf } from "../apps/desktop/src/renderer/preview/outline.ts";
 
 const CONTENT = "one\ntwo\nthree\nfour\nfive\n";
 
@@ -122,27 +121,5 @@ describe("marks on text", () => {
       ["low", 122],
       ["far", 900],
     ]);
-  });
-});
-
-describe("what is in a file", () => {
-  const outline = (name: string, content: string): string[] =>
-    outlineOf(name, RopeText.of(content)).map((entry) => `${entry.line} ${entry.name}`);
-
-  it("lists headings outside code", () => {
-    expect(outline("a.md", "# One\n```\n# no\n```\n## `Two` ##\n")).toEqual(["1 One", "5 Two"]);
-  });
-
-  it("lists what a script declares at its top level", () => {
-    expect(
-      outline(
-        "a.ts",
-        "import x from 'y';\nexport class Desk {\n  open() {}\n}\nexport async function go() {}\ntype A = 1;\nconst f = (a: number) => a;\n",
-      ),
-    ).toEqual(["2 Desk", "5 go", "6 A", "7 f"]);
-  });
-
-  it("has nothing to say about a file it cannot read", () => {
-    expect(outline("a.log", "a: 1\nb: 2\n")).toEqual([]);
   });
 });

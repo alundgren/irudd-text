@@ -23,8 +23,6 @@
   position: absolute;
   top: 0;
   left: 0;
-  transform-origin: 0 0;
-  will-change: transform;
 }
 
 .sheet {
@@ -32,6 +30,12 @@
   top: 0;
   left: 0;
   transform-origin: 50% 0;
+}
+
+.world[data-lifted] .sheet,
+.world[data-lifted] .sheet header,
+.world[data-lifted] .sheet-below {
+  will-change: transform;
 }
 
 .sheet[data-held] {
@@ -74,14 +78,14 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(100% - 3px);
-  width: 14px;
+  left: calc(100% + var(--notes-now) - 3px);
+  width: 24px;
   cursor: ew-resize;
 }
 
 .sheet-edge::after {
   position: absolute;
-  inset: 0 auto 0 5px;
+  inset: 6px auto 6px 10px;
   width: 4px;
   border-radius: 2px;
   background: var(--on-bar);
@@ -94,8 +98,21 @@
   opacity: 0.85;
 }
 
-.strip:is([data-reading], :not([data-distance="text"])) .sheet-edge {
+.strip[data-far] .sheet-edge {
   display: none;
+}
+
+.strip[data-far] :is(.sheet-actions, .sheet-folder) {
+  display: none;
+}
+
+.strip[data-far] .sheet {
+  cursor: pointer;
+}
+
+.strip[data-far] .paper > :not(.sheet-top),
+.strip[data-far] .notes {
+  pointer-events: none;
 }
 
 .strip[data-dragging="edge"],
@@ -104,14 +121,29 @@
 }
 
 .sheet-top {
+  position: relative;
   flex: none;
+  height: 44px;
+  contain: layout size;
+}
+
+.sheet-below {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .sheet header {
+  position: absolute;
+  top: 0;
+  left: 0;
   display: flex;
   align-items: center;
   gap: 10px;
   height: 44px;
+  transform-origin: 0 0;
+  container-type: inline-size;
   padding: 0 8px 0 18px;
   border-bottom: 1px solid var(--groove);
   box-shadow: 0 1px 0 color-mix(in srgb, var(--edge) 60%, transparent);
@@ -175,6 +207,99 @@
   padding: 0 9px;
 }
 
+.width-key[data-quiet] {
+  background: none;
+  box-shadow: none;
+  opacity: 0.4;
+}
+
+.sheet header:hover .width-key[data-quiet],
+.width-key[data-quiet]:is(:focus-visible, [data-open]) {
+  opacity: 0.9;
+}
+
+@container (width < 520px) {
+  .sheet-folder {
+    display: none;
+  }
+}
+
+@container (width < 400px) {
+  .sheet-actions {
+    gap: 2px;
+    margin-right: -4px;
+  }
+
+  .sheet-actions .choice [data-slot="segmented-control-item"] {
+    padding: 0 5px;
+    font-size: 12px;
+  }
+
+  .sheet-actions .width-key {
+    padding: 0 6px;
+  }
+}
+
+@container (width < 250px) {
+  .sheet h2 {
+    margin: 0 -4px 0 -10px;
+    font-size: 14px;
+  }
+
+  .sheet header > :not(h2) {
+    display: none;
+  }
+}
+
+.width-picture {
+  --part: 1;
+  position: relative;
+  display: block;
+  width: 27px;
+  height: 18px;
+  overflow: hidden;
+  border: 1.8px solid currentColor;
+  border-radius: 4px;
+}
+
+.width-picture::after {
+  position: absolute;
+  inset: 1.5px auto 1.5px 1.5px;
+  width: calc((100% - 3px) * var(--part));
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.8;
+  content: "";
+}
+
+.width-picture[data-width="third"] {
+  --part: 0.33;
+}
+
+.width-picture[data-width="half"] {
+  --part: 0.5;
+}
+
+.width-picture[data-width="twoThirds"] {
+  --part: 0.67;
+}
+
+.width-picture[data-width="window"] {
+  --part: 1;
+}
+
+.width-picture[data-width="fit"]::after {
+  inset: 3px 3px 2px;
+  width: auto;
+  border-radius: 0;
+  background: repeating-linear-gradient(currentColor 0 1.5px, transparent 1.5px 4px);
+}
+
+.width-picture[data-width="normal"]::after {
+  inset: 1.5px 6.5px;
+  width: auto;
+}
+
 .sheet-question {
   display: flex;
   flex: none;
@@ -213,151 +338,36 @@
   font: 17px/1.5 var(--reading-font);
 }
 
-.far-face {
+.extent {
   position: absolute;
-  inset: 0;
-  overflow: clip;
-  cursor: grab;
-}
-
-.far-text {
-  padding: 22px 20px 0;
-}
-
-.far-name {
-  display: block;
-  width: 100%;
-  padding: 0 0 8px;
-  border: 0;
-  background: none;
-  font-size: 19px;
-  font-weight: 720;
-  font-stretch: 80%;
-  line-height: 1.1;
-  text-align: left;
-}
-
-.far-title {
-  display: -webkit-box;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.far-count {
-  display: block;
-  padding-top: 5px;
-  color: var(--you);
-  font-size: 14px;
-  font-weight: 640;
-  font-stretch: 100%;
-}
-
-.outline {
-  font-size: 14px;
-}
-
-.outline button {
-  width: 100%;
-  padding: 4px 0;
-  overflow: hidden;
-  border: 0;
-  border-top: 1px solid var(--groove);
-  background: none;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.outline button:hover {
-  background: rgb(255 255 255 / 0.25);
-}
-
-.outline-empty {
-  color: var(--soft);
-}
-
-.line-picture {
-  display: block;
-  width: calc(100% - 80px);
-  margin: 20px 40px 0;
-}
-
-.strip:not([data-distance="text"]) .sheet:not([data-live-page]) :is(.sheet-top, .sheet-body),
-.strip:not([data-distance="text"]) .sheet-top,
-.strip:not([data-distance="text"]) :is(.notes, .leaders, .find-bar, .sheet-question, .scene-note) {
-  visibility: hidden;
-}
-
-.strip:not([data-distance="text"]) .sheet[data-live-page] .sheet-body {
+  right: 36px;
+  bottom: 4px;
+  left: 36px;
+  height: 3px;
   pointer-events: none;
 }
 
-.far-face[data-live-page] .far-text {
-  padding: 14px 16px;
-}
-
-.far-face[data-live-page] .far-title {
-  display: inline;
-}
-
-.far-face[data-live-page] .far-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.far-face[data-live-page] .far-count {
-  display: inline;
-  padding-left: 9px;
-}
-
-.strip:not([data-distance="text"]) .sheet[data-live-page] .sheet-body {
-  margin-top: calc(var(--far-scale) * 50px - 44px);
-}
-
-.strip[data-reading] .sheet-top {
-  zoom: calc(1 / var(--zoom));
-}
-
-.rail {
+.extent > div {
   position: absolute;
-  right: 14px;
-  bottom: 8px;
-  left: 14px;
-  display: flex;
-  gap: 3px;
-  height: 12px;
-  z-index: 4;
-}
-
-.rail button {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  border-radius: 6px;
-  background: rgb(0 0 0 / 0.34);
-  box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.5);
-}
-
-.rail button:hover {
-  background: rgb(0 0 0 / 0.2);
-}
-
-.rail button[data-visible]::after {
-  position: absolute;
-  inset: 2px var(--to) 2px var(--from);
-  border-radius: 4px;
-  background: #b9b0a2;
-  content: "";
-}
-
-.rail button[aria-current][data-visible]::after {
+  height: 100%;
+  border-radius: 2px;
   background: var(--on-bar);
+  opacity: 0.3;
+}
+
+.caught-width {
+  position: absolute;
+  top: 22px;
+  margin-left: -14px;
+  padding: 5px 11px;
+  translate: -100%;
+  border-radius: 14px;
+  background: var(--bar);
+  box-shadow: 0 3px 10px rgb(0 0 0 / 0.4);
+  color: var(--on-bar);
+  font-weight: 620;
+  pointer-events: none;
+  z-index: 5;
 }
 
 .empty-desk {

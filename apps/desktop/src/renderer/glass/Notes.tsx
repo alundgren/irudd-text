@@ -8,6 +8,7 @@ import { parseInline } from "../preview/markdown/inline.ts";
 import { Icon } from "../shared/Icon.tsx";
 import { sheetAt } from "../strip/strip-model.ts";
 import { AnswerPicture } from "./AnswerPicture.tsx";
+import { markAnswered, sheetOfAnswer } from "./glass.ts";
 import { stackNotes } from "./mark-geometry.ts";
 import { drawnScaleOf, toPanePoint, type Pane, type Panes } from "./panes.ts";
 
@@ -32,23 +33,19 @@ function noteForAnswer(
   question: Question,
   answer: Answer,
 ): Omit<NoteToShow, "wipe"> | undefined {
-  const isGeneral = answer.markId === undefined && answer.place === undefined;
-  const mark = isGeneral
-    ? question.marks[0]
-    : question.marks.find((candidate) => candidate.markId === answer.markId);
-  const place = answer.place;
-  const isAtPlace = place?.uri === uri;
-  if (!isAtPlace && (place !== undefined || mark?.uri !== uri)) {
+  if (sheetOfAnswer(question, answer) !== uri) {
     return undefined;
   }
+  const mark = markAnswered(question, answer);
+  const { place } = answer;
   return {
     key: answer.answerId,
     answerId: answer.answerId,
     heading: mark?.words || question.message,
     text: answer.text,
     picture: answer.picture,
-    mark: isAtPlace ? undefined : mark,
-    offset: isAtPlace ? place.anchor.from : mark?.anchor?.from,
+    mark: place ? undefined : mark,
+    offset: place ? place.anchor.from : mark?.anchor?.from,
   };
 }
 
@@ -56,6 +53,8 @@ function useNotes(uri: DocumentUri): readonly NoteToShow[] {
   const { glass } = useDesk();
   const questions = useGlass((state) => state.questions);
   const isSceneShown = useDeskState((state) => state.shownScene !== undefined);
+  const isOpen = useGlass(() => glass.showsAnswersOn(uri));
+  const isHidden = isSceneShown || !isOpen;
   return useMemo(() => {
     const answers = questions.flatMap((question) =>
       question.answers.flatMap((answer) => {
@@ -64,8 +63,8 @@ function useNotes(uri: DocumentUri): readonly NoteToShow[] {
         return note ? [{ ...note, wipe }] : [];
       }),
     );
-    return isSceneShown ? [] : answers;
-  }, [glass, isSceneShown, questions, uri]);
+    return isHidden ? [] : answers;
+  }, [glass, isHidden, questions, uri]);
 }
 
 interface NotePlace {
@@ -145,7 +144,7 @@ export function Notes({ uri }: { readonly uri: DocumentUri }): ReactNode {
     const markSeen = (): void => {
       seenTimer = undefined;
       const viewport = document.querySelector("[data-strip]")?.getBoundingClientRect();
-      if (!viewport || desk.stage.view.get().distance !== "text" || document.hidden) {
+      if (!viewport || desk.stage.view.get().isFar || document.hidden) {
         return;
       }
       const seen = notes.flatMap(({ key, answerId }) => {
@@ -187,6 +186,10 @@ export function Notes({ uri }: { readonly uri: DocumentUri }): ReactNode {
     const observer = new ResizeObserver(place);
     for (const element of elements.current.values()) {
       observer.observe(element);
+    }
+    const sheet = column.current?.parentElement;
+    if (sheet) {
+      observer.observe(sheet);
     }
     const stopListening = [desk.panes.onMoved(place), desk.stage.view.subscribe(place)];
     return () => {

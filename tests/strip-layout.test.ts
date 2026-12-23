@@ -8,20 +8,29 @@ import {
   keep,
   moveSheet,
   replaceSheet,
-  setTextWidth,
+  setWidth,
   sheetAt,
   showLoose,
   type StripState,
 } from "../apps/desktop/src/renderer/strip/strip-model.ts";
+import { SidewaysWheel } from "../apps/desktop/src/renderer/strip/sideways-wheel.ts";
 import {
-  cameraFor,
-  cameraLimits,
-  indexAtDrop,
-  layOut,
-  overviewZoom,
-  restingSize,
-  SMALLEST_ZOOM,
+  SHEET_GAP,
+  SIDE_ROOM,
+  columnsToFit,
+  sizeOfSheet,
+  zoomShowingAll,
+  type SheetContent,
 } from "../apps/desktop/src/renderer/strip/strip-layout.ts";
+import {
+  indexAtDrop,
+  placeStrip,
+  restAround,
+  restNear,
+  shiftToShow,
+  whereStripRests,
+  type PlacedStrip,
+} from "../apps/desktop/src/renderer/strip/strip-rest.ts";
 import {
   glideWithin,
   springTowards,
@@ -84,12 +93,12 @@ describe("the sheets on the strip", () => {
   });
 
   it("keeps the loose sheet, and its width, once you set how wide it is", () => {
-    const widened = setTextWidth(show(stripOf("a"), "x"), uriOf("x"), 1_400);
+    const widened = setWidth(show(stripOf("a"), "x"), uriOf("x"), 1_400);
     const strip = show(widened, "y");
 
     expect(describeStrip(strip)).toBe("a x (y)*");
-    expect(sheetAt(strip, uriOf("x"))?.textWidth).toBe(1_400);
-    expect(sheetAt(strip, uriOf("y"))?.textWidth).toBeUndefined();
+    expect(sheetAt(strip, uriOf("x"))?.width).toBe(1_400);
+    expect(sheetAt(strip, uriOf("y"))?.width).toBeUndefined();
   });
 
   it("keeps the loose sheet when it is moved", () => {
@@ -114,53 +123,165 @@ describe("the sheets on the strip", () => {
   });
 });
 
-describe("where sheets lie", () => {
-  const layout = layOut([
-    { width: 600, notesWidth: 0 },
-    { width: 700, notesWidth: 340 },
-    { width: 600, notesWidth: 0 },
-  ]);
+const WINDOW = 1_000;
 
-  it("lays sheets side by side with room for notes", () => {
-    expect(layout.sheets.map((sheet) => sheet.left)).toEqual([0, 630, 1_700]);
-    expect(layout.width).toBe(2_300);
+function contentOf(change: Partial<SheetContent> = {}): SheetContent {
+  return { view: "text", columns: 40, columnWidth: 8, hasNotes: false, height: 0, ...change };
+}
+
+function stripFrom(left: number, ...widths: number[]): PlacedStrip {
+  return placeStrip(widths, { index: 0, left });
+}
+
+describe("how wide a sheet is", () => {
+  const widthOf = (change: Partial<SheetContent>, windowWidth = WINDOW): number =>
+    sizeOfSheet(contentOf(change), windowWidth).whole;
+
+  it("shares the window so that the parts fill it side by side", () => {
+    const room = WINDOW - 2 * SIDE_ROOM;
+    const [third, half, twoThirds, window] = (
+      ["third", "half", "twoThirds", "window"] as const
+    ).map((width) => widthOf({ width }));
+
+    expect(window).toBe(room);
+    expect(2 * half! + SHEET_GAP).toBeCloseTo(room, -1);
+    expect(3 * third! + 2 * SHEET_GAP).toBeCloseTo(room, -1);
+    expect(third! + twoThirds! + SHEET_GAP).toBeCloseTo(room, -1);
   });
 
-  it("centres a sheet that fits and shows the left edge of one that does not", () => {
-    expect(cameraFor(layout.sheets[0]!, 1_000, 1)).toBe(300);
-    expect(cameraFor(layout.sheets[1]!, 1_000, 1)).toBe(630 + 500 - 14);
+  it("keeps a share a share, and a width set by hand as it is, when the window changes", () => {
+    expect(widthOf({ width: "half" }, 1_600)).toBeGreaterThan(widthOf({ width: "half" }));
+    expect(widthOf({ width: 1_400 }, 1_600)).toBe(1_400);
+    expect(widthOf({ width: 1_400 })).toBe(1_400);
   });
 
-  it("makes a sheet as wide as you chose, even wider than the window", () => {
-    const content = { longestLine: 40, columnWidth: 8, hasNotes: false, lineCount: 10 };
-
-    expect(restingSize({ ...content, view: "text", textWidth: 2_000 }, 1_200).width).toBe(2_000);
-    expect(restingSize({ ...content, view: "text", textWidth: 340 }, 1_200).width).toBe(340);
-    const both = { ...content, view: "both" } as const;
-    const gained =
-      restingSize({ ...both, textWidth: 1_000 }, 2_000).width -
-      restingSize({ ...both, textWidth: 700 }, 2_000).width;
-    expect(gained).toBe(300);
+  it("fits the text, but never wider than the window or too narrow to use", () => {
+    expect(widthOf({ width: "fit", columns: 60 })).toBe((60 + 13) * 8);
+    expect(widthOf({ width: "fit", columns: 5_000 })).toBe(widthOf({ width: "window" }));
+    expect(widthOf({ width: "fit", columns: 2 })).toBe(320);
   });
 
-  it("lets you reach every sheet and no farther", () => {
-    const limits = cameraLimits(layout, 1_000, 1);
+  it("does not let a few freak lines decide what fits", () => {
+    const usual = Array.from({ length: 99 }, (_, index) => 40 + (index % 40));
 
-    expect(limits.smallest).toBe(300);
-    expect(limits.largest).toBe(2_000);
+    expect(columnsToFit([...usual, 4_000])).toBeLessThan(80);
+    expect(columnsToFit([...usual, 90])).toBe(90);
+    expect(columnsToFit([0, 0, 0])).toBe(0);
   });
 
-  it("drops a sheet between the ones on either side of it", () => {
-    expect(indexAtDrop(layout, 0, 300)).toBe(0);
-    expect(indexAtDrop(layout, 0, 1_100)).toBe(1);
-    expect(indexAtDrop(layout, 0, 5_000)).toBe(2);
-    expect(indexAtDrop(layout, 2, -50)).toBe(0);
+  it("gives answers room from their own sheet, and grows only when the text gets too narrow", () => {
+    const roomy = contentOf({ width: 900 });
+
+    expect(sizeOfSheet({ ...roomy, hasNotes: true }, WINDOW).whole).toBe(900);
+    expect(sizeOfSheet(contentOf({ width: 400, hasNotes: true }), WINDOW)).toEqual({
+      whole: 680,
+      notes: 340,
+    });
   });
 
   it("does not shrink a long strip until its names are unreadable", () => {
-    const long = layOut(Array.from({ length: 60 }, () => ({ width: 700, notesWidth: 0 })));
+    const widths = Array.from({ length: 60 }, () => 700);
 
-    expect(overviewZoom(long, 1_200)).toBe(SMALLEST_ZOOM);
+    expect(zoomShowingAll(widths, 1_200)).toBe(0.12);
+    expect(zoomShowingAll([300, 300], 1_200)).toBe(1);
+  });
+});
+
+describe("where the strip may rest", () => {
+  const leftsAfter = (strip: PlacedStrip, shift: number | undefined): readonly number[] =>
+    strip.sheets.map((sheet) => sheet.left + (shift ?? Number.NaN));
+
+  it("lines a sheet's edge up with the window's edge when it stops near", () => {
+    const strip = stripFrom(-640, 640, 700, 640, 640);
+
+    expect(leftsAfter(strip, restNear(strip, WINDOW, {}))[1]).toBe(SIDE_ROOM);
+  });
+
+  it("reaches further ahead of the movement than behind it, and leaves the rest alone", () => {
+    const strip = stripFrom(-560, 640, 1_400, 640);
+    const step = SIDE_ROOM - strip.sheets[1]!.left;
+
+    expect(step).toBe(-68);
+    expect(restNear(strip, WINDOW, { direction: -1 })).toBe(step);
+    expect(restNear(strip, WINDOW, { direction: 1 })).toBeUndefined();
+  });
+
+  it("centres neighbours that almost fill the window, so the room is even on both sides", () => {
+    const strip = stripFrom(-660, 640, 310, 300, 300, 640);
+    const lefts = leftsAfter(strip, restNear(strip, WINDOW, {}));
+
+    expect(lefts[1]).toBe(WINDOW - (lefts[3]! + 300));
+    expect(leftsAfter(strip, restAround(strip, WINDOW, 2))).toEqual(lefts);
+  });
+
+  it("stops at the first and the last sheet, and centres a strip that fits", () => {
+    const long = whereStripRests(stripFrom(SIDE_ROOM, 640, 700, 640), WINDOW);
+    expect(long.largest).toBe(0);
+    expect(leftsAfter(stripFrom(SIDE_ROOM, 640, 700, 640), long.smallest)[2]).toBe(
+      WINDOW - SIDE_ROOM - 640,
+    );
+
+    const short = whereStripRests(stripFrom(0, 300, 300), WINDOW);
+    expect(short.smallest).toBe((WINDOW - 624) / 2);
+    expect(short.largest).toBe(short.smallest);
+  });
+
+  it("moves no further than needed to show a sheet", () => {
+    const strip = stripFrom(SIDE_ROOM, 440, 700, 440);
+
+    expect(shiftToShow(strip, WINDOW, 0)).toBe(0);
+    expect(leftsAfter(strip, shiftToShow(strip, WINDOW, 1))[1]).toBe(WINDOW - SIDE_ROOM - 700);
+  });
+
+  it("shows the left edge of a sheet that is wider than the window", () => {
+    const strip = stripFrom(SIDE_ROOM, 640, 2_000, 640);
+
+    expect(leftsAfter(strip, shiftToShow(strip, WINDOW, 1))[1]).toBe(SIDE_ROOM);
+    expect(leftsAfter(strip, restAround(strip, WINDOW, 1))[1]).toBe(SIDE_ROOM);
+  });
+
+  it("drops a sheet between the ones on either side of it", () => {
+    const strip = stripFrom(0, 600, 1_040, 600);
+
+    expect(indexAtDrop(strip, 0, 300)).toBe(0);
+    expect(indexAtDrop(strip, 0, 1_200)).toBe(1);
+    expect(indexAtDrop(strip, 0, 5_000)).toBe(2);
+    expect(indexAtDrop(strip, 2, -50)).toBe(0);
+  });
+});
+
+describe("turning the wheel sideways", () => {
+  function startWheel(isRestNear: boolean) {
+    const moved: number[] = [];
+    const wheel = new SidewaysWheel({
+      move: (distance) => moved.push(distance),
+      catchRest: () => isRestNear,
+    });
+    let atMs = 1_000;
+    const turn = (...distances: number[]): void => {
+      for (const distance of distances) {
+        wheel.turn(distance, (atMs += 16), false);
+      }
+    };
+    return { moved, turn };
+  }
+
+  it("holds a slow movement at a sheet's edge until it is pushed a little more", () => {
+    const { moved, turn } = startWheel(true);
+    turn(30, 20, 6);
+    expect(moved).toEqual([30, 20, 6]);
+
+    turn(5, 5);
+    expect(moved).toHaveLength(3);
+    turn(30);
+    expect(moved.at(-1)).toBe(40);
+  });
+
+  it("does not hold a movement that has nothing to line up with", () => {
+    const { moved, turn } = startWheel(false);
+    turn(30, 20, 6, 5, 5);
+
+    expect(moved).toEqual([30, 20, 6, 5, 5]);
   });
 });
 

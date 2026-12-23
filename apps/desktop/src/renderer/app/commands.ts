@@ -23,35 +23,10 @@ function find(desk: DeskWindow): void {
   if (sheet.view === "preview" && previewKindOf(sheet.uri) !== undefined) {
     desk.changeView(sheet.uri, "text");
   }
-  if (desk.stage.view.get().distance !== "text") {
-    desk.stage.showUpClose(sheet.uri);
+  if (desk.stage.view.get().isFar) {
+    desk.stage.show(sheet.uri);
   }
   desk.find.open(sheet.uri);
-}
-
-function lookCloser(desk: DeskWindow): void {
-  const { stage } = desk;
-  if (stage.isReading) {
-    stage.zoomInReading(ZOOM_STEP);
-    return;
-  }
-  const { distance } = stage.view.get();
-  if (distance === "text") {
-    desk.toggleRead();
-  } else {
-    stage.lookFrom(distance === "overview" ? "outline" : "text");
-  }
-}
-
-function lookFurther(desk: DeskWindow): void {
-  const { stage } = desk;
-  if (stage.isReading) {
-    if (!stage.zoomInReading(1 / ZOOM_STEP)) {
-      stage.stopReading();
-    }
-    return;
-  }
-  stage.lookFrom(stage.view.get().distance === "text" ? "outline" : "overview");
 }
 
 function goToNeighbour(desk: DeskWindow, step: 1 | -1): void {
@@ -79,9 +54,10 @@ const COMMANDS: Readonly<Record<MenuAction, (desk: DeskWindow) => void>> = {
     desk.state.patch({ drawerPage: desk.state.get().drawerPage ? undefined : "settings" }),
   sendMarks: (desk) => void desk.glass.send(),
   markSelection: (desk) => desk.markSelection(),
-  toggleRead: (desk) => desk.toggleRead(),
-  zoomIn: lookCloser,
-  zoomOut: lookFurther,
+  showAll: (desk) => desk.stage.showAll(),
+  normalSize: (desk) => desk.stage.showNormalSize(),
+  zoomIn: (desk) => desk.stage.zoomStep(ZOOM_STEP),
+  zoomOut: (desk) => desk.stage.zoomStep(1 / ZOOM_STEP),
   nextSheet: (desk) => goToNeighbour(desk, 1),
   previousSheet: (desk) => goToNeighbour(desk, -1),
 };
@@ -102,10 +78,6 @@ export function stepBack(desk: DeskWindow): boolean {
   }
   if (desk.glass.state.get().tool !== "cursor") {
     desk.glass.choose("cursor");
-    return true;
-  }
-  if (desk.stage.isReading) {
-    desk.stage.stopReading();
     return true;
   }
   return false;

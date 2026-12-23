@@ -15,6 +15,7 @@ import { bindDrawing, type AboutDrawing } from "../glass/drawing.ts";
 import { MarkLayer } from "../glass/MarkLayer.tsx";
 import { lineOfAnchor, placeShape, type PlacedMark } from "../glass/mark-geometry.ts";
 import type { Pane } from "../glass/panes.ts";
+import { PAGE_WIDTH } from "../strip/strip-layout.ts";
 import { FramePage } from "./FramePage.tsx";
 import type { PageLinks } from "./InlineContent.tsx";
 import { MarkdownPage } from "./MarkdownPage.tsx";
@@ -89,6 +90,7 @@ function describeOnPage(content: HTMLElement, points: readonly Point[]): AboutDr
   return {
     sourceLines: { from, to: Number(last.dataset["endLine"]) },
     blockTop: topInside(content, block),
+    pageWidth: content.offsetWidth,
   };
 }
 
@@ -125,12 +127,15 @@ function useMarkdownPane(uri: DocumentUri): {
         content.current && scroller.current
           ? lineAtHeight(content.current, scroller.current.scrollTop)
           : undefined,
+      contentHeight: () =>
+        content.current?.querySelector<HTMLElement>(":scope > *")?.offsetHeight ?? 0,
       topOfLine: (line) => (content.current && line > 1 ? heightOfLine(content.current, line) : 0),
       place: (mark) => {
         const top = mark.anchor ? (topOfOffset(mark.anchor.from) ?? 0) : 0;
+        const width = mark.anchor ? (content.current?.offsetWidth ?? PAGE_WIDTH) : PAGE_WIDTH;
         return placeShape(
           mark.kind,
-          mark.points.map((point) => ({ x: point.x, y: point.y + top })),
+          mark.points.map((point) => ({ x: (point.x * width) / PAGE_WIDTH, y: point.y + top })),
         );
       },
     };

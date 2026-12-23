@@ -11,7 +11,6 @@ import type { Tool } from "../glass/glass.ts";
 import { Icon, type IconName } from "../shared/Icon.tsx";
 import { IconButton } from "../shared/IconButton.tsx";
 import { shortcutText } from "../shared/shortcut-text.ts";
-import type { Distance } from "../strip/strip-layout.ts";
 import { useDesk, useDeskState, useGlass, useStage, useStrip } from "./desk-context.ts";
 
 const FOLDERS_IN_MENU = 8;
@@ -91,33 +90,31 @@ function MarkTools(): ReactNode {
   );
 }
 
-function DistanceChoice(): ReactNode {
-  const desk = useDesk();
-  const distance = useStage((stage) => stage.distance);
-  const isReading = useStage((stage) => stage.readingUri !== undefined);
+function ZoomKeys(): ReactNode {
+  const { stage } = useDesk();
+  const showsAll = useStage((view) => view.showsAll);
+  const isNormalSize = useStage((view) => view.isNormalSize);
   const hasSheets = useStrip((strip) => strip.sheets.length > 0);
   if (!hasSheets) {
     return null;
   }
   return (
-    <SegmentedControl
-      className="choice"
-      aria-label="How close to look"
-      value={isReading ? "read" : distance}
-      onValueChange={(next) => {
-        if (next === "read") {
-          desk.toggleRead();
-        } else {
-          desk.stage.lookFrom(next as Distance);
-        }
-      }}
-    >
-      <SegmentedControlIndicator className="choice-indicator" />
-      <SegmentedControlItem value="overview">All</SegmentedControlItem>
-      <SegmentedControlItem value="outline">Outline</SegmentedControlItem>
-      <SegmentedControlItem value="text">Strip</SegmentedControlItem>
-      <SegmentedControlItem value="read">Read</SegmentedControlItem>
-    </SegmentedControl>
+    <>
+      {!showsAll && (
+        <Button className="key" title={shortcutText("showAll")} onClick={() => stage.showAll()}>
+          Show all
+        </Button>
+      )}
+      {!isNormalSize && (
+        <Button
+          className="key"
+          title={shortcutText("normalSize")}
+          onClick={() => stage.showNormalSize()}
+        >
+          Normal size
+        </Button>
+      )}
+    </>
   );
 }
 
@@ -131,7 +128,6 @@ function AgentButton(): ReactNode {
     const [answerId] = unseen;
     if (answerId !== undefined) {
       desk.goToAnswer(answerId);
-      desk.glass.answersSeen([answerId]);
     } else if (status.mood === "calm") {
       desk.glass.writeToAgent(true);
     } else {
@@ -182,7 +178,7 @@ export function TopBar(): ReactNode {
       </div>
       <div className="bar-group bar-middle">
         <MarkTools />
-        <DistanceChoice />
+        <ZoomKeys />
       </div>
       <div className="bar-group bar-end">
         <AgentButton />

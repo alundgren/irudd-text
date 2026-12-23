@@ -88,7 +88,9 @@ export {
   type Point,
   type Question,
   type Scene,
+  type NamedWidth,
   type SheetView,
+  type SheetWidth,
   type Strip,
   type WindowSettings,
 } from "./desk/desk-schemas.ts";

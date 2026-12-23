@@ -3,6 +3,7 @@ import type {
   Anchor,
   AuthorityEvent,
   FileOfferedByAgent,
+  NamedWidth,
   PersistedFolderRecord,
   Scene,
   SheetView,
@@ -14,7 +15,7 @@ import { flushSync } from "react-dom";
 import type { DesktopBridge, MenuAction } from "../../ipc.contract.ts";
 import { firstViewOf, hasNoText, uriInFolder } from "../files/file-names.ts";
 import { FindInSheet } from "../find/find-in-sheet.ts";
-import { Glass, questionTouches } from "../glass/glass.ts";
+import { Glass, markAnswered, sheetOfAnswer } from "../glass/glass.ts";
 import { boxAround } from "../glass/mark-geometry.ts";
 import { Panes } from "../glass/panes.ts";
 import { sceneFollowing, sceneTouches } from "../glass/scenes.ts";
@@ -23,7 +24,7 @@ import type { FileStatus, JumpTarget } from "../session/open-file.ts";
 import { TextSurfaces } from "../session/text-surfaces.ts";
 import { Store } from "../shared/store.ts";
 import { Stage } from "../strip/stage.ts";
-import { widthOfText, widthSideBySide, type SheetContent } from "../strip/strip-layout.ts";
+import type { SheetContent } from "../strip/strip-layout.ts";
 import {
   EMPTY_STRIP,
   activate,
@@ -118,8 +119,10 @@ export class DeskWindow {
     this.stage = new Stage({
       strip: this.strip,
       contentOf: (sheet) => this.contentOf(sheet),
+      scrollerAt: (clientX, clientY) => this.panes.containing(clientX, clientY),
+      showAsPicture: (uri, isPicture) => this.surfaces.setPictured(uri, isPicture),
       isCalm: () => this.state.get().settings.calmMotion,
-      onCameraRested: () => this.saveStripSoon(),
+      onRested: () => this.saveStripSoon(),
     });
     this.glass = new Glass({
       bridge,
@@ -259,32 +262,16 @@ export class DeskWindow {
     this.stage.show(uri);
   }
 
-  fitSheetToText(uri: DocumentUri): void {
-    const longestLine = this.surfaces.measureLongestLine(uri);
-    if (longestLine !== undefined) {
-      this.stage.setTextWidth(uri, widthOfText(longestLine, this.surfaces.columnWidth));
+  chooseWidth(uri: DocumentUri, choice: NamedWidth | "normal"): void {
+    if (choice === "fit") {
+      this.surfaces.measure(uri);
     }
+    this.stage.chooseWidth(uri, choice === "normal" ? undefined : choice);
   }
 
   changeView(uri: DocumentUri, view: SheetView): void {
-    this.strip.set(setView(this.strip.get(), uri, view));
-    if (this.stage.view.get().readingUri === uri) {
-      this.stage.readingViewChanged();
-    } else {
-      this.stage.show(uri);
-    }
-  }
-
-  toggleRead(uri: DocumentUri | undefined = this.strip.get().activeUri): void {
-    if (uri === undefined) {
-      return;
-    }
-    if (this.stage.view.get().readingUri === uri) {
-      this.stage.stopReading();
-      return;
-    }
-    this.activateSheet(uri);
-    this.stage.read(uri);
+    flushSync(() => this.strip.set(setView(this.strip.get(), uri, view)));
+    this.stage.show(uri);
   }
 
   requestClose(uri: DocumentUri | undefined = this.strip.get().activeUri): void {
@@ -354,10 +341,14 @@ export class DeskWindow {
       .filter(
         (sheet, index, all) => all.findIndex((s) => s.place.uri === sheet.place.uri) === index,
       )
-      .map((sheet) => ({ uri: sheet.place.uri, view: "text", loose: false }));
+      .map((sheet, _, all) => ({
+        uri: sheet.place.uri,
+        view: "text",
+        loose: false,
+        width: all.length === 2 ? "half" : all.length > 2 ? "third" : undefined,
+      }));
     flushSync(() => {
       this.state.patch({ shownScene: scene });
-      this.stage.stopReading();
       this.strip.set({ sheets, activeUri: sheets[0]?.uri });
     });
     void this.loadShownFiles().then(() => {
@@ -404,11 +395,11 @@ export class DeskWindow {
     for (const question of this.glass.state.get().questions) {
       const answer = question.answers.find((given) => given.answerId === answerId);
       if (answer) {
-        const mark =
-          question.marks.find((asked) => asked.markId === answer.markId) ?? question.marks[0];
-        const uri = answer.place?.uri ?? mark?.uri;
+        const uri = sheetOfAnswer(question, answer);
+        const anchor = answer.place?.anchor ?? markAnswered(question, answer)?.anchor;
+        this.glass.answersSeen([answerId]);
         this.state.patch({ openReplyId: uri === undefined ? question.questionId : undefined });
-        this.goToPlace(uri, answer.place?.anchor ?? mark?.anchor, true);
+        this.goToPlace(uri, anchor, true);
       }
     }
   }
@@ -420,9 +411,11 @@ export class DeskWindow {
     const show = (): void => {
       this.activateSheet(uri);
       if (isForNotes) {
+        this.glass.showAnswersOn(uri);
+        this.stage.relayout();
         this.stage.showNotesOf(uri);
       } else {
-        this.stage.showUpClose(uri);
+        this.stage.show(uri);
       }
       if (anchor) {
         this.showAnchor(uri, anchor.from);
@@ -479,21 +472,16 @@ export class DeskWindow {
 
   private contentOf(sheet: Sheet): SheetContent {
     const text = this.surfaces.at(sheet.uri);
-    const { questions } = this.glass.state.get();
-    const { shownScene } = this.state.get();
+    const grid = text?.grid();
+    const page = this.panes.at(sheet.uri, "page");
+    const textHeight = grid && sheet.view !== "preview" ? grid.text.lines * grid.lineHeight : 0;
     return {
       view: sheet.view,
-      textWidth: sheet.textWidth,
-      longestLine: text?.longestLine ?? 0,
+      width: sheet.width,
+      columns: text?.columns ?? 0,
       columnWidth: this.surfaces.columnWidth,
-      lineCount: text?.grid().text.lines ?? 0,
-      hasNotes:
-        shownScene === undefined &&
-        questions.some(
-          (question) => question.answers.length > 0 && questionTouches(question, sheet.uri),
-        ),
-      widest:
-        shownScene && widthSideBySide(shownScene.sheets.length, this.stage.view.get().window.width),
+      height: Math.max(textHeight, page?.contentHeight() ?? 0),
+      hasNotes: this.state.get().shownScene === undefined && this.glass.showsAnswersOn(sheet.uri),
     };
   }
 
@@ -583,7 +571,6 @@ export class DeskWindow {
   private async showFolder(folder: PersistedFolderRecord, isFirstFolder: boolean): Promise<void> {
     const left = this.strip.get().sheets.map((sheet) => sheet.uri);
     const saved = await this.bridge.loadStrip({ folderId: folder.folderId });
-    this.stage.stopReading();
     this.state.patch({ folder, files: [], offeredFolder: undefined });
     this.glass.replaceDrafts(saved?.drafts ?? []);
     const unnamed = isFirstFolder ? left.filter((uri) => uri.startsWith("untitled:")) : [];
@@ -636,9 +623,6 @@ export class DeskWindow {
   }
 
   private removeSheet(uri: DocumentUri): void {
-    if (this.stage.view.get().readingUri === uri) {
-      this.stage.stopReading();
-    }
     const wasActive = this.strip.get().activeUri === uri;
     flushSync(() => this.strip.set(closeSheet(this.strip.get(), uri)));
     this.stage.relayout();
@@ -764,7 +748,7 @@ export class DeskWindow {
         folderId: folder?.folderId ?? null,
         sheets,
         activeUri,
-        zoom: this.stage.isReading ? 1 : this.stage.currentZoom,
+        zoom: this.stage.currentZoom,
         drafts: this.glass.state.get().drafts,
       })
       .catch(() => undefined);

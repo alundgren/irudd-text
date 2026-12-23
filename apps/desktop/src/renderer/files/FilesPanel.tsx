@@ -127,20 +127,14 @@ function FileTree({ files }: { readonly files: readonly string[] }): ReactNode {
   );
 }
 
-export function FilesPanel({ isHidden }: { readonly isHidden: boolean }): ReactNode {
+export function FilesPanel(): ReactNode {
   const desk = useDesk();
   const folder = useDeskState((state) => state.folder);
   const files = useDeskState((state) => state.files);
   const width = useDeskState((state) => state.settings.filesWidth ?? STARTING_FILES_WIDTH);
   const panel = useRef<HTMLElement>(null);
   return (
-    <aside
-      ref={panel}
-      className="files-panel"
-      aria-label="Files"
-      hidden={isHidden}
-      style={{ width }}
-    >
+    <aside ref={panel} className="files-panel" aria-label="Files" style={{ width }}>
       {folder ? (
         <FileTree files={files} />
       ) : (

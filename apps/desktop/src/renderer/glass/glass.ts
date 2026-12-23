@@ -2,6 +2,7 @@ import type { Answer, Mark, Point, Question } from "@irudd-text/authority";
 import type { ChangeSet, DocumentUri } from "@irudd-text/core";
 import type { DesktopBridge, PictureArea } from "../../ipc.contract.ts";
 import { Store } from "../shared/store.ts";
+import { PAGE_WIDTH } from "../strip/strip-layout.ts";
 import {
   anchorAt,
   followText,
@@ -32,6 +33,7 @@ export interface FinishedDrawing {
   readonly grid: TextGrid | undefined;
   readonly sourceLines?: { readonly from: number; readonly to: number } | undefined;
   readonly blockTop?: number | undefined;
+  readonly pageWidth?: number | undefined;
   readonly element?: string | undefined;
   readonly arrowHead?:
     | { readonly uri: DocumentUri; readonly grid: TextGrid; readonly point: Point }
@@ -245,6 +247,28 @@ export class Glass {
     }
   }
 
+  showsAnswersOn(uri: DocumentUri): boolean {
+    const { questions, unseenAnswerIds } = this.state.get();
+    return questions.some((question) =>
+      question.answers.some(
+        (answer) =>
+          sheetOfAnswer(question, answer) === uri && !unseenAnswerIds.has(answer.answerId),
+      ),
+    );
+  }
+
+  showAnswersOn(uri: DocumentUri): void {
+    this.answersSeen(
+      this.state
+        .get()
+        .questions.flatMap((question) =>
+          question.answers
+            .filter((answer) => sheetOfAnswer(question, answer) === uri)
+            .map((answer) => answer.answerId),
+        ),
+    );
+  }
+
   textChanged(uri: DocumentUri, change: ChangeSet | undefined): void {
     const { drafts, questions } = this.state.get();
     const isTouched =
@@ -289,8 +313,9 @@ export class Glass {
             }
           : undefined;
       const top = anchor ? (drawing.blockTop ?? 0) : 0;
+      const scale = anchor && drawing.pageWidth ? PAGE_WIDTH / drawing.pageWidth : 1;
       return {
-        points: points.map((point) => ({ x: point.x, y: point.y - top })),
+        points: points.map((point) => ({ x: point.x * scale, y: point.y - top })),
         ...about,
         ...(anchor ? { anchor } : {}),
       };
@@ -312,6 +337,17 @@ export class Glass {
       this.options.reportProblem(error instanceof Error ? error.message : String(error));
     });
   }
+}
+
+export function markAnswered(question: Question, answer: Answer): Mark | undefined {
+  const isGeneral = answer.markId === undefined && answer.place === undefined;
+  return isGeneral
+    ? question.marks[0]
+    : question.marks.find((candidate) => candidate.markId === answer.markId);
+}
+
+export function sheetOfAnswer(question: Question, answer: Answer): DocumentUri | undefined {
+  return answer.place?.uri ?? markAnswered(question, answer)?.uri;
 }
 
 export function questionTouches(question: Question, uri: DocumentUri): boolean {

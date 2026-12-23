@@ -3,7 +3,7 @@
   flex: none;
   max-width: 70vw;
   background: var(--list);
-  box-shadow: 3px 0 12px rgb(0 0 0 / 0.3);
+  border-right: 1px solid rgb(0 0 0 / 0.45);
   color: var(--list-ink);
   z-index: 4;
 }

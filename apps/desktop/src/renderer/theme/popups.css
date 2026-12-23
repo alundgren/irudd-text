@@ -10,14 +10,14 @@
   app-region: no-drag;
 }
 
-.menu [role="menuitem"] {
+.menu [role^="menuitem"] {
   padding: 6px 11px;
   border-radius: 6px;
   cursor: default;
   outline: 0;
 }
 
-.menu [role="menuitem"]:is([data-highlighted], :focus-visible, :hover) {
+.menu [role^="menuitem"]:is([data-highlighted], :focus-visible, :hover) {
   background: var(--you);
   color: #fff;
 }
@@ -26,6 +26,22 @@
   height: 1px;
   margin: 5px 8px;
   background: var(--groove);
+}
+
+.width-menu {
+  min-width: 0;
+}
+
+.width-menu [role="menuitemradio"] {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding-right: 18px;
+}
+
+.width-menu [data-checked]:not([data-highlighted], :hover) {
+  background: rgb(0 0 0 / 0.13);
+  font-weight: 650;
 }
 
 .backdrop {

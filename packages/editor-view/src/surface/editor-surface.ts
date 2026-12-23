@@ -11,7 +11,7 @@ import { EditorController, type IncomingCommit } from "../editor-controller.ts";
 import { SyntaxLines } from "../syntax/line-states.ts";
 import type { Language } from "../syntax/tokens.ts";
 import type { FoundText, TextSpan } from "../viewport/highlights.ts";
-import { PooledLineRenderer } from "../viewport/line-pool.ts";
+import { PooledLineRenderer, type RevealAlign } from "../viewport/line-pool.ts";
 import { EditContextBinding, type CompositionRange } from "./edit-context.ts";
 import { handleSurfaceKeyDown } from "./keyboard.ts";
 
@@ -107,6 +107,11 @@ export class EditorSurface {
     this.renderAndSync(false, true);
   }
 
+  setPictured(resolution: number | undefined): void {
+    this.renderer.setPictured(resolution);
+    this.renderAndSync(false, false);
+  }
+
   setSpaceBelow(pixels: number): void {
     this.renderer.setSpaceBelow(pixels);
   }
@@ -132,7 +137,7 @@ export class EditorSurface {
     this.renderAndSync(true, true);
   }
 
-  revealSelection(align: "nearest" | "center" = "nearest"): void {
+  revealSelection(align: RevealAlign = "nearest"): void {
     this.renderer.ensureOffsetVisible(this.controller.text, this.controller.selection.head, align);
     this.renderAndSync(false, true);
   }

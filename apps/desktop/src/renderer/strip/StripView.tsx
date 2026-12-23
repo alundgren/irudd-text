@@ -1,18 +1,16 @@
-import { useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useDesk, useGlass, useStage, useStrip } from "../app/desk-context.ts";
-import { fileNameOf } from "../files/file-names.ts";
 import { Pointers } from "../glass/Pointers.tsx";
 import { SheetCard } from "./SheetCard.tsx";
 import { bindStripGestures } from "./strip-gestures.ts";
+import { WIDTH_NAMES } from "./WidthMenu.tsx";
 
 export function StripView({ children }: { readonly children?: ReactNode }): ReactNode {
   const desk = useDesk();
   const viewport = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const sheets = useStrip((strip) => strip.sheets);
-  const distance = useStage((stage) => stage.distance);
-  const farScale = useStage((stage) => stage.farScale);
-  const isReading = useStage((stage) => stage.readingUri !== undefined);
+  const isFar = useStage((stage) => stage.isFar);
   const tool = useGlass((glass) => glass.tool);
   const inStableOrder = useMemo(
     () => sheets.toSorted((left, right) => (left.uri < right.uri ? -1 : 1)),
@@ -37,10 +35,8 @@ export function StripView({ children }: { readonly children?: ReactNode }): Reac
       className="strip"
       aria-label="Open files"
       data-strip
-      data-distance={distance}
-      data-reading={isReading || undefined}
+      data-far={isFar || undefined}
       data-tool={tool}
-      style={{ "--far-scale": farScale } as CSSProperties}
     >
       <div ref={world} className="world">
         {inStableOrder.map((sheet) => (
@@ -48,45 +44,45 @@ export function StripView({ children }: { readonly children?: ReactNode }): Reac
         ))}
       </div>
       <Pointers />
-      {sheets.length > 1 && <Rail />}
+      <Extent />
+      <CaughtWidth />
       {children}
     </main>
   );
 }
 
-function Rail(): ReactNode {
-  const desk = useDesk();
-  const sheets = useStrip((strip) => strip.sheets);
-  const activeUri = useStrip((strip) => strip.activeUri);
-  const rail = useRef<HTMLElement>(null);
+const NEARLY_ALL = 0.99;
+
+function Extent(): ReactNode {
+  const { stage } = useDesk();
+  const shown = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     const show = (): void => {
-      for (const segment of rail.current?.querySelectorAll<HTMLElement>("[data-segment]") ?? []) {
-        const uri = segment.dataset["segment"] as (typeof sheets)[number]["uri"];
-        const { from, to } = desk.stage.visiblePartOf(uri);
-        segment.style.setProperty("--from", `${from * 100}%`);
-        segment.style.setProperty("--to", `${(1 - to) * 100}%`);
-        segment.toggleAttribute("data-visible", to > from);
+      const { from, to } = stage.shownPart();
+      const { current } = shown;
+      if (current) {
+        current.hidden = to - from > NEARLY_ALL;
+        current.style.left = `${from * 100}%`;
+        current.style.width = `${(to - from) * 100}%`;
       }
     };
     show();
-    return desk.stage.onFrame(show);
-  }, [desk, sheets]);
+    return stage.onFrame(show);
+  }, [stage]);
 
   return (
-    <nav ref={rail} className="rail" aria-label="Go to a file on the strip" data-over-desk>
-      {sheets.map((sheet) => (
-        <button
-          key={sheet.uri}
-          type="button"
-          data-segment={sheet.uri}
-          aria-current={sheet.uri === activeUri || undefined}
-          aria-label={fileNameOf(sheet.uri)}
-          title={fileNameOf(sheet.uri)}
-          onClick={() => desk.goTo(sheet.uri)}
-        />
-      ))}
-    </nav>
+    <div className="extent" aria-hidden="true">
+      <div ref={shown} />
+    </div>
   );
+}
+
+function CaughtWidth(): ReactNode {
+  const caught = useStage((stage) => stage.caught);
+  return caught ? (
+    <div className="caught-width" style={{ left: caught.left }} aria-hidden="true">
+      {WIDTH_NAMES[caught.width]}
+    </div>
+  ) : null;
 }

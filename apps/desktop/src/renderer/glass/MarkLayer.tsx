@@ -4,6 +4,7 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import type { KeyboardEvent, ReactNode } from "react";
 import { useDesk, useDeskState, useGlass } from "../app/desk-context.ts";
 import { Icon } from "../shared/Icon.tsx";
+import { markAnswered } from "./glass.ts";
 import type { PlacedMark } from "./mark-geometry.ts";
 
 const ROOM_FOR_WORDS = 210;
@@ -87,10 +88,19 @@ function MarkWords({ mark, isSent }: { readonly mark: Mark; readonly isSent: boo
   );
 }
 
+function nameOfNumber({ number }: Mark, isSent: boolean, hasNews: boolean): string {
+  if (hasNews) {
+    return `Show the answer to mark ${number}`;
+  }
+  return isSent ? `Mark ${number}` : `Write on mark ${number}`;
+}
+
 export function MarkLayer({ uri, space, place, width }: MarkLayerProps): ReactNode {
-  const { glass } = useDesk();
+  const desk = useDesk();
+  const { glass } = desk;
   const drafts = useGlass((state) => state.drafts);
   const questions = useGlass((state) => state.questions);
+  const unseen = useGlass((state) => state.unseenAnswerIds);
   useDeskState((state) => state.settings.textSize);
   const isHere = (mark: Mark): boolean => mark.uri === uri && mark.space === space;
   const sent = questions.flatMap((question) => question.marks).filter(isHere);
@@ -119,6 +129,11 @@ export function MarkLayer({ uri, space, place, width }: MarkLayerProps): ReactNo
       </svg>
       {shown.map(({ mark, isSent, placed }) => {
         const words = wordsPlace(mark, placed, width);
+        const news = questions
+          .flatMap((question) =>
+            question.answers.filter((answer) => markAnswered(question, answer) === mark),
+          )
+          .find((answer) => unseen.has(answer.answerId));
         const corner = mark.kind === "box" ? { x: placed.left, y: placed.top } : placed.start;
         return (
           <div key={mark.markId} data-mark={mark.markId} data-mark-part>
@@ -127,10 +142,13 @@ export function MarkLayer({ uri, space, place, width }: MarkLayerProps): ReactNo
                 type="button"
                 className="mark-number"
                 data-sent={isSent || undefined}
+                data-news={news !== undefined || undefined}
                 style={{ left: corner.x - 14, top: Math.max(1, corner.y - 13) }}
-                aria-label={isSent ? `Mark ${mark.number}` : `Write on mark ${mark.number}`}
+                aria-label={nameOfNumber(mark, isSent, news !== undefined)}
                 onClick={() => {
-                  if (!isSent) {
+                  if (news) {
+                    desk.goToAnswer(news.answerId);
+                  } else if (!isSent) {
                     glass.write(mark.markId);
                   }
                 }}

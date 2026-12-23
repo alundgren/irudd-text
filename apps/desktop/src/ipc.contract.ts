@@ -22,7 +22,8 @@ export type MenuAction =
   | "toggleDrawer"
   | "sendMarks"
   | "markSelection"
-  | "toggleRead"
+  | "showAll"
+  | "normalSize"
   | "zoomIn"
   | "zoomOut"
   | "nextSheet"
@@ -44,7 +45,8 @@ export const MENU_ACTION_ACCELERATORS = {
   toggleDrawer: ["CmdOrCtrl+,"],
   sendMarks: ["CmdOrCtrl+Enter"],
   markSelection: ["CmdOrCtrl+Shift+M"],
-  toggleRead: ["CmdOrCtrl+E"],
+  showAll: ["CmdOrCtrl+9"],
+  normalSize: ["CmdOrCtrl+0"],
   zoomIn: ["CmdOrCtrl+Plus", "CmdOrCtrl+="],
   zoomOut: ["CmdOrCtrl+-"],
   nextSheet: ["CmdOrCtrl+PageDown"],

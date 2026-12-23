@@ -15,10 +15,10 @@ import { Notes, SceneNote } from "../glass/Notes.tsx";
 import { PagePane } from "../preview/PagePane.tsx";
 import { IconButton } from "../shared/IconButton.tsx";
 import { useStore } from "../shared/store.ts";
-import { FarFace } from "./FarFace.tsx";
 import { scrollTogether } from "./scroll-together.ts";
 import type { Sheet } from "./strip-model.ts";
 import { TextPane } from "./TextPane.tsx";
+import { WidthMenu } from "./WidthMenu.tsx";
 
 function useFileStatus(uri: DocumentUri): {
   readonly isUnsaved: boolean;
@@ -39,7 +39,6 @@ function SheetHeader({ sheet }: { readonly sheet: Sheet }): ReactNode {
   const { uri, view, loose } = sheet;
   const name = fileNameOf(uri);
   const rootUri = useDeskState((state) => state.folder?.rootUri);
-  const isReading = useStage((stage) => stage.readingUri === uri);
   const { isUnsaved, isReadOnly } = useFileStatus(uri);
   const canPreview = previewKindOf(uri) !== undefined && !hasNoText(uri);
   return (
@@ -69,9 +68,7 @@ function SheetHeader({ sheet }: { readonly sheet: Sheet }): ReactNode {
             <SegmentedControlItem value="preview">Preview</SegmentedControlItem>
           </SegmentedControl>
         )}
-        <Button className="key" onClick={() => desk.toggleRead(uri)}>
-          {isReading ? "Back to strip" : "Read"}
-        </Button>
+        <WidthMenu sheet={sheet} />
         <IconButton
           icon="close"
           name={`Close ${name}`}
@@ -91,11 +88,9 @@ function SheetMenu({
   readonly children: ReactNode;
 }): ReactNode {
   const desk = useDesk();
-  const { uri, view, loose } = sheet;
+  const { uri, loose } = sheet;
   const actions: Readonly<Record<string, () => void>> = {
-    read: () => desk.toggleRead(uri),
     keep: () => desk.keepSheet(uri),
-    fit: () => desk.fitSheetToText(uri),
     left: () => desk.moveSheetBy(uri, -1),
     right: () => desk.moveSheetBy(uri, 1),
     close: () => desk.requestClose(uri),
@@ -109,12 +104,16 @@ function SheetMenu({
   };
   return (
     <Menu onAction={(action) => actions[action]?.()}>
-      <MenuContextTrigger render={<div className="sheet-top" />}>{children}</MenuContextTrigger>
+      <MenuContextTrigger render={<div className="sheet-top" data-sheet-top />}>
+        {children}
+      </MenuContextTrigger>
       <MenuContent className="menu">
-        <MenuItem value="read">Read</MenuItem>
-        {loose && <MenuItem value="keep">Keep on the strip</MenuItem>}
-        {view !== "preview" && <MenuItem value="fit">Fit the width to the text</MenuItem>}
-        <MenuSeparator />
+        {loose && (
+          <>
+            <MenuItem value="keep">Keep on the strip</MenuItem>
+            <MenuSeparator />
+          </>
+        )}
         <MenuItem value="left">Move left</MenuItem>
         <MenuItem value="right">Move right</MenuItem>
         <MenuSeparator />
@@ -204,10 +203,6 @@ export function SheetCard({ sheet }: { readonly sheet: Sheet }): ReactNode {
   const { uri, view, loose } = sheet;
   const isActive = useStrip((strip) => strip.activeUri === uri);
   const isHeld = useStage((stage) => stage.heldUri === uri);
-  const distance = useStage((stage) => stage.distance);
-  const kind = previewKindOf(uri);
-  const hasLivePage =
-    view !== "text" && kind !== undefined && (kind !== "markdown" || distance === "overview");
 
   useLayoutEffect(
     () => (element.current ? desk.stage.attachSheet(uri, element.current) : undefined),
@@ -223,10 +218,9 @@ export function SheetCard({ sheet }: { readonly sheet: Sheet }): ReactNode {
       data-active={isActive || undefined}
       data-loose={loose || undefined}
       data-held={isHeld || undefined}
-      data-live-page={hasLivePage || undefined}
       aria-label={fileNameOf(uri)}
       onPointerDownCapture={() => {
-        if (desk.stage.view.get().distance === "text") {
+        if (!desk.stage.view.get().isFar) {
           desk.activateSheet(uri);
         }
       }}
@@ -235,22 +229,22 @@ export function SheetCard({ sheet }: { readonly sheet: Sheet }): ReactNode {
         <SheetMenu sheet={sheet}>
           <SheetHeader sheet={sheet} />
         </SheetMenu>
-        <SheetQuestions uri={uri} />
-        <SceneNote uri={uri} />
-        <FindBar uri={uri} />
-        <div className="sheet-body">
-          <SheetBody sheet={sheet} />
+        <div className="sheet-below" data-sheet-below>
+          <SheetQuestions uri={uri} />
+          <SceneNote uri={uri} />
+          <FindBar uri={uri} />
+          <div className="sheet-body">
+            <SheetBody sheet={sheet} />
+          </div>
         </div>
-        <FarFace uri={uri} hasLivePage={hasLivePage} />
       </div>
       <Notes uri={uri} />
-      {view !== "preview" && (
-        <div
-          className="sheet-edge"
-          data-sheet-edge
-          onDoubleClick={() => desk.fitSheetToText(uri)}
-        />
-      )}
+      <div
+        className="sheet-edge"
+        data-sheet-edge
+        title="Drag to change the width"
+        onDoubleClick={() => desk.chooseWidth(uri, "fit")}
+      />
     </section>
   );
 }

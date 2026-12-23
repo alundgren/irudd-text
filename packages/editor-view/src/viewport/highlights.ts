@@ -42,6 +42,10 @@ interface HighlightRegistryLike {
 
 type HighlightConstructor = new (...ranges: AbstractRange[]) => SharedHighlight;
 
+export function highlightNameOf(layer: string): string {
+  return `${HIGHLIGHT_NAME_PREFIX}${layer}`;
+}
+
 function getSharedHighlight(layer: string): SharedHighlight | undefined {
   const registry = (
     globalThis as { readonly CSS?: { readonly highlights?: HighlightRegistryLike } }
@@ -50,7 +54,7 @@ function getSharedHighlight(layer: string): SharedHighlight | undefined {
   if (!registry || !HighlightCtor) {
     return undefined;
   }
-  const name = `${HIGHLIGHT_NAME_PREFIX}${layer}`;
+  const name = highlightNameOf(layer);
   const existing = registry.get(name);
   if (existing) {
     return existing;

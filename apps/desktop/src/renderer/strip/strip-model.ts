@@ -1,11 +1,11 @@
-import type { SheetView } from "@irudd-text/authority";
+import type { SheetView, SheetWidth } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
 
 export interface Sheet {
   readonly uri: DocumentUri;
   readonly view: SheetView;
   readonly loose: boolean;
-  readonly textWidth?: number | undefined;
+  readonly width?: SheetWidth | undefined;
 }
 
 export interface StripState {
@@ -80,9 +80,13 @@ export function setView(strip: StripState, uri: DocumentUri, view: SheetView): S
   return changeSheet(strip, uri, (sheet) => (sheet.view === view ? sheet : { ...sheet, view }));
 }
 
-export function setTextWidth(strip: StripState, uri: DocumentUri, textWidth: number): StripState {
+export function setWidth(
+  strip: StripState,
+  uri: DocumentUri,
+  width: SheetWidth | undefined,
+): StripState {
   return changeSheet(strip, uri, (sheet) =>
-    sheet.textWidth === textWidth ? sheet : { ...sheet, textWidth, loose: false },
+    sheet.width === width ? sheet : { ...sheet, width, loose: false },
   );
 }
 

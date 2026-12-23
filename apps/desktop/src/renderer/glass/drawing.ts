@@ -6,7 +6,10 @@ import { toPanePoint, type Pane } from "./panes.ts";
 
 const LEFT_BUTTON = 0;
 
-export type AboutDrawing = Pick<FinishedDrawing, "sourceLines" | "blockTop" | "element">;
+export type AboutDrawing = Pick<
+  FinishedDrawing,
+  "sourceLines" | "blockTop" | "pageWidth" | "element"
+>;
 
 export interface DrawingOptions {
   readonly desk: DeskWindow;

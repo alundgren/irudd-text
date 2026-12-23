@@ -1,9 +1,14 @@
 import type { DocumentUri } from "@irudd-text/core";
 import type { DeskWindow } from "../app/desk-window.ts";
+import type { Stage } from "./stage.ts";
 
 const DRAG_STARTS_AFTER = 4;
 const LINE_SCROLL_PIXELS = 30;
-const ZOOM_PER_PIXEL = 0.0032;
+const FINE_WHEEL_PIXELS = 40;
+const FINE_ZOOM_PER_PIXEL = 0.011;
+const COARSE_ZOOM_PER_PIXEL = 0.0024;
+const MOST_WHEEL_PIXELS = 160;
+const BARELY_SHOWN = 90;
 const STILL_BEFORE_LETTING_GO_MS = 90;
 const TICKS_PER_WHEEL_STEP = 120;
 const TOUCHPAD_TICKS_PER_PIXEL = 3;
@@ -54,6 +59,17 @@ export function isMouseWheelStep(
   return ticks !== 0 && ticks % TICKS_PER_WHEEL_STEP === 0 && !isTouchpadRatio;
 }
 
+export function zoomByWheel(
+  stage: Stage,
+  pixels: number,
+  at: { readonly x: number; readonly y: number },
+): void {
+  const isFine = Math.abs(pixels) < FINE_WHEEL_PIXELS;
+  const turned = Math.max(-MOST_WHEEL_PIXELS, Math.min(MOST_WHEEL_PIXELS, pixels));
+  const perPixel = isFine ? FINE_ZOOM_PER_PIXEL : COARSE_ZOOM_PER_PIXEL;
+  stage.zoomBy(Math.exp(-turned * perPixel), at.x, at.y, isFine);
+}
+
 export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () => void {
   const { stage } = desk;
   let press: Press | undefined;
@@ -70,12 +86,11 @@ export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () =
     if (target.closest("[data-sheet-edge]")) {
       return "edge";
     }
-    const isFar = stage.view.get().distance !== "text";
     if (sheetUriAt(target) === undefined) {
       return "desk";
     }
     const isOnControl = target.closest("button, input, textarea, [role='radiogroup']") !== null;
-    if (isFar) {
+    if (stage.view.get().isFar) {
       return "sheet";
     }
     return target.closest("[data-sheet-handle]") && !isOnControl ? "sheet" : undefined;
@@ -167,6 +182,19 @@ export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () =
       justDragged = false;
       event.preventDefault();
       event.stopPropagation();
+      return;
+    }
+    const target = event.target as Element;
+    const uri = target.closest("[data-over-desk]") ? undefined : sheetUriAt(target);
+    if (uri === undefined || target.closest("button") !== null) {
+      return;
+    }
+    if (stage.view.get().isFar) {
+      desk.activateSheet(uri);
+      stage.showUpClose(uri, event.clientX, event.clientY);
+      desk.focusText(uri);
+    } else if (stage.shownWidthOf(uri) < BARELY_SHOWN) {
+      stage.show(uri);
     }
   };
 
@@ -180,11 +208,11 @@ export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () =
     const across = event.deltaX * unit;
     if (event.ctrlKey || event.metaKey) {
       event.preventDefault();
-      stage.zoomBy(Math.exp(-down * ZOOM_PER_PIXEL), event.clientX, event.timeStamp);
+      zoomByWheel(stage, down || across, { x: event.clientX, y: event.clientY });
       return;
     }
     const isAcross = event.shiftKey || Math.abs(across) > Math.abs(down);
-    const isOverPage = stage.view.get().distance === "text" && target.closest("[data-pane]");
+    const isOverPage = !stage.view.get().isFar && target.closest("[data-pane]");
     if (isOverPage && !isAcross) {
       return;
     }

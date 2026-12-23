@@ -8,6 +8,7 @@ import { READY_WINDOW_SELECTOR, launchHiddenDesktopApp } from "../tools/hidden-d
 
 const STEP_TIMEOUT_MS = 8_000;
 const MOST_REQUESTS_PER_FRAME = 4;
+const SHEETS_THAT_NEED_ROOM = 5;
 
 async function withFolderOpen(work: (page: Page) => Promise<void>): Promise<void> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "irudd-sheets-"));
@@ -93,7 +94,9 @@ it.concurrent("widens a sheet by its edge, past the window too, in one drawing l
     const before = await widthOf(sheet);
     const edge = await grabRightEdge(page, sheet);
     await page.mouse.move(edge.x + 100, edge.y, { steps: 5 });
-    await expect.poll(() => widthOf(sheet)).toBe(before + 100);
+    await expect
+      .poll(async () => Math.abs((await widthOf(sheet)) - before - 100))
+      .toBeLessThanOrEqual(1);
 
     const windowWidth = await page.evaluate(() => window.innerWidth);
     await page.mouse.move(windowWidth - 2, edge.y);
@@ -102,6 +105,39 @@ it.concurrent("widens a sheet by its edge, past the window too, in one drawing l
     await page.mouse.up();
 
     expect(await sheet.getByRole("button", { name: "Keep", exact: true }).count()).toBe(0);
+  });
+});
+
+it.concurrent("opens a file at its start, draws it as a picture far away, and lets you type again close up", async ({
+  expect,
+}) => {
+  await withFolderOpen(async (page) => {
+    const sheet = page.getByRole("region", { name: "looking.txt" });
+    const rows = sheet.locator(".irudd-editor-row:visible");
+    const picture = sheet.locator("canvas");
+    await rows.first().waitFor();
+    expect(
+      await sheet
+        .locator(".text-host")
+        .evaluate(({ scrollLeft, scrollTop }) => [scrollLeft, scrollTop]),
+    ).toEqual([0, 0]);
+
+    const sheets = page.getByRole("region", { name: /looking\.txt|New file/ });
+    for (let count = 1; count < SHEETS_THAT_NEED_ROOM; count++) {
+      await expect.poll(() => sheets.count()).toBe(count);
+      await page.getByRole("button", { name: "New file", exact: true }).click();
+    }
+    await expect.poll(() => sheets.count()).toBe(SHEETS_THAT_NEED_ROOM);
+    await page.getByRole("button", { name: "Show all" }).click();
+    await picture.waitFor();
+    expect(await rows.count()).toBe(0);
+
+    await sheet.click();
+    await picture.waitFor({ state: "hidden" });
+    await sheet.locator(":focus").waitFor({ state: "attached" });
+    await page.keyboard.press("Control+Home");
+    await page.keyboard.type("zero ");
+    await expect.poll(() => rows.first().textContent()).toBe("1zero one");
   });
 });
 

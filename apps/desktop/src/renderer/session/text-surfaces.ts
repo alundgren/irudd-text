@@ -7,6 +7,7 @@ import {
 } from "@irudd-text/editor-view";
 import { fileNameOf } from "../files/file-names.ts";
 import type { TextGrid } from "../glass/mark-geometry.ts";
+import { FAR_ZOOM, columnsToFit } from "../strip/strip-layout.ts";
 import type { MountSurfaceOptions, MountedEditorSurface } from "./open-file.ts";
 
 const LINE_HEIGHT_PER_TEXT_SIZE = 1.57;
@@ -16,7 +17,7 @@ const MAX_LINES_MEASURED = 4_000;
 export interface TextSurface {
   readonly host: HTMLElement;
   readonly surface: EditorSurface;
-  readonly longestLine: number;
+  readonly columns: number;
   readonly isText: boolean;
   readonly grid: () => TextGrid;
 }
@@ -26,15 +27,15 @@ export interface TextSurfacesOptions {
   readonly onTextChange: (uri: DocumentUri, change: ChangeSet | undefined) => void;
 }
 
-function measureLines(text: Text): { readonly longestLine: number; readonly isText: boolean } {
-  let longestLine = 0;
+function measureLines(text: Text): { readonly columns: number; readonly isText: boolean } {
+  const lengths: number[] = [];
   let isText = true;
   for (let line = 1; line <= Math.min(text.lines, MAX_LINES_MEASURED); line++) {
     const content = text.line(line).text;
-    longestLine = Math.max(longestLine, content.length);
+    lengths.push(content.length);
     isText &&= !content.includes("\0");
   }
-  return { longestLine, isText };
+  return { columns: columnsToFit(lengths), isText };
 }
 
 function lineHeightFor(textSize: number): number {
@@ -61,9 +62,11 @@ export class TextSurfaces {
     return uri === undefined ? undefined : this.surfaces.get(uri);
   }
 
-  measureLongestLine(uri: DocumentUri): number | undefined {
-    const text = this.at(uri)?.grid().text;
-    return text && measureLines(text).longestLine;
+  measure(uri: DocumentUri): void {
+    const surface = this.at(uri);
+    if (surface) {
+      this.surfaces.set(uri, { ...surface, ...measureLines(surface.grid().text) });
+    }
   }
 
   setTextSize(textSize: number): void {
@@ -73,6 +76,11 @@ export class TextSurfaces {
     for (const { surface } of this.surfaces.values()) {
       surface.setLineHeight(lineHeightFor(textSize));
     }
+  }
+
+  setPictured(uri: DocumentUri, isPictured: boolean): void {
+    const resolution = isPictured ? FAR_ZOOM * devicePixelRatio : undefined;
+    this.surfaces.get(uri)?.surface.setPictured(resolution);
   }
 
   setFoundText(uri: DocumentUri, found: FoundText | undefined): void {

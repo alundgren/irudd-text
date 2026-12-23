@@ -8,11 +8,10 @@ import { bindDrawing, type AboutDrawing } from "../glass/drawing.ts";
 import { MarkLayer } from "../glass/MarkLayer.tsx";
 import type { PlacedMark } from "../glass/mark-geometry.ts";
 import { drawnScaleOf, type Pane } from "../glass/panes.ts";
-import { PAGE_WIDTH } from "../strip/strip-layout.ts";
+import { zoomByWheel } from "../strip/strip-gestures.ts";
 import { usePreviewUrl } from "./use-preview-url.ts";
 
 const DESCRIBE_WITHIN_MS = 250;
-const ZOOM_PER_PIXEL = 0.0032;
 const MOST_ZOOM_PIXELS = 240;
 const LONGEST_ELEMENT_NAME = 300;
 const LONGEST_LINK = 2_000;
@@ -69,6 +68,7 @@ export function FramePage({
   const glass = useRef<HTMLDivElement>(null);
   const scrolled = useRef<Point>({ x: 0, y: 0 });
   const waitingForDescription = useRef(new Map<string, (element: string | undefined) => void>());
+  const [width, setWidth] = useState(0);
   const [shift, setShift] = useState<Point>({ x: 0, y: 0 });
 
   useLayoutEffect(() => {
@@ -117,6 +117,7 @@ export function FramePage({
       topOfOffset: () => undefined,
       lineAtTop: () => undefined,
       topOfLine: () => undefined,
+      contentHeight: () => 0,
     };
     const isUsedByPerson = (): boolean => document.activeElement === frame.current;
     const takeUserMessage = (message: FrameMessage): void => {
@@ -139,9 +140,8 @@ export function FramePage({
           if (!frame.current?.matches(":hover")) {
             return;
           }
-          const { left, width } = element.getBoundingClientRect();
-          const factor = Math.exp(-message.deltaY * ZOOM_PER_PIXEL);
-          desk.stage.zoomBy(factor, left + width / 2, performance.now());
+          const { left, width, top } = element.getBoundingClientRect();
+          zoomByWheel(desk.stage, message.deltaY, { x: left + width / 2, y: top });
           return;
         }
         case "described":
@@ -172,9 +172,12 @@ export function FramePage({
     window.addEventListener("message", onMessage);
     frameElement?.addEventListener("load", onLoad);
     surface.addEventListener("wheel", onWheel, { passive: true });
+    const observer = new ResizeObserver(() => setWidth(element.offsetWidth));
+    observer.observe(element);
     const removePane = desk.panes.add(pane);
     const stopDrawing = bindDrawing({ desk, pane, surface, describe });
     return () => {
+      observer.disconnect();
       window.removeEventListener("message", onMessage);
       frameElement?.removeEventListener("load", onLoad);
       surface.removeEventListener("wheel", onWheel);
@@ -194,7 +197,7 @@ export function FramePage({
       />
       <div ref={glass} className="frame-glass" data-marking={isMarking || undefined}>
         <div style={{ transform: `translate(${-shift.x}px, ${-shift.y}px)` }}>
-          <MarkLayer uri={uri} space="page" width={PAGE_WIDTH} place={place} />
+          <MarkLayer uri={uri} space="page" width={width} place={place} />
         </div>
       </div>
     </div>

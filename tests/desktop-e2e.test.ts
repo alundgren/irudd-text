@@ -285,9 +285,18 @@ describe("Electron 46 desktop shell E2E", () => {
       await page.waitForSelector(READY_WINDOW_SELECTOR);
       const stripOrder = () =>
         page
-          .getByRole("navigation", { name: "Go to a file on the strip" })
-          .getByRole("button")
-          .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
+          .getByRole("main", { name: "Open files" })
+          .getByRole("region")
+          .evaluateAll((sheets) =>
+            sheets
+              .toSorted(
+                (one, other) =>
+                  one.getBoundingClientRect().left - other.getBoundingClientRect().left,
+              )
+              .map((sheet) => sheet.getAttribute("aria-label")),
+          );
+      const expectStripOrder = (...names: string[]) =>
+        waitForCondition(async () => (await stripOrder()).join() === names.join());
 
       await page.getByRole("treeitem", { name: "one.ts" }).click();
       await sheetOf(page, "one.ts").waitFor();
@@ -301,11 +310,11 @@ describe("Electron 46 desktop shell E2E", () => {
       await page.keyboard.press("Enter");
       const plan = sheetOf(page, "plan.md");
       await plan.getByRole("heading", { name: "The plan" }).waitFor();
-      expect(await stripOrder()).toEqual(["two.ts", "plan.md"]);
+      await expectStripOrder("two.ts", "plan.md");
 
       await plan.locator("header").click({ button: "right" });
       await page.getByRole("menuitem", { name: "Move left" }).click();
-      expect(await stripOrder()).toEqual(["plan.md", "two.ts"]);
+      await expectStripOrder("plan.md", "two.ts");
 
       await plan.getByRole("radio", { name: "Both" }).click();
       await plan.locator(".irudd-editor-line-text").first().click();
@@ -320,21 +329,20 @@ describe("Electron 46 desktop shell E2E", () => {
       await page.getByRole("treeitem", { name: longName }).click();
       const longSheet = sheetOf(page, longName);
       await longSheet.waitFor();
-      await page.getByRole("radio", { name: "All", exact: true }).click();
-      const farName = await longSheet.getByRole("button", { name: longName }).boundingBox();
-      const farLines = await longSheet.locator(".line-picture").boundingBox();
-      expect(farLines!.y).toBeGreaterThanOrEqual(farName!.y + farName!.height);
-      await page.getByRole("radio", { name: "Strip", exact: true }).click();
+      const showAll = page.getByRole("button", { name: "Show all" });
+      await showAll.click();
+      await showAll.waitFor({ state: "detached" });
+      await longSheet.getByRole("heading", { name: longName }).click();
+      await showAll.waitFor();
+      expect(await page.getByRole("button", { name: "Normal size" }).count()).toBe(0);
+
       await page.getByRole("treeitem", { name: "one.ts" }).click();
       await longSheet.waitFor({ state: "detached" });
       await sheetOf(page, "one.ts").getByRole("button", { name: "Close one.ts" }).click();
 
-      for (const distance of ["All", "Outline", "Read", "Strip"]) {
-        await page.getByRole("radio", { name: distance, exact: true }).click();
-        expect(await page.getByRole("radio", { name: distance, exact: true }).isChecked()).toBe(
-          true,
-        );
-      }
+      await plan.getByRole("button", { name: "Width of plan.md: Normal" }).click();
+      await page.getByRole("menuitemradio", { name: "Half" }).click();
+      await plan.getByRole("button", { name: "Width of plan.md: Half" }).waitFor();
       await waitForCondition(async () => {
         const { strip } = await first.agentClient.call("getEditorState", {});
         return strip?.sheets.length === 2;
@@ -353,6 +361,7 @@ describe("Electron 46 desktop shell E2E", () => {
       await plan.getByRole("heading", { name: "The plan for today" }).waitFor();
       await plan.getByText("Unsaved").waitFor();
       await sheetOf(page, "two.ts").waitFor();
+      await plan.getByRole("button", { name: "Width of plan.md: Half" }).waitFor();
     } finally {
       second.agentClient.close();
       await second.app.close();
@@ -419,7 +428,11 @@ describe("Electron 46 desktop shell E2E", () => {
         questionId: question.questionId,
         answers: [{ markId: question.marks[0]!.markId, text: "It is only a **placeholder**." }],
       });
+      const showAnswer = page.getByRole("button", { name: "Show the answer to mark 1" });
+      await showAnswer.waitFor();
       const answer = page.getByRole("region", { name: "Answer to Why one?" });
+      expect(await answer.count()).toBe(0);
+      await showAnswer.click();
       await answer.getByText("placeholder").waitFor();
 
       await answer.hover();

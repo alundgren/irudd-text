@@ -1,7 +1,8 @@
 .page-pane {
-  flex: none;
-  width: 780px;
+  flex: 1;
+  min-width: 0;
   height: 100%;
+  container-type: inline-size;
   overflow: hidden auto;
   user-select: text;
   cursor: auto;
@@ -12,21 +13,26 @@
 }
 
 .sheet[data-view="both"] .page-pane {
-  height: calc(100% / var(--page-scale));
-  margin-right: calc(780px * (var(--page-scale) - 1));
-  transform: scale(var(--page-scale));
-  transform-origin: 0 0;
+  flex: 0 0 min(780px, 56%);
   border-left: 1px solid var(--groove);
 }
 
 .page-content {
   position: relative;
+  max-width: 780px;
   min-height: 100%;
+  margin: 0 auto;
 }
 
 .page-pane .page-text {
   padding: 30px 58px 160px;
   font: 420 17px/1.62 var(--reading-font);
+}
+
+@container (width < 620px) {
+  .page-pane .page-text {
+    padding: 24px 28px 160px;
+  }
 }
 
 .page-text > :first-child {

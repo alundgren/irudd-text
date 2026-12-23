@@ -19,7 +19,8 @@ const KEYS: readonly (readonly [string, readonly (readonly [string, string])[]])
   [
     "Looking",
     [
-      ["Read, and back", "toggleRead"],
+      ["Show all", "showAll"],
+      ["Normal size", "normalSize"],
       ["Closer", "zoomIn"],
       ["Further away", "zoomOut"],
     ],
@@ -35,9 +36,9 @@ const KEYS: readonly (readonly [string, readonly (readonly [string, string])[]])
 
 const MOUSE: readonly (readonly [string, string])[] = [
   ["Move along the strip", "Shift + wheel, or drag the desk"],
-  ["Look closer or further away", `${IS_MAC ? "⌘" : "Ctrl"} + wheel`],
+  ["Look closer or further away", `Pinch, or ${IS_MAC ? "⌘" : "Ctrl"} + wheel`],
   ["Move a file", "Drag its top edge, or any part from further away"],
-  ["Make a file wider", "Drag its right edge, or double-click it to fit the text"],
+  ["Change how wide a file is", "Drag its right edge. Double-click the edge to fit the text"],
   ["Keep a file on the strip", "Double-click its top edge"],
   ["Mark without choosing a tool", `${IS_MAC ? "⌥" : "Alt"} + drag`],
 ];

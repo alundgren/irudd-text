@@ -7,7 +7,7 @@ import { Composer } from "../glass/Composer.tsx";
 import { Reply } from "../glass/Reply.tsx";
 import { shortcutText } from "../shared/shortcut-text.ts";
 import { StripView } from "../strip/StripView.tsx";
-import { useDesk, useDeskState, useStage, useStrip } from "./desk-context.ts";
+import { useDesk, useDeskState, useStrip } from "./desk-context.ts";
 import { LinkQuestion } from "./LinkQuestion.tsx";
 import { Notices } from "./Notices.tsx";
 import { TopBar } from "./TopBar.tsx";
@@ -47,12 +47,11 @@ export function App(): ReactNode {
   const isReady = useDeskState((state) => state.isReady);
   const filesOpen = useDeskState((state) => state.settings.filesOpen);
   const calmMotion = useDeskState((state) => state.settings.calmMotion);
-  const isReading = useStage((stage) => stage.readingUri !== undefined);
   return (
     <div className="window" data-ready={isReady || undefined} data-calm={calmMotion || undefined}>
       <TopBar />
       <div className="desk-row">
-        {filesOpen && <FilesPanel isHidden={isReading} />}
+        {filesOpen && <FilesPanel />}
         <StripView>
           <EmptyDesk />
           <Notices />

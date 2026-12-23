@@ -10,7 +10,8 @@ export interface SpringFeel {
 export const SETTLING: SpringFeel = { pull: 520, drag: 34 };
 export const SLIDING: SpringFeel = { pull: 190, drag: 19 };
 export const PULLING_BACK: SpringFeel = { pull: 150, drag: 24 };
-const THROW_FRICTION = 3.1;
+export const THROW_FRICTION = 4.2;
+const EASING_RATE = 13;
 
 export interface Moving {
   value: number;
@@ -23,6 +24,14 @@ export function still(value = 0): Moving {
 
 export function frameSeconds(milliseconds: number): number {
   return Math.min(LONGEST_FRAME_SECONDS, Math.max(0, milliseconds / 1_000));
+}
+
+export function easedPart(seconds: number): number {
+  return 1 - Math.exp(-EASING_RATE * seconds);
+}
+
+export function easeTowards(value: number, goal: number, part: number, near: number): number {
+  return Math.abs(value - goal) < near ? goal : value + (goal - value) * part;
 }
 
 export function springTowards(

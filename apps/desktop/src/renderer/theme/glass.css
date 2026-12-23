@@ -79,6 +79,11 @@
   background: #4d6184;
 }
 
+.mark-number[data-news] {
+  background: linear-gradient(#efd284, #d0a849);
+  color: var(--ink);
+}
+
 .mark-says {
   position: absolute;
   display: flex;

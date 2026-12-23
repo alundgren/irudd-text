@@ -1,77 +1,91 @@
+import type { SheetWidth } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
 import { Store } from "../shared/store.ts";
 import {
   SETTLING,
   SLIDING,
+  THROW_FRICTION,
+  easeTowards,
+  easedPart,
   frameSeconds,
   glideWithin,
   springTowards,
   still,
   type Moving,
 } from "./motion.ts";
+import { SidewaysWheel } from "./sideways-wheel.ts";
 import {
-  OUTLINE_DISTANCE_ZOOM,
-  PAGE_WIDTH,
+  FAR_ZOOM,
+  HEADER_HEIGHT,
+  LARGEST_ZOOM,
+  NOTES_WIDTH,
   ROOM_ABOVE,
-  SMALLEST_ZOOM,
-  TEXT_DISTANCE_ZOOM,
-  cameraFor,
-  cameraForNotes,
-  cameraLimits,
-  cameraShowing,
-  chosenTextWidth,
-  distanceAt,
-  indexAtDrop,
-  layOut,
-  overviewZoom,
-  pageScaleFor,
-  readingSize,
-  readingZoomLimits,
-  restingSize,
+  SIDE_ROOM,
   sheetHeight,
-  type Distance,
-  type PlacedSheet,
+  sizeOfSheet,
+  widthsInWindow,
+  zoomShowingAll,
+  type Share,
   type SheetContent,
   type Size,
-  type StripLayout,
 } from "./strip-layout.ts";
+import { moveSheet, setWidth, type Sheet, type StripState } from "./strip-model.ts";
 import {
-  moveSheet,
-  neighbourOf,
-  setTextWidth,
-  sheetAt,
-  type Sheet,
-  type StripState,
-} from "./strip-model.ts";
+  indexAtDrop,
+  placeStrip,
+  restAround,
+  restNear,
+  shiftToShow,
+  whereStripRests,
+  within,
+  type PlacedStrip,
+} from "./strip-rest.ts";
 
-const FURTHEST_SETTLE = 26;
 const NEW_SHEET_RISE = 16;
-const PUSH_TO_SWITCH = 150;
-const SIDEWAYS_TO_TURN = 110;
-const SWITCH_PAUSE_MS = 420;
 const LARGEST_TILT_DEGREES = 1.4;
 const TILT_PER_SPEED = 0.0011;
 const CARRY_EDGE = 70;
-const CARRY_EDGE_SPEED = 900;
-const WIDEN_EDGE = 24;
-const GLIDE_PER_NOTCH = 3.4;
+const WIDEN_EDGE = 26;
+const EDGE_SPEED = 900;
+const WIDTH_CATCH = 12;
 const PULL_PAST_EDGE = 0.35;
-const OUTLINE_ZOOM = (TEXT_DISTANCE_ZOOM + OUTLINE_DISTANCE_ZOOM) / 2 + 0.05;
-const FAR_SCALE_STEPS = 8;
+const FASTEST_THROW = 5_000;
+const SHORTEST_THROW = 40;
+const LANDING_SPEED = 60;
+const SMALLEST_OF_ALL = 0.9;
+const ALMOST_ALL = 1.03;
+const NEAR_NORMAL = 0.09;
+const NORMAL_AFTER_MS = 160;
+const ZOOM_IS_THERE = 0.0008;
+const ZOOM_STEP = 1.25;
+const SHEETS_REDRAWN_PER_FRAME = 2;
+
+export interface CaughtWidth {
+  readonly width: Share;
+  readonly left: number;
+}
 
 export interface StageView {
-  readonly distance: Distance;
-  readonly readingUri: DocumentUri | undefined;
   readonly heldUri: DocumentUri | undefined;
-  readonly farScale: number;
-  readonly window: Size;
+  readonly isFar: boolean;
+  readonly showsAll: boolean;
+  readonly isNormalSize: boolean;
+  readonly caught: CaughtWidth | undefined;
+}
+
+export interface Scroller {
+  readonly element: HTMLElement;
+  readonly scrollTop: () => number;
+  readonly scrollTo: (top: number) => void;
 }
 
 export interface StageOptions {
   readonly strip: Store<StripState>;
   readonly contentOf: (sheet: Sheet) => SheetContent;
+  readonly scrollerAt: (clientX: number, clientY: number) => Scroller | undefined;
+  readonly showAsPicture: (uri: DocumentUri, isPicture: boolean) => void;
   readonly isCalm: () => boolean;
-  readonly onCameraRested: () => void;
+  readonly onRested: () => void;
 }
 
 interface StandingSheet {
@@ -79,7 +93,29 @@ interface StandingSheet {
   readonly offset: Moving;
   readonly rise: Moving;
   readonly lift: Moving;
-  placed: PlacedSheet | undefined;
+}
+
+interface SheetSizes {
+  whole: number;
+  notes: number;
+  wholeGoal: number;
+  notesGoal: number;
+  contentHeight: number;
+  steadyHeight: number | undefined;
+  isPicture: boolean;
+}
+
+interface HeldPoint {
+  readonly uri: DocumentUri;
+  readonly part: number;
+  readonly at: Moving;
+  goal: number;
+}
+
+interface HeldLine {
+  readonly scroller: Scroller;
+  readonly line: number;
+  readonly below: number;
 }
 
 interface CarriedSheet {
@@ -88,43 +124,54 @@ interface CarriedSheet {
   pointerX: number;
 }
 
-interface SheetBeingWidened {
+interface WidenedSheet {
   readonly uri: DocumentUri;
-  readonly edgeWithoutText: number;
+  readonly grabbedAt: number;
   pointerX: number;
-  textWidth: number;
+  width: SheetWidth;
 }
 
-function farScaleAt(zoom: number): number {
-  return Math.ceil(FAR_SCALE_STEPS / zoom) / FAR_SCALE_STEPS;
+interface PlaceToReturnTo {
+  readonly uri: DocumentUri;
+  readonly left: number;
+  readonly zoom: number;
 }
 
 export class Stage {
   readonly view = new Store<StageView>({
-    distance: "text",
-    readingUri: undefined,
     heldUri: undefined,
-    farScale: 1,
-    window: { width: 1_200, height: 800 },
+    isFar: false,
+    showsAll: false,
+    isNormalSize: true,
+    caught: undefined,
   });
   private readonly options: StageOptions;
   private readonly standing = new Map<DocumentUri, StandingSheet>();
+  private readonly sizes = new Map<DocumentUri, SheetSizes>();
   private readonly frameListeners = new Set<() => void>();
-  private readonly camera = still();
-  private readonly settle = still();
   private readonly bounce = still();
-  private layout: StripLayout = { sheets: [], width: 0 };
-  private laidOutStrip: StripState | undefined;
+  private readonly wheel = new SidewaysWheel({
+    move: (distance, isFine) => this.panBy(distance, isFine),
+    catchRest: (direction, reach) => this.moveToRest(direction, reach),
+  });
+  private window: Size = { width: 1_200, height: 800 };
+  private strip: StripState | undefined;
   private world: HTMLElement | undefined;
   private viewport: HTMLElement | undefined;
   private zoom = 1;
+  private zoomGoal = 1;
+  private held: HeldPoint | undefined;
+  private heldLine: HeldLine | undefined;
   private carried: CarriedSheet | undefined;
-  private widened: SheetBeingWidened | undefined;
-  private isHeld = false;
+  private widened: WidenedSheet | undefined;
+  private cameFrom: PlaceToReturnTo | undefined;
+  private landing: number | undefined;
+  private isGliding = false;
+  private isDragged = false;
   private mayTilt = false;
-  private push = 0;
-  private sideways = 0;
-  private pausedUntil = 0;
+  private isZooming = false;
+  private zoomAtStart = 1;
+  private normalTimer: ReturnType<typeof setTimeout> | undefined;
   private frameRequest: number | undefined;
   private lastFrameAt = 0;
 
@@ -133,24 +180,16 @@ export class Stage {
   }
 
   get currentZoom(): number {
-    return this.zoom;
-  }
-
-  get isReading(): boolean {
-    return this.view.get().readingUri !== undefined;
+    return this.zoomGoal;
   }
 
   attach(viewport: HTMLElement, world: HTMLElement): () => void {
     this.viewport = viewport;
     this.world = world;
-    const measure = (): void => {
-      this.view.patch({ window: { width: viewport.clientWidth, height: viewport.clientHeight } });
-      this.relayout();
-      this.returnToActive();
-    };
-    const observer = new ResizeObserver(measure);
+    world.style.setProperty("--notes-width", `${NOTES_WIDTH}px`);
+    const observer = new ResizeObserver(() => this.windowResized());
     observer.observe(viewport);
-    measure();
+    this.windowResized();
     return () => {
       observer.disconnect();
       this.world = undefined;
@@ -163,13 +202,8 @@ export class Stage {
   }
 
   attachSheet(uri: DocumentUri, element: HTMLElement): () => void {
-    this.standing.set(uri, {
-      element,
-      offset: still(),
-      rise: still(),
-      lift: still(),
-      placed: undefined,
-    });
+    const rise = still(NEW_SHEET_RISE);
+    this.standing.set(uri, { element, offset: still(), rise, lift: still() });
     return () => {
       if (this.standing.get(uri)?.element === element) {
         this.standing.delete(uri);
@@ -191,216 +225,160 @@ export class Stage {
     }
   }
 
-  relayout(anchorUri: DocumentUri | "camera" = this.anchorUri() ?? "camera"): void {
-    const strip = this.options.strip.get();
-    const { window, readingUri } = this.view.get();
-    const before = anchorUri === "camera" ? undefined : this.standing.get(anchorUri)?.placed;
-    const contents = strip.sheets.map((sheet) => this.contentOf(sheet));
-    this.layout = layOut(
-      strip.sheets.map((sheet, index) =>
-        sheet.uri === readingUri
-          ? readingSize(contents[index]!, window, this.zoom)
-          : restingSize(contents[index]!, window.width),
-      ),
-    );
-    this.laidOutStrip = strip;
-    const anchorIndex = strip.sheets.findIndex((sheet) => sheet.uri === anchorUri);
-    const after = this.layout.sheets[anchorIndex];
-    const shift = before && after ? after.left - before.left : 0;
-    this.camera.value += shift;
-    for (const [index, sheet] of strip.sheets.entries()) {
-      const height = sheetHeight(window, this.zoom, contents[index]!.lineCount);
-      this.placeSheet(sheet.uri, this.layout.sheets[index]!, height, shift);
-    }
-    this.applyAll();
-    this.wake();
-  }
-
-  show(uri: DocumentUri): void {
-    if (this.isReading) {
-      this.read(uri);
-      return;
-    }
-    this.relayoutIfStripChanged();
-    const zoom = distanceAt(this.zoom) === "text" ? this.zoom : 1;
-    this.travelTo(uri, zoom);
-  }
-
-  showUpClose(uri: DocumentUri): void {
-    if (this.isReading) {
-      this.read(uri);
-    } else {
-      this.travelTo(uri, 1);
-    }
-  }
-
-  showNotesOf(uri: DocumentUri): void {
-    this.showUpClose(uri);
-    const placed = this.standing.get(uri)?.placed;
-    if (placed) {
-      const { width } = this.view.get().window;
-      this.camera.value = cameraForNotes(placed, width, this.zoom);
-      this.applyAll();
-    }
-  }
-
-  read(uri: DocumentUri): void {
-    const sheet = sheetAt(this.options.strip.get(), uri);
-    if (!sheet) {
-      return;
-    }
-    const { window, readingUri } = this.view.get();
-    const limits = readingZoomLimits(this.options.contentOf(sheet), window);
-    const keepsZoom = readingUri !== undefined && this.zoom > limits.start;
-    this.push = 0;
-    this.view.patch({ readingUri: uri });
-    this.travelTo(uri, keepsZoom ? Math.min(this.zoom, limits.largest) : limits.start);
-  }
-
-  stopReading(): void {
-    const { readingUri } = this.view.get();
-    if (readingUri !== undefined) {
-      this.view.patch({ readingUri: undefined });
-      this.travelTo(readingUri, 1);
-    }
-  }
-
-  readingViewChanged(): void {
-    const { readingUri } = this.view.get();
-    if (readingUri !== undefined) {
-      this.zoom = 1;
-      this.read(readingUri);
-    }
-  }
-
-  lookFrom(distance: Distance): void {
-    const uri = this.anchorUri();
-    this.view.patch({ readingUri: undefined });
-    if (uri === undefined) {
-      return;
-    }
-    if (distance === "text") {
-      this.travelTo(uri, 1);
-      return;
-    }
-    const strip = this.options.strip.get();
-    const { width } = this.view.get().window;
-    const resting = layOut(strip.sheets.map((sheet) => restingSize(this.contentOf(sheet), width)));
-    const zoom = distance === "outline" ? OUTLINE_ZOOM : overviewZoom(resting, width);
-    this.travelTo(uri, zoom);
-    this.keepCameraWithinLimits();
+  relayout(): void {
+    this.followStrip();
+    this.measureSheets();
+    this.settle();
   }
 
   startAt(uri: DocumentUri | undefined, zoom: number): void {
-    this.zoom = Math.max(SMALLEST_ZOOM, Math.min(1, zoom));
-    this.relayout("camera");
+    this.followStrip();
+    this.zoomGoal = Math.max(this.smallestZoom(), Math.min(LARGEST_ZOOM, zoom));
     if (uri !== undefined) {
-      this.travelTo(uri, this.zoom);
-      this.settle.value = 0;
+      this.holdSheet(uri, SIDE_ROOM);
+      this.bringIn(uri);
     }
+    this.landEverything();
     this.applyAll();
   }
 
+  show(uri: DocumentUri): void {
+    this.followStrip();
+    this.mayTilt = false;
+    if (this.zoomGoal < FAR_ZOOM) {
+      this.cameFrom = undefined;
+      this.zoomGoal = 1;
+    }
+    this.bringIn(uri);
+  }
+
+  showNotesOf(uri: DocumentUri): void {
+    this.show(uri);
+    const width = (this.sizes.get(uri)?.wholeGoal ?? 0) * this.zoomGoal;
+    if (this.held && width > this.window.width - 2 * SIDE_ROOM) {
+      this.held.goal = this.window.width - SIDE_ROOM - width;
+      this.settle();
+    }
+  }
+
+  showUpClose(uri: DocumentUri, clientX: number, clientY: number): void {
+    const line = this.lineAt(clientX, clientY);
+    this.show(uri);
+    this.heldLine = line;
+  }
+
+  showAll(): void {
+    const uri = this.anchorUri();
+    this.followStrip();
+    this.measureSheets();
+    if (uri !== undefined) {
+      this.holdSheet(uri);
+      this.cameFrom = { uri, left: this.held?.at.value ?? SIDE_ROOM, zoom: this.zoomGoal };
+      this.zoomGoal = this.zoomForAll();
+      this.settle();
+    }
+  }
+
+  showNormalSize(): void {
+    const uri = this.anchorUri();
+    const { cameFrom } = this;
+    this.followStrip();
+    this.cameFrom = undefined;
+    this.heldLine = undefined;
+    this.zoomGoal = 1;
+    if (uri !== undefined && cameFrom?.uri === uri && cameFrom.zoom === 1) {
+      this.holdSheet(uri, cameFrom.left);
+      this.settle();
+    } else if (uri !== undefined) {
+      this.lineUpAround(uri);
+    }
+  }
+
+  zoomBy(factor: number, clientX: number, clientY: number, isFine: boolean): void {
+    this.followStrip();
+    this.measureSheets();
+    this.holdPoint(this.toStripX(clientX));
+    this.cameFrom = undefined;
+    const wanted = (isFine ? this.zoom : this.zoomGoal) * factor;
+    this.heldLine = this.lineAt(clientX, clientY);
+    this.zoomGoal = Math.max(this.smallestZoom(), Math.min(LARGEST_ZOOM, wanted));
+    if (isFine) {
+      this.startZooming();
+      this.zoom = this.zoomGoal;
+    }
+    clearTimeout(this.normalTimer);
+    this.normalTimer = setTimeout(() => this.catchNormalSize(), NORMAL_AFTER_MS);
+    this.settle();
+  }
+
+  zoomStep(factor: number): void {
+    const uri = this.anchorUri();
+    const bounds = uri === undefined ? undefined : this.standing.get(uri)?.element;
+    const { left = 0, right = this.window.width } = bounds?.getBoundingClientRect() ?? {};
+    const area = this.viewport?.getBoundingClientRect();
+    const shownLeft = Math.max(area?.left ?? 0, left);
+    const shownRight = Math.min(area?.right ?? this.window.width, right);
+    const middle = (area?.top ?? 0) + this.window.height / 2;
+    this.zoomBy(factor, (shownLeft + shownRight) / 2, middle, false);
+  }
+
   hold(): void {
-    this.isHeld = true;
-    this.camera.speed = 0;
+    this.isDragged = true;
+    this.stopMoving();
     this.bounce.speed = 0;
   }
 
   dragDesk(dx: number, dy: number, seconds: number): void {
-    const { smallest, largest } = this.limits();
-    const isPastEdge = this.camera.value < smallest || this.camera.value > largest;
-    const moved = (-dx / this.zoom) * (isPastEdge ? PULL_PAST_EDGE : 1);
-    this.camera.value += moved;
-    this.camera.speed = 0.65 * this.camera.speed + 0.35 * (moved / Math.max(0.001, seconds));
+    const { held } = this;
+    if (!held) {
+      return;
+    }
+    const { smallest, largest } = this.rests(this.placeNow());
+    const moved = dx * (smallest > 0 || largest < 0 ? PULL_PAST_EDGE : 1);
+    held.at.value += moved;
+    held.at.speed = 0.65 * held.at.speed + 0.35 * (moved / Math.max(0.001, seconds));
+    held.goal = held.at.value;
     this.bounce.value += dy * 0.12;
     this.applyAll();
   }
 
   letGo(isThrown: boolean): void {
-    this.isHeld = false;
-    if (!isThrown) {
-      this.camera.speed = 0;
+    this.isDragged = false;
+    const { held } = this;
+    if (!held) {
+      return;
     }
-    if (this.isReading) {
-      this.finishReadingDrag();
+    const thrown = isThrown && !this.options.isCalm() ? held.at.speed : 0;
+    const speed = Math.max(-FASTEST_THROW, Math.min(FASTEST_THROW, thrown));
+    const run = speed / THROW_FRICTION;
+    const strip = this.placeNow();
+    const rest = restNear(strip, this.window.width, { from: run, direction: Math.sign(speed) });
+    const isShort = Math.abs(run) < SHORTEST_THROW;
+    this.landing = rest === undefined ? undefined : held.at.value + rest;
+    held.at.speed = isShort ? 0 : rest === undefined ? speed : rest * THROW_FRICTION;
+    this.isGliding = !isShort;
+    if (isShort) {
+      held.goal = this.landing ?? held.goal;
+      this.settle();
     }
     this.wake();
   }
 
   scrollSideways(distance: number, atMs: number, isWheelStep: boolean): void {
-    if (this.isReading) {
-      this.turnSideways(distance, atMs);
-      return;
-    }
-    if (isWheelStep && !this.options.isCalm()) {
-      this.camera.speed += (distance / this.zoom) * GLIDE_PER_NOTCH;
-      this.wake();
-      return;
-    }
-    const { smallest, largest } = this.limits();
-    this.camera.speed = 0;
-    this.camera.value = Math.max(
-      smallest,
-      Math.min(largest, this.camera.value + distance / this.zoom),
-    );
-    this.applyAll();
-    this.wake();
-  }
-
-  zoomBy(factor: number, clientX: number, atMs: number): void {
-    if (atMs < this.pausedUntil) {
-      return;
-    }
-    if (this.isReading) {
-      this.zoomWhileReading(factor, atMs);
-      return;
-    }
-    const wanted = this.zoom * factor;
-    if (wanted >= 1 && factor > 1) {
-      this.push += Math.log(factor) * 300;
-      this.zoomAround(1, clientX);
-      const uri = this.sheetNear(this.toWorldX(clientX));
-      if (this.push > PUSH_TO_SWITCH && uri !== undefined) {
-        this.pausedUntil = atMs + SWITCH_PAUSE_MS;
-        this.read(uri);
-      }
-      return;
-    }
-    this.push = 0;
-    this.zoomAround(Math.max(SMALLEST_ZOOM, wanted), clientX);
-  }
-
-  zoomInReading(factor: number): boolean {
-    const { readingUri, window } = this.view.get();
-    const sheet = sheetAt(this.options.strip.get(), readingUri);
-    if (!sheet) {
-      return false;
-    }
-    const { start, largest } = readingZoomLimits(this.options.contentOf(sheet), window);
-    if (factor < 1 && this.zoom <= start) {
-      return false;
-    }
-    this.travelTo(sheet.uri, Math.max(start, Math.min(largest, this.zoom * factor)));
-    this.settle.value = 0;
-    return true;
+    this.followStrip();
+    this.stopMoving();
+    this.wheel.turn(distance, atMs, isWheelStep);
   }
 
   liftSheet(uri: DocumentUri, clientX: number): void {
-    const placed = this.standing.get(uri)?.placed;
-    if (!placed) {
-      return;
+    const placed = this.placedSheet(uri);
+    if (placed) {
+      this.stopMoving();
+      this.mayTilt = true;
+      this.carried = { uri, grabbedAt: this.toStripX(clientX) - placed.left, pointerX: clientX };
+      this.view.patch({ heldUri: uri });
+      this.wake();
     }
-    this.mayTilt = true;
-    if (this.isReading) {
-      this.stopReading();
-    }
-    const left = this.standing.get(uri)?.placed?.left ?? placed.left;
-    const width = this.standing.get(uri)?.placed?.width ?? placed.width;
-    const grabbedAt = Math.max(0, Math.min(width, this.toWorldX(clientX) - left));
-    this.carried = { uri, grabbedAt, pointerX: clientX };
-    this.view.patch({ heldUri: uri });
-    this.wake();
   }
 
   carrySheet(clientX: number): void {
@@ -415,28 +393,19 @@ export class Stage {
   dropSheet(): void {
     this.carried = undefined;
     this.view.patch({ heldUri: undefined });
-    this.options.onCameraRested();
-    this.wake();
+    this.settle();
   }
 
   startWidening(uri: DocumentUri, clientX: number): void {
-    const placed = this.standing.get(uri)?.placed;
-    const sheet = sheetAt(this.options.strip.get(), uri);
-    if (!placed || !sheet || this.isReading) {
-      return;
+    const placed = this.placedSheet(uri);
+    const sizes = this.sizes.get(uri);
+    if (placed && sizes) {
+      this.zoomGoal = this.zoom;
+      this.holdSheet(uri);
+      this.isDragged = true;
+      const grabbedAt = this.toStripX(clientX) - placed.left - placed.width;
+      this.widened = { uri, grabbedAt, pointerX: clientX, width: sizes.whole };
     }
-    const { window } = this.view.get();
-    const content = this.contentOf(sheet);
-    const pageWidth =
-      content.view === "both" ? PAGE_WIDTH * pageScaleFor(content, window.width) : 0;
-    const textWidth = placed.width - pageWidth;
-    this.hold();
-    this.widened = {
-      uri,
-      edgeWithoutText: this.toWorldX(clientX) - textWidth,
-      pointerX: clientX,
-      textWidth,
-    };
   }
 
   widenTo(clientX: number): void {
@@ -450,58 +419,129 @@ export class Stage {
   stopWidening(): void {
     const { widened } = this;
     this.widened = undefined;
-    this.isHeld = false;
+    this.isDragged = false;
+    this.view.patch({ caught: undefined });
     if (widened) {
-      this.setTextWidth(widened.uri, widened.textWidth);
+      const { strip } = this.options;
+      strip.set(setWidth(strip.get(), widened.uri, widened.width));
+      this.followStrip();
+      this.moveToRest(0, SIDE_ROOM);
+      this.settle();
     }
   }
 
-  setTextWidth(uri: DocumentUri, textWidth: number): void {
+  chooseWidth(uri: DocumentUri, width: SheetWidth | undefined): void {
     const { strip } = this.options;
-    strip.set(setTextWidth(strip.get(), uri, chosenTextWidth(textWidth)));
-    this.relayout("camera");
+    strip.set(setWidth(strip.get(), uri, width));
+    this.followStrip();
+    this.heldLine = undefined;
+    this.lineUpAround(uri);
   }
 
-  toWorldX(clientX: number): number {
-    const left = this.viewport?.getBoundingClientRect().left ?? 0;
-    const { window } = this.view.get();
-    return (clientX - left - window.width / 2) / this.zoom + this.camera.value;
+  shownWidthOf(uri: DocumentUri): number {
+    const placed = this.placedSheet(uri);
+    return placed
+      ? Math.min(this.window.width, placed.left + placed.width) - Math.max(0, placed.left)
+      : 0;
   }
 
-  visiblePartOf(uri: DocumentUri): { readonly from: number; readonly to: number } {
-    const placed = this.standing.get(uri)?.placed;
-    if (!placed) {
-      return { from: 0, to: 0 };
+  shownPart(): { readonly from: number; readonly to: number } {
+    const { left, right } = this.placeNow();
+    const whole = right - left + 2 * SIDE_ROOM;
+    const partAt = (x: number): number => Math.max(0, Math.min(1, (SIDE_ROOM - left + x) / whole));
+    return { from: partAt(0), to: partAt(this.window.width) };
+  }
+
+  private windowResized(): void {
+    if (!this.viewport) {
+      return;
     }
-    const half = this.view.get().window.width / 2 / this.zoom;
-    const partAt = (x: number): number =>
-      Math.max(0, Math.min(1, (x - placed.left) / placed.width));
-    return { from: partAt(this.camera.value - half), to: partAt(this.camera.value + half) };
+    const before = this.placeAtRest();
+    this.window = { width: this.viewport.clientWidth, height: this.viewport.clientHeight };
+    const first = Math.max(
+      0,
+      before.sheets.findIndex((sheet) => sheet.left >= 0),
+    );
+    const uri = this.strip?.sheets[first]?.uri;
+    this.followStrip();
+    this.measureSheets();
+    const index = this.indexOf(uri);
+    if (uri !== undefined && index !== -1 && this.held && !this.carried && !this.widened) {
+      this.holdSheet(uri, before.sheets[first]?.left);
+      this.held.goal += shiftToShow(this.placeAtRest(), this.window.width, index);
+      this.moveToRest(0, SIDE_ROOM);
+    }
+    this.settle();
   }
 
-  private contentOf(sheet: Sheet): SheetContent {
-    const content = this.options.contentOf(sheet);
-    return this.widened?.uri === sheet.uri
-      ? { ...content, textWidth: this.widened.textWidth }
-      : content;
-  }
-
-  private followWideningPointer(): void {
-    if (this.widened) {
-      const { pointerX, edgeWithoutText } = this.widened;
-      this.widened.textWidth = chosenTextWidth(this.toWorldX(pointerX) - edgeWithoutText);
-      this.relayout("camera");
+  private followStrip(): void {
+    const strip = this.options.strip.get();
+    if (strip !== this.strip) {
+      const before = this.placeNow();
+      const { strip: old } = this;
+      this.strip = strip;
+      this.measureSheets();
+      this.holdOnAfterChange(old, before);
+      this.slideFrom(old, before);
     }
   }
 
-  private widenPastWindow(seconds: number): boolean {
-    const bounds = this.viewport?.getBoundingClientRect();
-    if (!this.widened || !bounds || bounds.right - this.widened.pointerX >= WIDEN_EDGE) {
-      return false;
+  private measureSheets(): void {
+    const sheets = this.strip?.sheets ?? [];
+    for (const sheet of sheets) {
+      const content = this.options.contentOf(
+        this.widened?.uri === sheet.uri ? { ...sheet, width: this.widened.width } : sheet,
+      );
+      const { whole, notes } = sizeOfSheet(content, this.window.width);
+      const known = this.sizes.get(sheet.uri) ?? { whole, notes };
+      this.sizes.set(sheet.uri, {
+        whole: known.whole,
+        notes: known.notes,
+        wholeGoal: whole,
+        notesGoal: notes,
+        contentHeight: content.height,
+        steadyHeight: this.sizes.get(sheet.uri)?.steadyHeight,
+        isPicture: this.sizes.get(sheet.uri)?.isPicture ?? false,
+      });
     }
-    this.camera.value += (CARRY_EDGE_SPEED * seconds) / this.zoom;
-    this.followWideningPointer();
-    return true;
+    for (const uri of this.sizes.keys()) {
+      if (!sheets.some((sheet) => sheet.uri === uri)) {
+        this.sizes.delete(uri);
+      }
+    }
+  }
+
+  private holdOnAfterChange(old: StripState | undefined, before: PlacedStrip): void {
+    const sheets = this.strip?.sheets ?? [];
+    const { held } = this;
+    if (this.carried && sheets[0]) {
+      this.held = { uri: sheets[0].uri, part: 0, at: still(before.left), goal: before.left };
+      return;
+    }
+    if (held && sheets.some((sheet) => sheet.uri === held.uri)) {
+      return;
+    }
+    const gone = old?.sheets.findIndex((sheet) => sheet.uri === held?.uri) ?? -1;
+    const next = sheets[Math.max(0, Math.min(gone, sheets.length - 1))];
+    const left = before.sheets[gone]?.left ?? SIDE_ROOM;
+    this.held = next && { uri: next.uri, part: 0, at: still(left), goal: left };
+  }
+
+  private slideFrom(old: StripState | undefined, before: PlacedStrip): void {
+    const now = this.placeNow();
+    for (const [index, sheet] of (old?.sheets ?? []).entries()) {
+      const standing = this.standing.get(sheet.uri);
+      const left = now.sheets[this.indexOf(sheet.uri)]?.left;
+      const leftBefore = before.sheets[index]?.left;
+      const isCarried = this.carried?.uri === sheet.uri;
+      if (standing && left !== undefined && leftBefore !== undefined && !isCarried) {
+        standing.offset.value += leftBefore - left;
+      }
+    }
+  }
+
+  private indexOf(uri: DocumentUri | undefined): number {
+    return this.strip?.sheets.findIndex((sheet) => sheet.uri === uri) ?? -1;
   }
 
   private anchorUri(): DocumentUri | undefined {
@@ -509,202 +549,209 @@ export class Stage {
     return activeUri ?? sheets[0]?.uri;
   }
 
-  private limits(): { readonly smallest: number; readonly largest: number } {
-    return cameraLimits(this.layout, this.view.get().window.width, this.zoom);
+  private toStripX(clientX: number): number {
+    return clientX - (this.viewport?.getBoundingClientRect().left ?? 0);
   }
 
-  private relayoutIfStripChanged(): void {
-    if (this.laidOutStrip !== this.options.strip.get()) {
-      this.relayout();
-    }
+  private place(widthOf: (sizes: SheetSizes) => number, left: number): PlacedStrip {
+    const widths = (this.strip?.sheets ?? []).map((sheet) => {
+      const sizes = this.sizes.get(sheet.uri);
+      return sizes ? widthOf(sizes) : 0;
+    });
+    const index = Math.max(0, this.indexOf(this.held?.uri));
+    const part = this.held?.part ?? 0;
+    return placeStrip(widths, { index, left: left - part * (widths[index] ?? 0) });
   }
 
-  private returnToActive(): void {
-    const { readingUri } = this.view.get();
-    if (readingUri !== undefined) {
-      this.read(readingUri);
-      this.settle.value = 0;
-      return;
-    }
-    const uri = this.sheetNear(this.camera.value);
-    if (uri !== undefined && this.view.get().distance === "text") {
-      this.travelTo(uri, this.zoom);
-      this.settle.value = 0;
-    }
-    this.keepCameraWithinLimits();
+  private placeNow(): PlacedStrip {
+    return this.place(({ whole }) => whole * this.zoom, this.held?.at.value ?? SIDE_ROOM);
   }
 
-  private keepCameraWithinLimits(): void {
-    const { smallest, largest } = this.limits();
-    this.camera.value = Math.max(smallest, Math.min(largest, this.camera.value));
-    this.applyAll();
+  private placeAtRest(): PlacedStrip {
+    return this.place(({ wholeGoal }) => wholeGoal * this.zoomGoal, this.held?.goal ?? SIDE_ROOM);
   }
 
-  private travelTo(uri: DocumentUri, zoom: number): void {
-    this.mayTilt = false;
-    const before = this.camera.value;
-    const zoomBefore = this.zoom;
-    this.zoom = zoom;
-    this.relayout(uri);
-    const placed = this.standing.get(uri)?.placed;
-    if (!placed) {
-      return;
+  private placedSheet(uri: DocumentUri): PlacedStrip["sheets"][number] | undefined {
+    return this.placeNow().sheets[this.indexOf(uri)];
+  }
+
+  private rests(strip: PlacedStrip): { readonly smallest: number; readonly largest: number } {
+    return whereStripRests(strip, this.window.width);
+  }
+
+  private zoomForAll(): number {
+    return zoomShowingAll(
+      [...this.sizes.values()].map(({ wholeGoal }) => wholeGoal),
+      this.window.width,
+    );
+  }
+
+  private smallestZoom(): number {
+    return this.zoomForAll() * SMALLEST_OF_ALL;
+  }
+
+  private settle(): void {
+    if (this.held) {
+      this.held.goal += within(this.rests(this.placeAtRest()), 0);
     }
-    this.camera.speed = 0;
-    const { width } = this.view.get().window;
-    this.camera.value = this.isReading
-      ? cameraFor(placed, width, zoom)
-      : cameraShowing(this.layout, placed, width, zoom);
-    const wentAcross = (this.camera.value - before) * zoom;
-    this.settle.value =
-      zoomBefore === zoom ? Math.max(-FURTHEST_SETTLE, Math.min(FURTHEST_SETTLE, wentAcross)) : 0;
-    this.settle.speed = 0;
-    this.applyAll();
     this.wake();
   }
 
-  private placeSheet(uri: DocumentUri, placed: PlacedSheet, height: number, shift: number): void {
-    const standing = this.standing.get(uri);
-    if (!standing) {
-      return;
+  private stopMoving(): void {
+    this.isGliding = false;
+    this.landing = undefined;
+    if (this.held) {
+      this.held.at.speed = 0;
     }
-    if (standing.placed === undefined) {
-      standing.rise.value = NEW_SHEET_RISE;
-    } else if (this.carried?.uri !== uri && !this.widened && !this.isReading) {
-      const moved = standing.placed.left + shift - placed.left;
-      const furthest = this.carried ? Infinity : FURTHEST_SETTLE / this.zoom;
-      standing.offset.value += Math.max(-furthest, Math.min(furthest, moved));
-    }
-    standing.placed = placed;
-    const sheet = sheetAt(this.options.strip.get(), uri);
-    const pageScale = sheet ? pageScaleFor(this.contentOf(sheet), this.view.get().window.width) : 1;
-    standing.element.style.setProperty("--page-scale", String(pageScale));
-    standing.element.style.width = `${placed.width}px`;
-    standing.element.style.height = `${height}px`;
-    standing.element.style.setProperty("--notes-width", `${placed.notesWidth}px`);
   }
 
-  private placeCarriedSheet(): void {
-    const carried = this.carried;
-    const standing = carried && this.standing.get(carried.uri);
-    if (!carried || !standing?.placed) {
-      return;
+  private holdSheet(uri: DocumentUri, goal?: number): void {
+    const left = this.placedSheet(uri)?.left;
+    if (left !== undefined) {
+      this.stopMoving();
+      this.held = { uri, part: 0, at: still(left), goal: goal ?? left };
     }
-    const left = this.toWorldX(carried.pointerX) - carried.grabbedAt;
-    const strip = this.options.strip.get();
-    const index = strip.sheets.findIndex((sheet) => sheet.uri === carried.uri);
-    const target = indexAtDrop(this.layout, index, left + standing.placed.width / 2);
-    if (target !== index) {
-      this.options.strip.set(moveSheet(strip, carried.uri, target));
-      this.relayout("camera");
-    }
-    standing.offset.value = left - standing.placed.left;
   }
 
-  private carryTowardsEdge(seconds: number): void {
-    const carried = this.carried;
-    const bounds = this.viewport?.getBoundingClientRect();
-    if (!carried || !bounds) {
-      return;
+  private holdPoint(x: number): void {
+    const { sheets } = this.placeNow();
+    const distanceTo = ({ left, width }: PlacedStrip["sheets"][number]): number =>
+      Math.max(left - x, x - left - width, 0);
+    const distances = sheets.map(distanceTo);
+    const index = distances.indexOf(Math.min(...distances));
+    const placed = sheets[index];
+    const uri = this.strip?.sheets[index]?.uri;
+    if (placed && uri !== undefined) {
+      const part = Math.max(0, Math.min(1, (x - placed.left) / placed.width));
+      const point = placed.left + part * placed.width;
+      this.stopMoving();
+      this.held = { uri, part, at: still(point), goal: point };
     }
-    const fromLeft = carried.pointerX - bounds.left;
-    const fromRight = bounds.right - carried.pointerX;
-    const direction = fromLeft < CARRY_EDGE ? -1 : fromRight < CARRY_EDGE ? 1 : 0;
-    if (direction !== 0) {
-      this.camera.value += (direction * CARRY_EDGE_SPEED * seconds) / this.zoom;
-      const { smallest, largest } = this.limits();
-      this.camera.value = Math.max(smallest, Math.min(largest, this.camera.value));
-    }
-    this.placeCarriedSheet();
   }
 
-  private zoomAround(zoom: number, clientX: number): void {
-    const worldX = this.toWorldX(clientX);
-    const screenX = (worldX - this.camera.value) * this.zoom;
-    const uri = this.sheetNear(worldX);
-    const placed = uri === undefined ? undefined : this.standing.get(uri)?.placed;
-    this.zoom = zoom;
-    this.camera.speed = 0;
-    this.relayout("camera");
-    const moved = uri === undefined ? undefined : this.standing.get(uri)?.placed;
-    const pointAfter = placed && moved ? worldX + moved.left - placed.left : worldX;
-    this.camera.value = pointAfter - screenX / zoom;
-    this.applyAll();
-    this.options.onCameraRested();
-    this.wake();
+  private lineAt(clientX: number, clientY: number): HeldLine | undefined {
+    const scroller = this.options.scrollerAt(clientX, clientY);
+    if (!scroller) {
+      return undefined;
+    }
+    const below = clientY - scroller.element.getBoundingClientRect().top;
+    return { scroller, below, line: scroller.scrollTop() + below / this.zoom };
   }
 
-  private zoomWhileReading(factor: number, atMs: number): void {
-    const { readingUri, window } = this.view.get();
-    const sheet = sheetAt(this.options.strip.get(), readingUri);
-    if (!sheet) {
-      return;
+  private bringIn(uri: DocumentUri): void {
+    this.heldLine = undefined;
+    this.holdSheet(uri);
+    const index = this.indexOf(uri);
+    if (this.held && index !== -1) {
+      this.held.goal += shiftToShow(this.placeAtRest(), this.window.width, index);
+      this.settle();
     }
-    const { start, largest } = readingZoomLimits(this.options.contentOf(sheet), window);
-    const wanted = this.zoom * factor;
-    if (wanted < start) {
-      this.push -= Math.log(factor) * 300;
-      this.travelTo(sheet.uri, start);
-      this.settle.value = 0;
-      if (this.push > PUSH_TO_SWITCH) {
-        this.push = 0;
-        this.pausedUntil = atMs + SWITCH_PAUSE_MS;
-        this.stopReading();
+  }
+
+  private lineUpAround(uri: DocumentUri): void {
+    this.holdSheet(uri);
+    const index = this.indexOf(uri);
+    if (this.held && index !== -1) {
+      this.held.goal += restAround(this.placeAtRest(), this.window.width, index);
+      this.settle();
+    }
+  }
+
+  private panBy(distance: number, isFine: boolean): void {
+    if (this.held) {
+      const before = this.held.goal;
+      this.held.goal -= distance;
+      this.settle();
+      if (isFine) {
+        this.held.at.value += this.held.goal - before;
       }
-      return;
-    }
-    this.push = 0;
-    this.travelTo(sheet.uri, Math.min(largest, wanted));
-    this.settle.value = 0;
-  }
-
-  private turnSideways(distance: number, atMs: number): void {
-    if (atMs < this.pausedUntil) {
-      this.pausedUntil = Math.max(this.pausedUntil, atMs + 120);
-      return;
-    }
-    this.sideways += distance;
-    if (Math.abs(this.sideways) > SIDEWAYS_TO_TURN) {
-      this.turnPage(this.sideways > 0 ? 1 : -1);
-      this.sideways = 0;
-      this.pausedUntil = atMs + SWITCH_PAUSE_MS;
     }
   }
 
-  private finishReadingDrag(): void {
-    const { readingUri, window } = this.view.get();
-    const placed = readingUri === undefined ? undefined : this.standing.get(readingUri)?.placed;
-    if (readingUri === undefined || !placed) {
-      return;
-    }
-    const pulled = (this.camera.value - cameraFor(placed, window.width, this.zoom)) * this.zoom;
-    this.camera.speed = 0;
-    if (Math.abs(pulled) > SIDEWAYS_TO_TURN && this.turnPage(pulled > 0 ? 1 : -1)) {
-      return;
-    }
-    this.travelTo(readingUri, this.zoom);
-  }
-
-  private turnPage(step: 1 | -1): boolean {
-    const next = neighbourOf(this.options.strip.get(), this.view.get().readingUri, step);
-    if (next === undefined) {
+  private moveToRest(direction: number, reach?: number): boolean {
+    const shift = this.isDragged
+      ? undefined
+      : restNear(this.placeAtRest(), this.window.width, {
+          direction,
+          ...(reach === undefined ? {} : { reach }),
+        });
+    if (shift === undefined || !this.held) {
       return false;
     }
-    this.read(next);
+    this.held.goal += shift;
+    this.settle();
     return true;
   }
 
-  private sheetNear(worldX: number): DocumentUri | undefined {
-    const strip = this.options.strip.get();
-    let nearest: { readonly uri: DocumentUri; readonly distance: number } | undefined;
-    for (const [index, sheet] of strip.sheets.entries()) {
-      const placed = this.layout.sheets[index];
-      const distance = placed ? Math.abs(placed.left + placed.width / 2 - worldX) : Infinity;
-      if (!nearest || distance < nearest.distance) {
-        nearest = { uri: sheet.uri, distance };
-      }
+  private catchNormalSize(): void {
+    if (this.zoomGoal !== 1 && Math.abs(Math.log(this.zoomGoal)) < NEAR_NORMAL) {
+      this.zoomGoal = 1;
+      this.settle();
     }
-    return nearest?.uri;
+  }
+
+  private followWideningPointer(): void {
+    const { widened, held } = this;
+    if (!widened || !held) {
+      return;
+    }
+    const wanted = this.toStripX(widened.pointerX) - widened.grabbedAt - held.at.value;
+    const shares = Object.entries(widthsInWindow(this.window.width)) as [Share, number][];
+    const caught = shares.find(([, width]) => Math.abs(width * this.zoom - wanted) < WIDTH_CATCH);
+    widened.width = caught?.[0] ?? Math.max(1, Math.round(wanted / this.zoom));
+    this.measureSheets();
+    const sizes = this.sizes.get(widened.uri);
+    if (sizes) {
+      sizes.whole = sizes.wholeGoal;
+      const left = held.at.value + sizes.whole * this.zoom;
+      this.view.patch({ caught: caught && { width: caught[0], left } });
+    }
+  }
+
+  private widenPastWindow(seconds: number): boolean {
+    const { widened, held } = this;
+    const isAtEdge =
+      widened && this.window.width - this.toStripX(widened.pointerX) < WIDEN_EDGE && held;
+    if (!isAtEdge) {
+      return false;
+    }
+    held.at.value -= EDGE_SPEED * seconds;
+    held.goal = held.at.value;
+    this.followWideningPointer();
+    return true;
+  }
+
+  private placeCarriedSheet(): void {
+    const { carried } = this;
+    const standing = carried && this.standing.get(carried.uri);
+    const strip = this.placeNow();
+    const index = this.indexOf(carried?.uri);
+    const placed = strip.sheets[index];
+    if (!carried || !standing || !placed) {
+      return;
+    }
+    const left = this.toStripX(carried.pointerX) - carried.grabbedAt;
+    const target = indexAtDrop(strip, index, left + placed.width / 2);
+    if (target !== index) {
+      this.options.strip.set(moveSheet(this.options.strip.get(), carried.uri, target));
+      this.followStrip();
+    }
+    standing.offset.value = left - (this.placedSheet(carried.uri)?.left ?? left);
+  }
+
+  private carryTowardsEdge(seconds: number): void {
+    const { carried, held } = this;
+    if (!carried || !held) {
+      return;
+    }
+    const x = this.toStripX(carried.pointerX);
+    const direction = x < CARRY_EDGE ? 1 : this.window.width - x < CARRY_EDGE ? -1 : 0;
+    if (direction !== 0) {
+      const rests = this.rests(this.placeNow());
+      held.at.value += within(rests, direction * EDGE_SPEED * seconds);
+      held.goal = held.at.value;
+    }
+    this.placeCarriedSheet();
   }
 
   private runFrame(now: number): void {
@@ -715,81 +762,240 @@ export class Stage {
     if (isMoving || this.carried) {
       this.lastFrameAt = now;
       this.frameRequest ??= requestAnimationFrame((next) => this.runFrame(next));
-    } else {
-      this.options.onCameraRested();
+      return;
     }
+    this.stopZooming();
+    this.applyAll();
+    this.options.onRested();
   }
 
   private landEverything(): boolean {
-    for (const standing of this.standing.values()) {
-      Object.assign(standing.offset, still());
-      Object.assign(standing.rise, still());
-      Object.assign(standing.lift, still());
+    this.stopMoving();
+    this.zoom = this.zoomGoal;
+    if (this.held && !this.isDragged) {
+      this.held.at.value = this.held.goal;
     }
-    Object.assign(this.settle, still());
+    for (const sizes of this.sizes.values()) {
+      sizes.whole = sizes.wholeGoal;
+      sizes.notes = sizes.notesGoal;
+    }
+    for (const { offset, rise, lift } of this.standing.values()) {
+      [offset, rise, lift].forEach((moving) => Object.assign(moving, still()));
+    }
     Object.assign(this.bounce, still());
-    this.camera.speed = 0;
-    if (!this.isHeld && !this.isReading) {
-      this.keepCameraWithinLimits();
-    }
     this.placeCarriedSheet();
     return false;
   }
 
   private moveEverything(seconds: number): boolean {
+    const part = easedPart(seconds);
     this.carryTowardsEdge(seconds);
     const results = [
       this.widenPastWindow(seconds),
-      springTowards(this.settle, 0, SETTLING, seconds),
-      !this.isHeld && springTowards(this.bounce, 0, SLIDING, seconds),
-      !this.isHeld && !this.isReading && glideWithin(this.camera, this.limits(), seconds),
+      this.moveZoom(part),
+      this.hasPicturesToReplace(),
+      this.moveStrip(part, seconds),
+      !this.isDragged && springTowards(this.bounce, 0, SLIDING, seconds),
+      ...[...this.sizes.values()].map((sizes) => this.moveSize(sizes, part)),
     ];
-    for (const [uri, standing] of this.standing) {
+    for (const [uri, { offset, rise, lift }] of this.standing) {
       const isCarried = this.carried?.uri === uri;
       results.push(
-        !isCarried && springTowards(standing.offset, 0, SLIDING, seconds),
-        springTowards(standing.rise, 0, SETTLING, seconds),
-        springTowards(standing.lift, isCarried ? 100 : 0, SLIDING, seconds),
+        !isCarried && springTowards(offset, 0, SLIDING, seconds),
+        springTowards(rise, 0, SETTLING, seconds),
+        springTowards(lift, isCarried ? 100 : 0, SLIDING, seconds),
       );
     }
     return results.includes(true);
+  }
+
+  private moveZoom(part: number): boolean {
+    if (this.zoom === this.zoomGoal) {
+      return false;
+    }
+    this.startZooming();
+    const goal = Math.log(this.zoomGoal);
+    const eased = easeTowards(Math.log(this.zoom), goal, part, ZOOM_IS_THERE);
+    this.zoom = eased === goal ? this.zoomGoal : Math.exp(eased);
+    return true;
+  }
+
+  private moveStrip(part: number, seconds: number): boolean {
+    const { held } = this;
+    if (!held || this.isDragged) {
+      return false;
+    }
+    if (this.isGliding) {
+      const { smallest, largest } = this.rests(this.placeNow());
+      const from = held.at.value;
+      const limits = { smallest: from + smallest, largest: from + largest };
+      const isGliding = glideWithin(held.at, limits, seconds);
+      const lands = this.landing !== undefined && Math.abs(held.at.speed) < LANDING_SPEED;
+      this.isGliding = isGliding && !lands;
+      held.goal = lands && this.landing !== undefined ? this.landing : held.at.value;
+      return true;
+    }
+    const isMoving = held.at.value !== held.goal;
+    held.at.value = easeTowards(held.at.value, held.goal, part, 0.3);
+    return isMoving;
+  }
+
+  private moveSize(sizes: SheetSizes, part: number): boolean {
+    const isMoving = sizes.whole !== sizes.wholeGoal || sizes.notes !== sizes.notesGoal;
+    sizes.whole = easeTowards(sizes.whole, sizes.wholeGoal, part, 0.3);
+    sizes.notes = easeTowards(sizes.notes, sizes.notesGoal, part, 0.3);
+    return isMoving;
   }
 
   private applyAll(): void {
     if (!this.world) {
       return;
     }
-    const { window, distance, farScale } = this.view.get();
-    const x = window.width / 2 - this.camera.value * this.zoom + this.settle.value;
-    const y = ROOM_ABOVE + this.bounce.value;
-    this.world.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) scale(${this.zoom})`;
-    for (const [uri, standing] of this.standing) {
-      this.applySheet(standing, this.carried?.uri === uri);
+    const { sheets } = this.placeNow();
+    this.keepHeightsSteady(sheets);
+    this.world.toggleAttribute("data-lifted", this.zoom === 1 || this.isZooming);
+    for (const [index, { uri }] of (this.strip?.sheets ?? []).entries()) {
+      const standing = this.standing.get(uri);
+      const sizes = this.sizes.get(uri);
+      if (standing && sizes) {
+        this.applySheet(standing, sizes, sheets[index]?.left ?? 0);
+      }
     }
-    this.world.style.setProperty("--zoom", String(this.zoom));
-    const nextDistance = distanceAt(this.zoom);
-    const nextFarScale = nextDistance === "text" ? 1 : farScaleAt(this.zoom);
-    if (nextDistance !== distance || nextFarScale !== farScale) {
-      this.view.patch({ distance: nextDistance, farScale: nextFarScale });
-    }
+    this.scrollToHeldLine();
+    this.showWhatChanged();
     for (const listener of this.frameListeners) {
       listener();
     }
   }
 
-  private applySheet(standing: StandingSheet, isCarried: boolean): void {
-    const { placed, element, offset, rise, lift } = standing;
-    if (!placed) {
+  private get isFarOrGoingFar(): boolean {
+    return Math.min(this.zoom, this.zoomGoal) < FAR_ZOOM;
+  }
+
+  private keepHeightsSteady(sheets: PlacedStrip["sheets"]): void {
+    if (!this.isZooming) {
       return;
     }
+    const step = Math.floor(Math.log(Math.min(this.zoom, this.zoomGoal)) / Math.log(ZOOM_STEP));
+    const zoom = ZOOM_STEP ** step;
+    const middle = this.window.width / 2;
+    if (this.isFarOrGoingFar) {
+      this.showPictures();
+    }
+    const waiting = (this.strip?.sheets ?? [])
+      .flatMap(({ uri }, index) => {
+        const sizes = this.sizes.get(uri);
+        const { left, width } = sheets[index] ?? { left: 0, width: 0 };
+        return sizes ? [{ uri, sizes, fromMiddle: Math.abs(left + width / 2 - middle) }] : [];
+      })
+      .filter(
+        ({ sizes }) =>
+          sizes.isPicture !== this.isFarOrGoingFar ||
+          this.heightAt(zoom, sizes) > (sizes.steadyHeight ?? 0),
+      )
+      .toSorted((one, other) => one.fromMiddle - other.fromMiddle);
+    for (const { uri, sizes } of waiting.slice(0, SHEETS_REDRAWN_PER_FRAME)) {
+      sizes.steadyHeight = this.heightAt(zoom, sizes);
+      this.setPicture(uri, sizes, this.isFarOrGoingFar);
+    }
+  }
+
+  private showPictures(): void {
+    for (const [uri, sizes] of this.sizes) {
+      this.setPicture(uri, sizes, true);
+    }
+  }
+
+  private setPicture(uri: DocumentUri, sizes: SheetSizes, isPicture: boolean): void {
+    if (sizes.isPicture !== isPicture) {
+      sizes.isPicture = isPicture;
+      this.options.showAsPicture(uri, isPicture);
+    }
+  }
+
+  private hasPicturesToReplace(): boolean {
+    return !this.isFarOrGoingFar && [...this.sizes.values()].some(({ isPicture }) => isPicture);
+  }
+
+  private heightAt(zoom: number, { contentHeight }: SheetSizes): number {
+    return sheetHeight(this.window, zoom, contentHeight) / zoom;
+  }
+
+  private startZooming(): void {
+    if (!this.isZooming) {
+      this.isZooming = true;
+      this.zoomAtStart = this.zoom;
+      for (const sizes of this.sizes.values()) {
+        sizes.steadyHeight = this.heightAt(this.zoom, sizes);
+      }
+    }
+  }
+
+  private stopZooming(): void {
+    this.isZooming = false;
+    for (const [uri, sizes] of this.sizes) {
+      this.setPicture(uri, sizes, this.isFarOrGoingFar);
+    }
+    this.heldLine = undefined;
+    for (const sizes of this.sizes.values()) {
+      sizes.steadyHeight = undefined;
+    }
+  }
+
+  private applySheet(standing: StandingSheet, sizes: SheetSizes, placedLeft: number): void {
+    const { element, offset, rise, lift } = standing;
+    const paper = sizes.whole - sizes.notes;
     const raised = lift.value / 100;
-    const tilt = Math.max(
-      -LARGEST_TILT_DEGREES,
-      Math.min(LARGEST_TILT_DEGREES, offset.speed * TILT_PER_SPEED),
-    );
-    const left = placed.left + offset.value;
-    const up = (rise.value - raised * 10) / this.zoom;
+    const mayTilt = this.mayTilt && raised === 0;
+    const wanted = mayTilt ? offset.speed * TILT_PER_SPEED : 0;
+    const tilt = Math.max(-LARGEST_TILT_DEGREES, Math.min(LARGEST_TILT_DEGREES, wanted));
+    const left = placedLeft + offset.value - (paper * (1 - this.zoom)) / 2;
+    const top = ROOM_ABOVE + this.bounce.value + rise.value - raised * 10;
+    const shownLeft = this.zoom === 1 ? Math.round(left) : left;
+    const scale = this.zoom * (1 + raised * 0.012);
+    const height = sizes.steadyHeight ?? this.heightAt(this.zoom, sizes);
     element.style.zIndex = lift.value > 1 ? "3" : "";
-    element.style.transform = `translate(${left}px, ${up}px) rotate(${isCarried || !this.mayTilt ? 0 : tilt}deg) scale(${1 + raised * 0.012})`;
+    element.style.width = `${paper}px`;
+    element.style.height = `${height}px`;
+    element.style.setProperty("--notes-now", `${sizes.notes}px`);
+    this.keepHeaderReadable(element, paper, sizes.steadyHeight);
+    element.style.transform = `translate(${shownLeft}px, ${Math.round(top)}px) rotate(${tilt}deg) scale(${scale})`;
+  }
+
+  private keepHeaderReadable(element: HTMLElement, paper: number, steady?: number): void {
+    const top = element.querySelector<HTMLElement>("[data-sheet-top]");
+    const header = top?.querySelector<HTMLElement>("header");
+    const below = element.querySelector<HTMLElement>("[data-sheet-below]");
+    if (!top || !header || !below) {
+      return;
+    }
+    const height = HEADER_HEIGHT / this.zoom;
+    const laidOut = steady === undefined ? height : HEADER_HEIGHT / this.zoomAtStart;
+    top.style.height = `${laidOut}px`;
+    below.style.minHeight = steady === undefined ? "" : `${steady}px`;
+    below.style.transform = steady === undefined ? "" : `translateY(${height - laidOut}px)`;
+    header.style.width = `${paper * this.zoom}px`;
+    header.style.transform = `scale(${1 / this.zoom})`;
+  }
+
+  private scrollToHeldLine(): void {
+    if (this.heldLine) {
+      const { scroller, line, below } = this.heldLine;
+      scroller.scrollTo(Math.max(0, line - below / this.zoom));
+    }
+  }
+
+  private showWhatChanged(): void {
+    const { isFar, showsAll, isNormalSize } = this.view.get();
+    const next = {
+      isFar: this.zoom < FAR_ZOOM,
+      showsAll: this.zoomGoal <= this.zoomForAll() * ALMOST_ALL,
+      isNormalSize: this.zoomGoal === 1,
+    };
+    const hasChanged =
+      next.isFar !== isFar || next.showsAll !== showsAll || next.isNormalSize !== isNormalSize;
+    if (hasChanged) {
+      this.view.patch(next);
+    }
   }
 }

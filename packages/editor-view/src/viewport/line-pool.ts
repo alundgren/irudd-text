@@ -1,5 +1,6 @@
 import type { SelectionRange, Text } from "@irudd-text/core";
 import type { SyntaxLines } from "../syntax/line-states.ts";
+import { FarPicture } from "./far-picture.ts";
 import { gutterColumnsFor, setGutterColumns, styleGutter } from "./gutter.ts";
 import { HighlightPainter, type FoundText } from "./highlights.ts";
 import { HORIZONTAL_REVEAL_MARGIN_PX, computeRevealScrollLeft } from "./horizontal-reveal.ts";
@@ -17,18 +18,23 @@ interface PooledRow {
   visible: boolean;
 }
 
+export type RevealAlign = "nearest" | "center";
+
 export class PooledLineRenderer {
   private readonly host: HTMLElement;
   private readonly spacer: HTMLDivElement;
   private readonly rowsLayer: HTMLDivElement;
   private readonly caretElement: HTMLDivElement;
   private readonly painter = new HighlightPainter();
+  private readonly picture: FarPicture;
+  private pictureResolution: number | undefined;
   private lineHeight: number;
   private readonly pool: PooledRow[] = [];
   private readonly activeByLine = new Map<number, PooledRow>();
   private lastTotalHeight = 0;
   private lastGutterColumns = 0;
   private pendingHorizontalRevealOffset: number | undefined;
+  private revealOnceSized: { readonly offset: number; readonly align: RevealAlign } | undefined;
   private lastVisibleRange: VisibleLineRange = {
     firstVisibleLine: 1,
     lastVisibleLine: 1,
@@ -62,6 +68,7 @@ export class PooledLineRenderer {
     this.caretElement.style.display = "none";
 
     this.spacer.appendChild(this.rowsLayer);
+    this.picture = new FarPicture(host, this.spacer);
     this.spacer.appendChild(this.caretElement);
     this.host.appendChild(this.spacer);
   }
@@ -83,6 +90,10 @@ export class PooledLineRenderer {
       row.container.style.height = `${lineHeight}px`;
       row.container.style.lineHeight = `${lineHeight}px`;
     }
+  }
+
+  setPictured(resolution: number | undefined): void {
+    this.pictureResolution = resolution;
   }
 
   setSpaceBelow(pixels: number): void {
@@ -113,6 +124,9 @@ export class PooledLineRenderer {
       this.lastGutterColumns = gutterColumns;
     }
 
+    if (this.revealOnceSized) {
+      this.ensureOffsetVisible(text, this.revealOnceSized.offset, this.revealOnceSized.align);
+    }
     const effectiveScrollTop = Math.max(0, this.host.scrollTop - this.spacer.offsetTop);
     const range = computeVisibleLineRange({
       scrollTop: effectiveScrollTop,
@@ -122,21 +136,37 @@ export class PooledLineRenderer {
     });
     this.lastVisibleRange = range;
 
+    this.activeByLine.clear();
+    if (this.pictureResolution === undefined) {
+      this.picture.hide();
+      this.renderRows(text, range);
+    } else {
+      this.hideRowsFrom(0);
+      const { lineHeight, pictureResolution: resolution } = this;
+      this.picture.show({ text, range, syntax, lineHeight, resolution });
+    }
+
+    this.revealPendingOffsetHorizontally(text);
+    this.painter.paint({
+      text,
+      activeByLine: this.activeByLine,
+      visibleRange: this.lastVisibleRange,
+      selection,
+      compositionRange,
+      found,
+      syntax,
+    });
+    this.markCurrentLine(text, selection, focused);
+    this.updateCaret(text, selection, focused);
+    return range;
+  }
+
+  private renderRows(text: Text, range: VisibleLineRange): void {
     const neededRows = range.renderEndLine - range.renderStartLine + 1;
     this.ensurePoolSize(neededRows);
-    this.activeByLine.clear();
-
-    for (let index = 0; index < this.pool.length; index++) {
-      const row = this.pool[index]!;
+    this.hideRowsFrom(neededRows);
+    for (const [index, row] of this.pool.slice(0, neededRows).entries()) {
       const lineNumber = range.renderStartLine + index;
-      if (lineNumber > range.renderEndLine) {
-        if (row.visible) {
-          row.lineNumber = -1;
-          row.visible = false;
-          row.container.style.display = "none";
-        }
-        continue;
-      }
       const lineInfo = text.line(lineNumber);
       if (!row.visible) {
         row.visible = true;
@@ -153,20 +183,16 @@ export class PooledLineRenderer {
       }
       this.activeByLine.set(lineNumber, row);
     }
+  }
 
-    this.revealPendingOffsetHorizontally(text);
-    this.painter.paint({
-      text,
-      activeByLine: this.activeByLine,
-      visibleRange: this.lastVisibleRange,
-      selection,
-      compositionRange,
-      found,
-      syntax,
-    });
-    this.markCurrentLine(text, selection, focused);
-    this.updateCaret(text, selection, focused);
-    return range;
+  private hideRowsFrom(first: number): void {
+    for (const row of this.pool.slice(first)) {
+      if (row.visible) {
+        row.lineNumber = -1;
+        row.visible = false;
+        row.container.style.display = "none";
+      }
+    }
   }
 
   measureOffsetRect(text: Text, offset: number): DOMRect | undefined {
@@ -189,14 +215,19 @@ export class PooledLineRenderer {
     });
   }
 
-  ensureOffsetVisible(text: Text, offset: number, align: "nearest" | "center" = "nearest"): void {
+  ensureOffsetVisible(text: Text, offset: number, align: RevealAlign = "nearest"): void {
+    const viewHeight = this.host.clientHeight;
+    if (viewHeight === 0) {
+      this.revealOnceSized = { offset, align };
+      return;
+    }
+    this.revealOnceSized = undefined;
     const clampedOffset = Math.max(0, Math.min(text.length, offset));
     this.pendingHorizontalRevealOffset = clampedOffset;
     const lineInfo = text.lineAt(clampedOffset);
     const lineTop = this.spacer.offsetTop + (lineInfo.number - 1) * this.lineHeight;
     const lineBottom = lineTop + this.lineHeight;
-    const viewHeight = this.host.clientHeight;
-    if (align === "center" && viewHeight > 0) {
+    if (align === "center") {
       this.host.scrollTop = Math.max(0, lineTop - Math.floor(viewHeight / 2));
       return;
     }
@@ -254,7 +285,7 @@ export class PooledLineRenderer {
 
   private revealPendingOffsetHorizontally(text: Text): void {
     const pendingOffset = this.pendingHorizontalRevealOffset;
-    if (pendingOffset === undefined) {
+    if (pendingOffset === undefined || this.pictureResolution !== undefined) {
       return;
     }
     this.pendingHorizontalRevealOffset = undefined;
