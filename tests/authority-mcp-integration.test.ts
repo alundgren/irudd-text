@@ -287,6 +287,7 @@ describe("MCP stdio bridge lifecycle", () => {
         "directory_read",
         "editor_open",
         "editor_state",
+        "file_list_show",
         "folder_search",
         "marks_answer",
         "marks_wait",

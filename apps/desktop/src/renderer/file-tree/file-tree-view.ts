@@ -104,8 +104,8 @@ export class FileTreeView {
     this.paint();
   }
 
-  showRow(rowIndex: number): void {
-    this.revealRow(rowIndex, "nearest");
+  showRow(rowIndex: number, alignment: ScrollAlignment = "nearest"): void {
+    this.revealRow(rowIndex, alignment);
     this.paint();
   }
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { useDesk, useStrip } from "../app/desk-context.ts";
+import { useDesk, useDeskState, useStrip } from "../app/desk-context.ts";
 import { FileTreeView } from "../file-tree/file-tree-view.ts";
 import { dragFromList } from "../strip/hand-gestures.ts";
 
@@ -7,6 +7,7 @@ export function FileTree(): ReactNode {
   const desk = useDesk();
   const sheets = useStrip((strip) => strip.sheets);
   const activeUri = useStrip((strip) => strip.activeUri);
+  const placeToShow = useDeskState((state) => state.placeToShow);
   const place = useRef<HTMLDivElement>(null);
   const shown = useRef<FileTreeView>(undefined);
 
@@ -39,7 +40,7 @@ export function FileTree(): ReactNode {
   useEffect(() => {
     let isCurrent = true;
     if (activeUri !== undefined) {
-      void desk.tree.openFoldersAbove(activeUri).then((rowIndex) => {
+      void desk.tree.rowOf(activeUri).then((rowIndex) => {
         if (isCurrent && rowIndex !== undefined) {
           shown.current?.showRow(rowIndex);
         }
@@ -49,6 +50,20 @@ export function FileTree(): ReactNode {
       isCurrent = false;
     };
   }, [activeUri, desk]);
+
+  useEffect(() => {
+    if (placeToShow) {
+      const { uri, isFolder } = placeToShow;
+      void desk.tree.rowOf(uri, { opensFolder: isFolder }).then((rowIndex) => {
+        if (rowIndex !== undefined) {
+          shown.current?.showRow(rowIndex, isFolder ? "top" : "nearest");
+        }
+        if (desk.state.get().placeToShow === placeToShow) {
+          desk.state.patch({ placeToShow: undefined });
+        }
+      });
+    }
+  }, [desk, placeToShow]);
 
   return <div ref={place} className="tree-place" />;
 }

@@ -5,7 +5,7 @@ import type { AgentSetup } from "../../ipc.contract.ts";
 import { useDesk, useDeskState, useGlass } from "../app/desk-context.ts";
 import { fileNameOf } from "../files/file-names.ts";
 
-const COPIED_SHOWS_MS = 1_600;
+const OUTCOME_SHOWS_MS = 1_600;
 const HIDDEN_PICTURE_NOTE = "See the picture";
 
 const STATUS_WORDS: Readonly<Record<Question["status"], string>> = {
@@ -15,16 +15,16 @@ const STATUS_WORDS: Readonly<Record<Question["status"], string>> = {
 };
 
 function CopyText({ name, text }: { readonly name: string; readonly text: string }): ReactNode {
-  const [wasCopied, setWasCopied] = useState(false);
+  const [outcome, setOutcome] = useState<string>();
   useEffect(() => {
-    if (!wasCopied) {
+    if (outcome === undefined) {
       return undefined;
     }
-    const timer = setTimeout(() => setWasCopied(false), COPIED_SHOWS_MS);
+    const timer = setTimeout(() => setOutcome(undefined), OUTCOME_SHOWS_MS);
     return () => {
       clearTimeout(timer);
     };
-  }, [wasCopied]);
+  }, [outcome]);
   return (
     <div className="copy-text">
       <h3>{name}</h3>
@@ -33,10 +33,13 @@ function CopyText({ name, text }: { readonly name: string; readonly text: string
         className="key"
         aria-label={`Copy for ${name}`}
         onClick={() => {
-          void navigator.clipboard.writeText(text).then(() => setWasCopied(true));
+          navigator.clipboard.writeText(text).then(
+            () => setOutcome("Copied"),
+            () => setOutcome("Could not copy"),
+          );
         }}
       >
-        {wasCopied ? "Copied" : "Copy"}
+        {outcome ?? "Copy"}
       </Button>
     </div>
   );

@@ -237,7 +237,7 @@ export class Desk {
     return "waiting";
   }
 
-  async offerScene(actorId: string, wanted: NewScene): Promise<string> {
+  async showScene(actorId: string, wanted: NewScene): Promise<string> {
     const sheets = await Promise.all(
       wanted.sheets.map(async (sheet) => ({
         place: await this.findPlace(sheet),
@@ -264,26 +264,18 @@ export class Desk {
       sceneId: crypto.randomUUID(),
       title: wanted.title,
       agentName: this.listening.nameOf(actorId),
-      offeredAtMs: Date.now(),
+      shownAtMs: Date.now(),
       sheets: [...sheets, ...pointedAt],
       pointers,
     };
     this.scenes = [...this.scenes, scene].slice(-MAX_SCENES_KEPT);
-    this.options.emit({ kind: "scene_offered", scene });
+    this.options.emit({ kind: "scene_shown", scene });
     return scene.sceneId;
   }
 
   removeScene(sceneId: string): void {
     this.scenes = this.scenes.filter((scene) => scene.sceneId !== sceneId);
     this.options.emit({ kind: "scene_removed", sceneId });
-  }
-
-  offerFile(actorId: string, uri: DocumentUri, line: number | undefined): void {
-    const agentName = this.listening.nameOf(actorId);
-    this.options.emit({
-      kind: "file_offered",
-      file: { uri, agentName, ...(line === undefined ? {} : { line }) },
-    });
   }
 
   agentConnected(actorId: string, name: string): void {

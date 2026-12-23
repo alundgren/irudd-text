@@ -22,7 +22,7 @@ const DEFAULT_DIRECTORY_READ_LIMIT = 500;
 
 const EditorOpenTool = Tool.make("editor_open", {
   description:
-    "Open a local folder and/or a file in irudd-text using absolute paths, optionally at a 1-based line and column. Opening a folder shows it in the window. Opening a file never moves what the user is looking at: the window tells them you opened it, and they go there when they want.",
+    "Open a local folder and/or a file in irudd-text using absolute paths, optionally at a 1-based line and column. Both open in the window right away, as when the user opens them.",
   parameters: Schema.Struct({
     folderPath: Schema.optionalKey(Schema.String),
     filePath: Schema.optionalKey(Schema.String),
@@ -33,6 +33,14 @@ const EditorOpenTool = Tool.make("editor_open", {
     folder: Schema.optionalKey(FolderRecordSchema),
     file: Schema.optionalKey(OpenFileResultSchema.mapFields(Struct.omit(["selection"]))),
   }),
+  failure: McpToolFailureSchema,
+});
+
+const FileListShowTool = Tool.make("file_list_show", {
+  description:
+    "Show a file or folder in the file list beside the open files: opens the folders above it, scrolls to it, and opens the folder itself when it is one. Takes an absolute path inside the folder that is open in the window. To make a folder the open one, use editor_open.",
+  parameters: Schema.Struct({ path: Schema.String }),
+  success: Schema.Struct({ shown: Schema.Literal(true) }),
   failure: McpToolFailureSchema,
 });
 
@@ -140,6 +148,7 @@ const EditorStateTool = Tool.make("editor_state", {
 
 export const EditorMcpToolkit = Toolkit.make(
   EditorOpenTool,
+  FileListShowTool,
   DirectoryReadTool,
   FolderSearchTool,
   BufferReadTool,
@@ -255,6 +264,19 @@ export function createEditorMcpRegistrations(
 
     editor_open: (params) =>
       introduceAgent(client).pipe(Effect.andThen(handleEditorOpen(client, params))),
+
+    file_list_show: ({ path }) =>
+      introduceAgent(client).pipe(
+        Effect.andThen(
+          Effect.tryPromise({
+            try: async () => {
+              await client.call("showInFileList", { path });
+              return { shown: true as const };
+            },
+            catch: toToolFailure,
+          }),
+        ),
+      ),
 
     directory_read: ({ path, limit = DEFAULT_DIRECTORY_READ_LIMIT, cursor }) =>
       Effect.tryPromise({

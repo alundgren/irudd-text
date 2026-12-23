@@ -33,6 +33,10 @@ export function folderPathOf(uri: DocumentUri, rootUri: DocumentUri | undefined)
   return decoded(folderUri.replace(/^file:\/\/\/(?=[A-Za-z]:)|^file:\/\//, ""));
 }
 
+export function isInFolder(uri: DocumentUri, rootUri: DocumentUri): boolean {
+  return uri.startsWith(`${rootUri.replace(/\/$/, "")}/`);
+}
+
 export function pathInFolder(uri: DocumentUri, rootUri: DocumentUri | undefined): string {
   const folder = folderPathOf(uri, rootUri);
   return folder.length === 0 ? fileNameOf(uri) : `${folder}/${fileNameOf(uri)}`;

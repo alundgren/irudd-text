@@ -253,6 +253,11 @@ const AUTHORITY_CALLS = {
     run: (authority, { path, ...options }, _actorId, signal) =>
       authority.readDirectory(path, options, signal),
   }),
+  showInFileList: defineCall({
+    params: Schema.Struct({ path: Schema.String }),
+    result: Schema.Void,
+    run: (authority, { path }) => authority.showInFileList(path),
+  }),
   listFolderFiles: defineCall({
     params: Schema.Struct({ path: Schema.String, limit: Schema.optional(Schema.Number) }),
     result: FolderFilesSchema,
@@ -306,7 +311,7 @@ const AUTHORITY_CALLS = {
     }),
     result: OpenFileResultSchema,
     run: (authority, { path, ...options }, actorId) =>
-      actorId === HUMAN_ACTOR_ID || options.activate === true
+      actorId === HUMAN_ACTOR_ID
         ? authority.openFile(path, options)
         : authority.openFileForAgent(path, actorId, options),
   }),
@@ -501,10 +506,10 @@ const AUTHORITY_CALLS = {
     run: ({ desk }, { questionId, answers, isDone }, actorId) =>
       desk.answerQuestion(actorId, questionId, answers, isDone),
   }),
-  offerScene: defineCall({
+  showScene: defineCall({
     params: NewSceneSchema,
     result: Schema.String,
-    run: ({ desk }, scene, actorId) => desk.offerScene(actorId, scene),
+    run: ({ desk }, scene, actorId) => desk.showScene(actorId, scene),
   }),
 };
 

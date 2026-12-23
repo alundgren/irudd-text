@@ -83,7 +83,7 @@ async function boot(): Promise<void> {
   });
 
   await app.whenReady();
-  installDefaultSessionPermissions();
+  installDefaultSessionPermissions(SHELL_URL);
   await sendRequestsNowhere();
   showIconInDock();
 

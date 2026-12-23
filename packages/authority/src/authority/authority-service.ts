@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import fs from "node:fs/promises";
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -97,6 +98,7 @@ export type {
   FolderFiles,
   OpenBufferSummary,
   OpenFileResult,
+  PlaceInFileList,
   ReadDirectoryResult,
   SaveBufferResult,
 } from "./authority-types.ts";
@@ -290,6 +292,33 @@ export class AuthorityService {
     return this.run(listFolderFiles(folderPath, limit));
   }
 
+  showInFileList(targetPath: string): Promise<void> {
+    return this.run(
+      resolveFileTarget(targetPath).pipe(
+        Effect.flatMap((filePath) =>
+          Effect.tryPromise({ try: () => fs.stat(filePath), catch: toFileError }).pipe(
+            Effect.flatMap((stats) => this.askWindowToShow(filePath, stats.isDirectory())),
+          ),
+        ),
+      ),
+    );
+  }
+
+  private askWindowToShow(
+    filePath: string,
+    isFolder: boolean,
+  ): Effect.Effect<void, AuthorityError> {
+    if (!this.windowAttached) {
+      return Effect.fail(
+        new AuthorityError({ code: "invalid_target", message: "No window is open to show it in." }),
+      );
+    }
+    return Effect.sync(() => {
+      const place = { uri: filePathToDocumentUri(filePath), isFolder };
+      this.emit({ kind: "show_in_file_list", place });
+    });
+  }
+
   watchDirectory(directoryPath: string, rootPath?: string): Promise<{ readonly path: string }> {
     return this.run(
       inspectFolder(directoryPath).pipe(
@@ -440,9 +469,8 @@ export class AuthorityService {
     actorId: ActorId,
     options?: OpenFileOptions,
   ): Promise<OpenFileResult> {
-    const opened = await this.openFile(pathOrUri, { ...options, activate: false });
+    const opened = await this.openFile(pathOrUri, options);
     this.rememberAgentUse(opened.uri, actorId);
-    this.desk.offerFile(actorId, opened.uri, options?.line);
     return opened;
   }
 
@@ -651,6 +679,10 @@ export class AuthorityService {
     const state = this.requireBuffer(uri);
     const nextState = updateActorSelection(state, actorId, selection);
     this.buffers.set(state.uri, nextState);
+  }
+
+  attachWindow(): void {
+    this.windowAttached = true;
   }
 
   updateViewport(snapshot: ViewportSnapshot): void {

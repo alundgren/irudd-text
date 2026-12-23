@@ -82,12 +82,10 @@ always editable. There is no separate mode for viewing.
 - **Without an agent it is a text editor.** The marking tools stay away until
   an agent connects or something is marked. The window says where to connect
   one, and nothing else asks for it.
-- **An agent opening a file does not move you.** The window tells you, and you
-  go there when you want.
-- **An agent never rearranges your strip.** To explain something across files
-  it lays out a strip of its own, with pointers between the sheets and the same
-  limit of two files to a window. You look at
-  it when you want, go back to yours, or keep the sheets.
+- **An agent uses the window as you do.** What it opens, opens. To explain
+  something across files it can also lay out a strip of its own, with pointers
+  between the sheets and the same limit of two files to a window. You can go
+  back to yours, or keep the sheets.
 
 ## Motion
 

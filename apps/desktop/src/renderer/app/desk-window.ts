@@ -2,9 +2,9 @@ import type {
   AgentPresence,
   Anchor,
   AuthorityEvent,
-  FileOfferedByAgent,
   FolderFiles,
   PersistedFolderRecord,
+  PlaceInFileList,
   Scene,
   SheetView,
   Strip,
@@ -14,7 +14,13 @@ import type { ChangeSet, DocumentUri, SelectionRange } from "@irudd-text/core";
 import { flushSync } from "react-dom";
 import type { DesktopBridge, MenuAction } from "../../ipc.contract.ts";
 import { FolderTree } from "../file-tree/folder-tree.ts";
-import { fileNameOf, firstViewOf, hasNoText, uriInFolder } from "../files/file-names.ts";
+import {
+  fileNameOf,
+  firstViewOf,
+  hasNoText,
+  isInFolder,
+  uriInFolder,
+} from "../files/file-names.ts";
 import { FindInSheet } from "../find/find-in-sheet.ts";
 import { Glass, markAnswered, sheetOfAnswer } from "../glass/glass.ts";
 import { boxAround } from "../glass/mark-geometry.ts";
@@ -51,7 +57,7 @@ import {
 import { areasOfMarks } from "./mark-areas.ts";
 
 const SAVE_STRIP_AFTER_MS = 400;
-const MOST_SCENES_OFFERED = 10;
+const MOST_SCENES_KEPT = 10;
 const MOST_STEPS_BACK = 50;
 const EVEN_SHARE = 0.5;
 const FIRST_SETTINGS: WindowSettings = { textSize: 14, calmMotion: false, filesOpen: true };
@@ -68,8 +74,7 @@ export interface DeskState {
   readonly presence: AgentPresence;
   readonly scenes: readonly Scene[];
   readonly shownScene: Scene | undefined;
-  readonly offeredFile: FileOfferedByAgent | undefined;
-  readonly offeredFolder: PersistedFolderRecord | undefined;
+  readonly placeToShow: PlaceInFileList | undefined;
   readonly drawerPage: DrawerPage | undefined;
   readonly finderPage: FinderPage | undefined;
   readonly closingUri: DocumentUri | undefined;
@@ -95,8 +100,7 @@ export class DeskWindow {
     presence: { agents: [] },
     scenes: [],
     shownScene: undefined,
-    offeredFile: undefined,
-    offeredFolder: undefined,
+    placeToShow: undefined,
     drawerPage: undefined,
     finderPage: undefined,
     closingUri: undefined,
@@ -119,6 +123,10 @@ export class DeskWindow {
   private isSwitchingFolder = false;
   private lastFolderSwitch: Promise<void> = Promise.resolve();
   private wantedFolderId: string | undefined;
+  private foldersBeingSwitched = 0;
+  private shownWhileSwitching:
+    | { readonly uri: DocumentUri; readonly target: JumpTarget | undefined }
+    | undefined;
   private uriBeingNamed: DocumentUri | undefined;
   private earlier: readonly EarlierArrangement[] = [];
   private readonly pinching = new Pinch();
@@ -723,9 +731,38 @@ export class DeskWindow {
 
   private switchToFolder(folder: PersistedFolderRecord): Promise<void> {
     this.wantedFolderId = folder.folderId;
-    const switched = this.lastFolderSwitch.then(() => this.switchIfStillWanted(folder));
+    this.foldersBeingSwitched++;
+    const switched = this.lastFolderSwitch
+      .then(() => this.switchIfStillWanted(folder))
+      .finally(() => {
+        this.foldersBeingSwitched--;
+        this.showAgainAfterSwitching();
+      });
     this.lastFolderSwitch = switched.catch(() => undefined);
     return switched;
+  }
+
+  private showAgainAfterSwitching(): void {
+    const shown = this.shownWhileSwitching;
+    if (this.foldersBeingSwitched === 0 && shown) {
+      this.shownWhileSwitching = undefined;
+      if (!sheetAt(this.strip.get(), shown.uri)) {
+        void this.openUri(shown.uri, shown.target);
+      }
+    }
+  }
+
+  private async showInFileList(place: PlaceInFileList): Promise<void> {
+    await this.lastFolderSwitch;
+    const { folder } = this.state.get();
+    if (!folder || !isInFolder(place.uri, folder.rootUri)) {
+      this.reportProblem(`${fileNameOf(place.uri)} is not in the open folder.`);
+      return;
+    }
+    if (!this.state.get().settings.filesOpen) {
+      this.changeSettings({ filesOpen: true });
+    }
+    this.state.patch({ placeToShow: { ...place } });
   }
 
   private async switchIfStillWanted(folder: PersistedFolderRecord): Promise<void> {
@@ -747,7 +784,7 @@ export class DeskWindow {
   private async showFolder(folder: PersistedFolderRecord, isFirstFolder: boolean): Promise<void> {
     const left = this.strip.get().sheets.map((sheet) => sheet.uri);
     const saved = await this.bridge.loadStrip({ folderId: folder.folderId });
-    this.state.patch({ folder, folderFiles: undefined, offeredFolder: undefined });
+    this.state.patch({ folder, folderFiles: undefined, placeToShow: undefined });
     this.tree.openFolder(folder);
     this.glass.replaceDrafts(saved?.drafts ?? []);
     const unnamed = isFirstFolder ? left.filter((uri) => uri.startsWith("untitled:")) : [];
@@ -772,6 +809,9 @@ export class DeskWindow {
   }
 
   private fileShown(uri: DocumentUri, target: JumpTarget | undefined): void {
+    if (this.foldersBeingSwitched > 0) {
+      this.shownWhileSwitching = { uri, target };
+    }
     if (this.uriBeingNamed !== undefined && !sheetAt(this.strip.get(), uri)) {
       flushSync(() => {
         this.strip.set(replaceSheet(this.strip.get(), this.uriBeingNamed ?? uri, uri));
@@ -839,8 +879,8 @@ export class DeskWindow {
       case "directory_changed":
         this.tree.directoryChanged(event.path);
         return;
-      case "file_offered":
-        this.fileOffered(event.file);
+      case "show_in_file_list":
+        void this.showInFileList(event.place);
         return;
       case "agent_presence":
         this.state.patch({ presence: event.presence });
@@ -856,10 +896,11 @@ export class DeskWindow {
         }
         this.stage.relayout();
         return;
-      case "scene_offered":
+      case "scene_shown":
         this.state.patch({
-          scenes: [...this.state.get().scenes, event.scene].slice(-MOST_SCENES_OFFERED),
+          scenes: [...this.state.get().scenes, event.scene].slice(-MOST_SCENES_KEPT),
         });
+        this.lookAtScene(event.scene);
         return;
       case "scene_removed":
         this.state.patch({
@@ -881,27 +922,14 @@ export class DeskWindow {
   }
 
   private folderOpened(folder: PersistedFolderRecord): void {
-    const { recentFolders, folder: current } = this.state.get();
+    const { recentFolders } = this.state.get();
     this.state.patch({
       recentFolders: [
         folder,
         ...recentFolders.filter((known) => known.folderId !== folder.folderId),
       ],
     });
-    if (current === undefined) {
-      void this.attempt(() => this.switchToFolder(folder));
-    } else if (current.folderId !== folder.folderId) {
-      this.state.patch({ offeredFolder: folder });
-    }
-  }
-
-  private fileOffered(file: FileOfferedByAgent): void {
-    const { sheets, activeUri } = this.strip.get();
-    if (sheets.length === 0) {
-      void this.openUri(file.uri, { line: file.line });
-    } else if (activeUri !== file.uri) {
-      this.state.patch({ offeredFile: file });
-    }
+    void this.attempt(() => this.switchToFolder(folder));
   }
 
   private saveStripSoon(): void {

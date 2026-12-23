@@ -1,6 +1,6 @@
 .drawer {
   position: fixed;
-  inset: 0 0 0 auto;
+  inset: var(--bar-height) 0 0 auto;
   max-height: none;
   margin: 0;
   padding: 0;
@@ -8,7 +8,7 @@
   display: flex;
   flex-direction: column;
   width: min(430px, calc(100vw - 40px));
-  height: 100%;
+  height: calc(100% - var(--bar-height));
   background: linear-gradient(170deg, #dcd6ca, #c6bfb2);
   box-shadow:
     inset 1px 0 0 var(--edge),

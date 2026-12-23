@@ -1,7 +1,6 @@
 import type { Scene } from "@irudd-text/authority";
 import { Button } from "@ui-sdk/react/button";
 import type { ReactNode } from "react";
-import { fileNameOf } from "../files/file-names.ts";
 import { Icon } from "../shared/Icon.tsx";
 import { useDesk, useDeskState } from "./desk-context.ts";
 
@@ -54,7 +53,7 @@ function SceneNotice({ scene }: { readonly scene: Scene }): ReactNode {
   return (
     <Notice onHide={() => desk.removeScene(scene)}>
       <p>
-        {scene.agentName} wants to show you <b>{scene.title}</b>
+        {scene.agentName} showed you <b>{scene.title}</b>
       </p>
       <Button className="key go" onClick={() => desk.lookAtScene(scene)}>
         Look
@@ -65,8 +64,6 @@ function SceneNotice({ scene }: { readonly scene: Scene }): ReactNode {
 
 export function Notices(): ReactNode {
   const desk = useDesk();
-  const file = useDeskState((state) => state.offeredFile);
-  const folder = useDeskState((state) => state.offeredFolder);
   const scenes = useDeskState((state) => state.scenes);
   const problem = useDeskState((state) => state.problem);
   const authorityLost = useDeskState((state) => state.authorityLost);
@@ -85,32 +82,6 @@ export function Notices(): ReactNode {
       {scenes.map((scene) => (
         <SceneNotice key={scene.sceneId} scene={scene} />
       ))}
-      {folder && (
-        <Notice onHide={() => desk.state.patch({ offeredFolder: undefined })}>
-          <p title={folder.rootPath}>
-            An agent opened the folder <b>{folder.rootPath.split(/[\\/]/).at(-1)}</b>
-          </p>
-          <Button className="key go" onClick={() => void desk.openFolder(folder)}>
-            Go there
-          </Button>
-        </Notice>
-      )}
-      {file && (
-        <Notice onHide={() => desk.state.patch({ offeredFile: undefined })}>
-          <p>
-            {file.agentName} opened <b>{fileNameOf(file.uri)}</b>
-          </p>
-          <Button
-            className="key go"
-            onClick={() => {
-              desk.state.patch({ offeredFile: undefined });
-              void desk.openUri(file.uri, { line: file.line });
-            }}
-          >
-            Show
-          </Button>
-        </Notice>
-      )}
     </div>
   );
 }

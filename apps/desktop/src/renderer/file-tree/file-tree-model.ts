@@ -256,6 +256,24 @@ export class FileTreeModel {
     return this.root === root ? rowOfEntry(parent, parent.indexOf(name) ?? 0) : undefined;
   }
 
+  async openFolderAt(names: readonly string[]): Promise<number | undefined> {
+    const rowIndex = await this.openFoldersAbove(names);
+    const parent = this.descend(names.slice(0, -1));
+    const name = names.at(-1);
+    if (rowIndex === undefined || !parent || name === undefined) {
+      return undefined;
+    }
+    const entryIndex = parent.indexOf(name);
+    if (entryIndex === undefined || parent.entryNamed(name)?.kind !== "directory") {
+      return undefined;
+    }
+    const folder = parent.childAt(name);
+    if (!this.lastJoinedDirectory(folder).expanded) {
+      await this.expand(folder);
+    }
+    return rowOfEntry(parent, entryIndex);
+  }
+
   handleDirectoryChanged(changedPath: string): void {
     const changed = comparablePath(changedPath);
     for (const node of this.listExpanded()) {

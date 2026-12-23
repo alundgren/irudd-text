@@ -1,7 +1,7 @@
 import type { PersistedFolderRecord } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
 import type { DesktopBridge } from "../../ipc.contract.ts";
-import { pathInFolder } from "../files/file-names.ts";
+import { isInFolder, pathInFolder } from "../files/file-names.ts";
 import { createDirectoryBridge } from "./directory-bridge.ts";
 import { ExpandedFolders } from "./expanded-folders.ts";
 import { FileTreeModel } from "./file-tree-model.ts";
@@ -38,15 +38,20 @@ export class FolderTree {
     this.opened = this.expandedFolders.openFolder(folder).catch(() => undefined);
   }
 
-  async openFoldersAbove(uri: DocumentUri): Promise<number | undefined> {
+  async rowOf(
+    uri: DocumentUri,
+    { opensFolder = false }: { readonly opensFolder?: boolean } = {},
+  ): Promise<number | undefined> {
     const { folder } = this;
-    if (!folder || !uri.startsWith(`${folder.rootUri.replace(/\/$/, "")}/`)) {
+    if (!folder || !isInFolder(uri, folder.rootUri)) {
       return undefined;
     }
     await this.opened;
-    return this.folder === folder
-      ? this.model.openFoldersAbove(pathInFolder(uri, folder.rootUri).split("/"))
-      : undefined;
+    if (this.folder !== folder) {
+      return undefined;
+    }
+    const names = pathInFolder(uri, folder.rootUri).split("/");
+    return opensFolder ? this.model.openFolderAt(names) : this.model.openFoldersAbove(names);
   }
 
   directoryChanged(directoryPath: string): void {

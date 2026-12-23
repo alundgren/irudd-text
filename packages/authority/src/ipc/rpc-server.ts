@@ -216,6 +216,7 @@ function attachSocketConnection(options: {
     context = { actorId, role: hello.role, socket, runningRequests };
     if (hello.role === "renderer") {
       rendererSockets.add(socket);
+      authority.attachWindow();
     } else {
       authority.desk.agentConnected(actorId, hello.clientName);
     }

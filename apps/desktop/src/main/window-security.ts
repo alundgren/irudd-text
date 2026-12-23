@@ -1,6 +1,7 @@
 import { BrowserWindow, session, type IpcMainInvokeEvent } from "electron";
 import { PREVIEW_SCHEME } from "../ipc.contract.ts";
 import { WINDOW_ICON_PATH } from "./app-icon.ts";
+import { isAllowedInWindow } from "./shell-permissions.ts";
 
 const TOP_BAR_HEIGHT = 46;
 const MAC_WINDOW_BUTTONS = { x: 16, y: 16 };
@@ -14,10 +15,12 @@ export interface LockedMainWindowOptions {
   readonly onClosed: () => void;
 }
 
-export function installDefaultSessionPermissions(): void {
-  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
-    callback(false);
-  });
+export function installDefaultSessionPermissions(shellUrl: string): void {
+  session.defaultSession.setPermissionRequestHandler(
+    (_webContents, permission, callback, details) => {
+      callback(isAllowedInWindow(permission, details, shellUrl));
+    },
+  );
 }
 
 export function createShellSenderGuard(options: {

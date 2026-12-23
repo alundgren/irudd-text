@@ -116,7 +116,7 @@ export const SceneSchema = Schema.Struct({
   sceneId: Schema.String,
   title: Schema.String,
   agentName: Schema.String,
-  offeredAtMs: Schema.Number,
+  shownAtMs: Schema.Number,
   sheets: Schema.Array(Schema.Struct({ place: PlaceSchema, note: Schema.optional(Schema.String) })),
   pointers: Schema.Array(
     Schema.Struct({ from: PlaceSchema, to: PlaceSchema, label: Schema.optional(Schema.String) }),
@@ -153,12 +153,6 @@ export const WindowSettingsSchema = Schema.Struct({
   filesWidth: Schema.optional(Schema.Number),
 });
 
-export const FileOfferedByAgentSchema = Schema.Struct({
-  uri: DocumentUriSchema,
-  agentName: Schema.String,
-  line: Schema.optional(Schema.Number),
-});
-
 export type Point = typeof PointSchema.Type;
 export type Anchor = typeof AnchorSchema.Type;
 export type Place = typeof PlaceSchema.Type;
@@ -177,4 +171,3 @@ export type SheetView = typeof SheetViewSchema.Type;
 export type SheetWidth = typeof SheetWidthSchema.Type;
 export type Strip = typeof StripSchema.Type;
 export type WindowSettings = typeof WindowSettingsSchema.Type;
-export type FileOfferedByAgent = typeof FileOfferedByAgentSchema.Type;

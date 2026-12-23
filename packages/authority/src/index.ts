@@ -8,6 +8,7 @@ export {
   type FolderFiles,
   type OpenBufferSummary,
   type OpenFileResult,
+  type PlaceInFileList,
   type ReadDirectoryResult,
   type SaveBufferResult,
 } from "./authority/authority-service.ts";
@@ -98,7 +99,6 @@ export {
   type AgentPresence,
   type Anchor,
   type Answer,
-  type FileOfferedByAgent,
   type Mark,
   type NewQuestion,
   type Place,

@@ -268,7 +268,7 @@ describe("sending marks to an agent", () => {
 });
 
 describe("an agent showing files", () => {
-  it("offers its own strip without changing the user's", async () => {
+  it("shows its own strip and keeps the user's to go back to", async () => {
     const { uri } = await human.call("openFile", { path: filePath });
     const strip = {
       folderId: null,
@@ -293,15 +293,14 @@ describe("an agent showing files", () => {
     expect(desk.scenes[0]?.pointers[0]).toMatchObject({ label: "calls", from: { quote: "two" } });
   });
 
-  it("opens a file without moving what the user is looking at", async () => {
-    const { uri } = await human.call("openFile", { path: filePath });
+  it("opens a file in the window as the user would", async () => {
+    await human.call("openFile", { path: filePath });
     const seen: string[] = [];
     authority.subscribe((event) => seen.push(event.kind));
     await callTool(mcp, "editor_open", { filePath: otherPath, line: 2 });
 
-    expect((await human.call("getEditorState", {})).activeUri).toBe(uri);
-    expect(seen).toContain("file_offered");
-    expect(seen).not.toContain("active_buffer_changed");
+    expect((await human.call("getEditorState", {})).activeUri).toContain(path.basename(otherPath));
+    expect(seen).toContain("active_buffer_changed");
   });
 });
 

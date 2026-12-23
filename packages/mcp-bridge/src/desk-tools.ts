@@ -41,7 +41,7 @@ const MarksAnswerTool = Tool.make("marks_answer", {
 
 const StripShowTool = Tool.make("strip_show", {
   description:
-    "Explain something that spans files by laying them side by side in the order you choose, with a note above each and arrows between lines in them. Use absolute paths and 1-based lines. The user's own strip stays as it is: they are offered yours, look at it when they want, and can go back. Two sheets fill the window together; with more, two are in view at a time, so put the ones that belong together next to each other. Best with two to six sheets and few pointers.",
+    "Explain something that spans files by laying them side by side in the order you choose, with a note above each and arrows between lines in them. Use absolute paths and 1-based lines. It shows in the window right away, and the user can go back to their own strip or keep yours. Two sheets fill the window together; with more, two are in view at a time, so put the ones that belong together next to each other. Best with two to six sheets and few pointers.",
   parameters: NewSceneSchema,
   success: Schema.Struct({ sceneId: Schema.String }),
   failure: McpToolFailureSchema,
@@ -111,7 +111,7 @@ export function createDeskHandlers(client: AuthorityIpcClient) {
       introduceAgent(client).pipe(
         Effect.andThen(
           Effect.tryPromise({
-            try: async () => ({ sceneId: await client.call("offerScene", scene) }),
+            try: async () => ({ sceneId: await client.call("showScene", scene) }),
             catch: toToolFailure,
           }),
         ),

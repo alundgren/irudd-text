@@ -43,6 +43,10 @@ state, layouts, and caches survive path changes.
   read the file earlier never overwrites what a later read found, and never
   touches a buffer that was closed and reopened since.
 
+### Agents
+
+Agents can see and do literally everything that a human can in the app.
+
 ### Marks, answers and strips
 
 - **The authority keeps the desk.** Strips, unsent marks, questions, answers
@@ -51,11 +55,6 @@ state, layouts, and caches survive path changes.
 - **Marks hold on to text.** A mark on text is an anchor that moves with every
   edit, whoever made it. What an agent receives is computed when it asks, from
   the text as it is then.
-- **A question goes to one agent.** An agent waits for marks in a call that
-  returns when there are some. If that agent leaves without answering, the
-  question can be asked again.
-- **Agents propose, the window decides.** An agent opening a file or laying out
-  sheets becomes an offer in the window and never changes the user's own strip.
 
 ### Simulation
 
@@ -72,8 +71,7 @@ state, layouts, and caches survive path changes.
 ### View ownership
 
 Measured layout belongs to the renderer, which publishes viewport snapshots to
-the authority so agents can inspect what is on screen. Commands distinguish
-headless document operations from operations that require an attached window.
+the authority.
 
 The window is drawn with React, and ordinary controls come from ui-sdk. The
 editor, the strip's movement, the glass, code colours and Markdown are our own,
@@ -85,9 +83,6 @@ because of a decision.
 
 - **No network listener:** The authority uses OS-level local IPC rather than a
   TCP port so browsers and remote callers cannot connect to it.
-- **Attachment is trust:** Connecting a local agent grants user-level editor
-  access (opening folders and files, reading and editing buffers, inspecting
-  view state).
 - **Isolated previews:** HTML previews run in a sandboxed frame with their own
   origin, isolated from editor privileges and local IPC. They read files only
   through a dedicated protocol that serves the folder they belong to, without
