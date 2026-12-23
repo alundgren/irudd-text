@@ -69,8 +69,9 @@ describe("making files and folders", () => {
     const folder = await authority.createFolder(inFolder(), "docs");
     expect(folder.path).toBe(inFolder("docs"));
     expect(events.at(-1)).toEqual({
-      kind: "show_in_file_list",
-      place: { uri: folder.uri, isFolder: true },
+      kind: "window_requested",
+      requestId: expect.any(String),
+      request: { kind: "show_in_file_list", place: { uri: folder.uri, isFolder: true } },
     });
   });
 

@@ -6,16 +6,15 @@ import {
   type RefObject,
 } from "react";
 import { useDesk } from "../app/desk-context.ts";
+import {
+  NARROWEST_FILES,
+  STARTING_FILES_WIDTH,
+  WIDEST_FILES,
+  withinFilesWidth,
+} from "./files-width.ts";
 
-export const STARTING_FILES_WIDTH = 246;
-const NARROWEST = 150;
-const WIDEST = 720;
 const KEY_STEP = 16;
 const KEY_DIRECTIONS: Readonly<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1 };
-
-function withinLimits(width: number): number {
-  return Math.round(Math.max(NARROWEST, Math.min(WIDEST, width)));
-}
 
 export function FilesEdge({
   panel,
@@ -26,7 +25,7 @@ export function FilesEdge({
 }): ReactNode {
   const desk = useDesk();
   const drag = useRef<{ readonly startX: number; width: number } | undefined>(undefined);
-  const setWidth = (next: number): void => desk.changeSettings({ filesWidth: withinLimits(next) });
+  const setWidth = (next: number): void => desk.changeSettings({ filesWidth: next });
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
     if (event.button === 0) {
@@ -36,7 +35,7 @@ export function FilesEdge({
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
     if (drag.current && panel.current) {
-      drag.current.width = withinLimits(width + event.clientX - drag.current.startX);
+      drag.current.width = withinFilesWidth(width + event.clientX - drag.current.startX);
       panel.current.style.width = `${drag.current.width}px`;
     }
   };
@@ -61,8 +60,8 @@ export function FilesEdge({
       role="separator"
       aria-orientation="vertical"
       aria-label="Width of the file list"
-      aria-valuemin={NARROWEST}
-      aria-valuemax={WIDEST}
+      aria-valuemin={NARROWEST_FILES}
+      aria-valuemax={WIDEST_FILES}
       aria-valuenow={width}
       tabIndex={0}
       onPointerDown={onPointerDown}

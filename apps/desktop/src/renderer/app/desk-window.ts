@@ -2,12 +2,16 @@ import type {
   AgentPresence,
   Anchor,
   AuthorityEvent,
+  DrawerPage,
+  FinderPage,
   FolderFiles,
   PersistedFolderRecord,
   PlaceInFileList,
   Scene,
   SheetView,
   Strip,
+  WindowOutcome,
+  WindowRequest,
   WindowSettings,
 } from "@irudd-text/authority";
 import {
@@ -22,6 +26,7 @@ import { flushSync } from "react-dom";
 import type { DesktopBridge } from "../../ipc.contract.ts";
 import { FolderTree } from "../file-tree/folder-tree.ts";
 import { fileNameOf, firstViewOf, hasNoText, uriInFolder } from "../files/file-names.ts";
+import { withinFilesWidth } from "../files/files-width.ts";
 import { FindInSheet } from "../find/find-in-sheet.ts";
 import { Glass, markAnswered, sheetOfAnswer } from "../glass/glass.ts";
 import { boxAround } from "../glass/mark-geometry.ts";
@@ -64,8 +69,13 @@ const MOST_STEPS_BACK = 50;
 const EVEN_SHARE = 0.5;
 const FIRST_SETTINGS: WindowSettings = { textSize: 14, calmMotion: false, filesOpen: true };
 
-export type DrawerPage = "agent" | "unsaved" | "folders" | "settings" | "keys";
-export type FinderPage = "files" | "text";
+export const SMALLEST_TEXT = 10;
+export const LARGEST_TEXT = 24;
+
+export type WindowRequestRunner = (
+  desk: DeskWindow,
+  request: WindowRequest,
+) => Promise<WindowOutcome>;
 
 export interface Naming {
   readonly kind: "file" | "folder" | "rename";
@@ -127,6 +137,9 @@ export class DeskWindow {
   readonly session: DesktopSession;
   readonly find: FindInSheet;
   readonly tree: FolderTree;
+  private readonly runRequest: WindowRequestRunner;
+  private readonly started = Promise.withResolvers<void>();
+  private lastShown: Promise<void> = Promise.resolve();
   private ownStrip: StripState | undefined;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private isSwitchingFolder = false;
@@ -141,8 +154,9 @@ export class DeskWindow {
   private readonly pinching = new Pinch();
   private readonly scrolledTo = new Map<DocumentUri, ReadonlyMap<string, number>>();
 
-  constructor(bridge: DesktopBridge) {
+  constructor(bridge: DesktopBridge, runRequest: WindowRequestRunner) {
     this.bridge = bridge;
+    this.runRequest = runRequest;
     this.surfaces = new TextSurfaces({
       textSize: FIRST_SETTINGS.textSize,
       onTextChange: (uri, change) => {
@@ -158,8 +172,8 @@ export class DeskWindow {
       scrollerAt: (clientX, clientY) => this.panes.containing(clientX, clientY),
       showAsPicture: (uri, isPicture) => this.showAsPicture(uri, isPicture),
       isCalm: () => this.state.get().settings.calmMotion,
-      onDropped: (uri, target) => this.dropped(uri, target),
-      onResized: (uri, size) => this.resized(uri, size),
+      onDropped: (uri, target) => this.arrangeSheet(uri, target),
+      onResized: (uri, size) => this.resizeSheet(uri, size),
     });
     this.glass = new Glass({
       bridge,
@@ -214,6 +228,7 @@ export class DeskWindow {
     await this.restoreStrip(desk.strip, activeUri, unnamed);
     this.state.patch({ isReady: true });
     this.restored();
+    this.started.resolve();
   }
 
   openPath(path: string, target: JumpTarget = {}): Promise<void> {
@@ -304,6 +319,19 @@ export class DeskWindow {
   activateSheet(uri: DocumentUri): void {
     this.strip.set(activate(this.strip.get(), uri));
     this.session.makeActive(uri);
+  }
+
+  showText(uri: DocumentUri): boolean {
+    const sheet = sheetAt(this.strip.get(), uri);
+    if (!sheet || !this.surfaces.at(uri)) {
+      return false;
+    }
+    if (sheet.view === "preview") {
+      this.changeView(uri, "text");
+    } else if (this.stage.isOverview) {
+      this.stage.show(uri);
+    }
+    return true;
   }
 
   focusText(uri: DocumentUri): void {
@@ -463,10 +491,13 @@ export class DeskWindow {
   }
 
   changeSettings(change: Partial<WindowSettings>): void {
-    const settings = { ...this.state.get().settings, ...change };
+    const wanted = { ...this.state.get().settings, ...change };
+    const textSize = Math.max(SMALLEST_TEXT, Math.min(LARGEST_TEXT, wanted.textSize));
+    const filesWidth = wanted.filesWidth && withinFilesWidth(wanted.filesWidth);
+    const settings = { ...wanted, textSize, filesWidth };
     this.state.patch({ settings });
     if (change.textSize !== undefined) {
-      this.surfaces.setTextSize(change.textSize);
+      this.surfaces.setTextSize(textSize);
       this.stage.relayout();
       this.panes.moved();
     }
@@ -646,7 +677,7 @@ export class DeskWindow {
     }
   }
 
-  private dropped(uri: DocumentUri, target: DropTarget): void {
+  arrangeSheet(uri: DocumentUri, target: DropTarget): void {
     const before = this.strip.get();
     if (target.kind === "off") {
       this.requestClose(uri);
@@ -680,7 +711,7 @@ export class DeskWindow {
     });
   }
 
-  private resized(uri: DocumentUri, size: NewSize): void {
+  resizeSheet(uri: DocumentUri, size: NewSize): void {
     const strip = this.strip.get();
     this.rearrange(
       uri,
@@ -778,7 +809,7 @@ export class DeskWindow {
     if (this.restoresUnderWay > 0) {
       this.askedWhileRestoring = { uri, target };
     } else {
-      void this.session.mountBuffer(uri, target);
+      this.lastShown = this.session.mountBuffer(uri, target);
     }
   }
 
@@ -787,16 +818,25 @@ export class DeskWindow {
     const asked = this.askedWhileRestoring;
     if (this.restoresUnderWay === 0 && asked) {
       this.askedWhileRestoring = undefined;
-      void this.session.mountBuffer(asked.uri, asked.target);
+      this.lastShown = this.session.mountBuffer(asked.uri, asked.target);
     }
   }
 
-  private async showInFileList(place: PlaceInFileList): Promise<void> {
+  private async answerRequest(requestId: string, request: WindowRequest): Promise<void> {
+    await this.started.promise;
     await this.lastFolderSwitch;
+    await this.lastShown;
+    const outcome = await this.runRequest(this, request).catch((error: unknown) => ({
+      problem: error instanceof Error ? error.message : String(error),
+    }));
+    await this.saveStripNow();
+    await this.bridge.windowAnswered({ requestId, outcome });
+  }
+
+  showInFileList(place: PlaceInFileList): void {
     const { folder } = this.state.get();
     if (!folder || !isInFolder(place.uri, folder.rootUri)) {
-      this.reportProblem(`${fileNameOf(place.uri)} is not in the open folder.`);
-      return;
+      throw new Error(`${fileNameOf(place.uri)} is not in the open folder.`);
     }
     if (!this.state.get().settings.filesOpen) {
       this.changeSettings({ filesOpen: true });
@@ -921,8 +961,8 @@ export class DeskWindow {
       case "entry_deleted":
         this.entryDeleted(event.entryUri);
         return;
-      case "show_in_file_list":
-        void this.showInFileList(event.place);
+      case "window_requested":
+        void this.answerRequest(event.requestId, event.request).catch(() => undefined);
         return;
       case "agent_presence":
         this.state.patch({ presence: event.presence });

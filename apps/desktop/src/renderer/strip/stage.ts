@@ -15,6 +15,7 @@ import {
   type Moving,
 } from "./motion.ts";
 import { SheetInHand, type HandPoint } from "./sheet-in-hand.ts";
+import { nextPaint } from "../shared/next-paint.ts";
 import { SidewaysWheel } from "./sideways-wheel.ts";
 import { StandingSheet, type LaidOutAt, type Stance } from "./standing-sheet.ts";
 import {
@@ -242,6 +243,12 @@ export class Stage {
     return () => {
       this.frameListeners.delete(listener);
     };
+  }
+
+  async whenStill(): Promise<void> {
+    do {
+      await nextPaint();
+    } while (this.frameRequest !== undefined);
   }
 
   wake(): void {

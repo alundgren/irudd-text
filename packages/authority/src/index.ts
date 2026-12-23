@@ -8,7 +8,6 @@ export {
   type FolderFiles,
   type OpenBufferSummary,
   type OpenFileResult,
-  type PlaceInFileList,
   type ReadDirectoryResult,
   type SaveBufferResult,
 } from "./authority/authority-service.ts";
@@ -61,11 +60,13 @@ export {
   BufferReadResultSchema,
   DirectoryEntrySchema,
   EntryOnDiskSchema,
+  FolderFilesSchema,
   FolderRecordSchema,
   FolderSearchResultSchema,
   OpenBufferSummarySchema,
   OpenFileResultSchema,
   ReadDirectoryResultSchema,
+  UnsavedWorkSchema,
   ViewportSnapshotSchema,
   type AuthorityCalls,
   type AuthorityParams,
@@ -97,7 +98,9 @@ export {
   DocumentUriSchema,
   NewSceneSchema,
   QuestionForAgentSchema,
+  QuestionSchema,
   StripSchema,
+  WindowSettingsSchema,
   type AgentPresence,
   type Anchor,
   type Answer,
@@ -112,5 +115,14 @@ export {
   type Strip,
   type WindowSettings,
 } from "./desk/desk-schemas.ts";
+export {
+  WindowActionSchema,
+  type DrawerPage,
+  type FinderPage,
+  type PlaceInFileList,
+  type WindowAction,
+  type WindowOutcome,
+  type WindowRequest,
+} from "./desk/window-actions.ts";
 export { RecoveryStore, type PersistedRecoveryBuffer } from "./persistence/recovery-store.ts";
 export { StateDatabase } from "./persistence/state-database.ts";

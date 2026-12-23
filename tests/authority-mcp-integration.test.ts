@@ -282,8 +282,12 @@ describe("MCP stdio bridge lifecycle", () => {
       const tools = (listed.result?.["tools"] as { readonly name: string }[]) ?? [];
       expect(tools.map((tool) => tool.name).sort()).toEqual([
         "buffer_edit",
+        "buffer_history",
+        "buffer_new",
         "buffer_read",
+        "buffer_resolve_conflict",
         "buffer_save",
+        "buffer_save_as",
         "directory_read",
         "editor_open",
         "editor_state",
@@ -292,10 +296,16 @@ describe("MCP stdio bridge lifecycle", () => {
         "file_create",
         "file_list_show",
         "folder_create",
+        "folder_files",
         "folder_search",
         "marks_answer",
         "marks_wait",
+        "marks_wipe",
         "strip_show",
+        "unsaved_discard",
+        "unsaved_list",
+        "window_act",
+        "window_look",
       ]);
 
       const offlineState = await callTool(mcp, "editor_state");

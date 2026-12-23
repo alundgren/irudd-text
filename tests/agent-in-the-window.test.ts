@@ -94,6 +94,77 @@ describe("an agent using the window", () => {
     await sheet("second.txt").waitFor();
   });
 
+  it("arranges, reads, marks and closes files as a person does by hand", async () => {
+    const one = path.join(root, "one", "first.txt");
+    const two = path.join(root, "two", "other", "third.txt");
+    const first = (await ask("editor_open", { filePath: one }))["file"] as { uri: string };
+    await ask("window_act", { action: { kind: "keep", uri: first.uri } });
+    const third = (await ask("editor_open", { filePath: two }))["file"] as { uri: string };
+    const act = (action: Record<string, unknown>) => ask("window_act", { action });
+    const strip = async () =>
+      ((await ask("editor_state"))["strip"] as { uri: string; shareWithNext?: number }[]).map(
+        ({ uri, shareWithNext }) => [path.basename(uri), shareWithNext],
+      );
+
+    await act({ kind: "move", uri: third.uri, after: null });
+    expect(await strip()).toEqual([
+      ["third.txt", undefined],
+      ["first.txt", undefined],
+    ]);
+    await act({
+      kind: "put_beside",
+      uri: third.uri,
+      beside: first.uri,
+      side: "right",
+      share: 0.3,
+    });
+    expect(await strip()).toEqual([
+      ["first.txt", 0.7],
+      ["third.txt", undefined],
+    ]);
+
+    await act({ kind: "select", uri: first.uri, line: 2, column: 2, endLine: 2, endColumn: 4 });
+    await expect
+      .poll(async () => (await ask("editor_state"))["viewport"])
+      .toMatchObject({ uri: first.uri, selection: { anchor: 7, head: 9 } });
+    await act({ kind: "find", uri: first.uri, text: "alpha" });
+    await page.getByRole("textbox", { name: "Find in this file" }).waitFor();
+    await act({ kind: "find", uri: first.uri, text: null });
+
+    await act({ kind: "mark", uri: first.uri, line: 2, words: "Why beta?" });
+    await act({ kind: "send_marks", message: "Look here" });
+    const { question } = (await ask("marks_wait", { waitSeconds: 5 })) as {
+      question: { questionId: string; marks: { startLine: number; words: string }[] };
+    };
+    expect(question.marks).toMatchObject([{ startLine: 2, endLine: 2, words: "Why beta?" }]);
+    await ask("marks_wipe", { questionId: question.questionId });
+    expect((await ask("editor_state"))["questions"]).toEqual([]);
+
+    await act({ kind: "overview", isShown: true });
+    const { picturePath } = (await ask("window_look")) as { picturePath: string };
+    expect((await fs.stat(picturePath)).size).toBeGreaterThan(0);
+    await act({ kind: "overview", isShown: false });
+
+    await act({ kind: "drawer", page: "settings" });
+    await page.getByRole("dialog", { name: "Drawer" }).waitFor();
+    await act({ kind: "drawer", page: null });
+    await act({ kind: "change_settings", settings: { textSize: 99 } });
+    expect((await ask("editor_state"))["settings"]).toMatchObject({ textSize: 24 });
+
+    const made = (await ask("buffer_new", { text: "draft" })) as { uri: string };
+    const refusal = await callTool(mcp, "window_act", { action: { kind: "close", uri: made.uri } });
+    expect(refusal.result?.["isError"]).toBe(true);
+    const taken = await callTool(mcp, "buffer_save_as", { uri: made.uri, path: one });
+    expect(taken.result?.["isError"]).toBe(true);
+    const saved = (await ask("buffer_save_as", {
+      uri: made.uri,
+      path: path.join(root, "one", "named.txt"),
+    })) as { uri: string };
+    await act({ kind: "close", uri: saved.uri });
+    await act({ kind: "close", uri: first.uri });
+    expect(await strip()).toEqual([["third.txt", undefined]]);
+  });
+
   it("is told apart from no agent, and connecting one stays clear of the window's buttons", async () => {
     await mcp.close();
     await page.getByRole("button", { name: "Connect an agent" }).click();

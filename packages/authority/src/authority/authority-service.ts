@@ -46,6 +46,7 @@ import {
   findEntryOnDisk,
   findNewPlace,
   renameOnDisk,
+  requireNothingAt,
   type EntryOnDisk,
 } from "../fs/entry-changes.ts";
 import {
@@ -73,6 +74,12 @@ import type {
   UnsavedWork,
 } from "../ipc/authority-api.ts";
 import { Desk } from "../desk/desk.ts";
+import {
+  WindowRequests,
+  type WindowAction,
+  type WindowOutcome,
+  type WindowRequest,
+} from "../desk/window-actions.ts";
 import { DeskStore } from "../persistence/desk-store.ts";
 import { FolderStore } from "../persistence/folder-store.ts";
 import { RecoveryStore } from "../persistence/recovery-store.ts";
@@ -111,7 +118,6 @@ export type {
   FolderFiles,
   OpenBufferSummary,
   OpenFileResult,
-  PlaceInFileList,
   ReadDirectoryResult,
   SaveBufferResult,
 } from "./authority-types.ts";
@@ -199,6 +205,9 @@ export class AuthorityService {
   private readonly movedUris = new Map<DocumentUri, DocumentUri>();
   private activeUri: DocumentUri | undefined;
   private windowAttached = false;
+  private readonly windowRequests = new WindowRequests((requestId, request) =>
+    this.emit({ kind: "window_requested", requestId, request }),
+  );
   private viewport: ViewportSnapshot | undefined;
 
   constructor(options: AuthorityOptions) {
@@ -316,7 +325,8 @@ export class AuthorityService {
   async createFolder(folderPath: string, name: string): Promise<EntryOnDisk> {
     const created = await this.run(createFolderOnDisk(folderPath, name));
     if (this.windowAttached) {
-      this.emit({ kind: "show_in_file_list", place: { uri: created.uri, isFolder: true } });
+      const place = { uri: created.uri, isFolder: true };
+      this.askWindow({ kind: "show_in_file_list", place }).catch(() => undefined);
     }
     return created;
   }
@@ -485,31 +495,65 @@ export class AuthorityService {
     this.emit({ kind: "entry_deleted", entryUri });
   }
 
-  showInFileList(targetPath: string): Promise<void> {
-    return this.run(
+  async showInFileList(targetPath: string): Promise<void> {
+    const place = await this.run(
       resolveFileTarget(targetPath).pipe(
         Effect.flatMap((filePath) =>
           Effect.tryPromise({ try: () => fs.stat(filePath), catch: toFileError }).pipe(
-            Effect.flatMap((stats) => this.askWindowToShow(filePath, stats.isDirectory())),
+            Effect.map((stats) => ({
+              uri: filePathToDocumentUri(filePath),
+              isFolder: stats.isDirectory(),
+            })),
           ),
         ),
       ),
     );
+    await this.askWindow({ kind: "show_in_file_list", place });
   }
 
-  private askWindowToShow(
-    filePath: string,
-    isFolder: boolean,
-  ): Effect.Effect<void, AuthorityError> {
-    if (!this.windowAttached) {
-      return Effect.fail(
-        new AuthorityError({ code: "invalid_target", message: "No window is open to show it in." }),
-      );
+  async actInWindow(action: WindowAction): Promise<void> {
+    await this.askWindow(this.withCurrentUris(action));
+  }
+
+  async takeWindowPicture(): Promise<string> {
+    const { picturePath } = await this.askWindow({ kind: "take_picture" });
+    if (picturePath === undefined) {
+      throw new AuthorityError({
+        code: "window_refused",
+        message: "The window could not be pictured.",
+      });
     }
-    return Effect.sync(() => {
-      const place = { uri: filePathToDocumentUri(filePath), isFolder };
-      this.emit({ kind: "show_in_file_list", place });
-    });
+    return picturePath;
+  }
+
+  windowAnswered(requestId: string, outcome: WindowOutcome): void {
+    this.windowRequests.finish(requestId, outcome);
+  }
+
+  private withCurrentUris(action: WindowAction): WindowAction {
+    if (action.kind === "put_beside") {
+      return {
+        ...action,
+        uri: this.resolveBufferUri(action.uri),
+        beside: this.resolveBufferUri(action.beside),
+      };
+    }
+    if (action.kind === "move") {
+      return {
+        ...action,
+        uri: this.resolveBufferUri(action.uri),
+        after: action.after && this.resolveBufferUri(action.after),
+      };
+    }
+    return "uri" in action ? { ...action, uri: this.resolveBufferUri(action.uri) } : action;
+  }
+
+  private askWindow(request: WindowRequest): Promise<WindowOutcome> {
+    return this.windowAttached
+      ? this.windowRequests.ask(request)
+      : Promise.reject(
+          new AuthorityError({ code: "invalid_target", message: "No window is open." }),
+        );
   }
 
   watchDirectory(directoryPath: string, rootPath?: string): Promise<{ readonly path: string }> {
@@ -672,9 +716,14 @@ export class AuthorityService {
     this.agentsUsingBuffer.set(uri, agents.add(actorId));
   }
 
-  saveUntitledAs(uri: DocumentUri, targetPath: string): Promise<OpenFileResult> {
+  saveUntitledAs(
+    uri: DocumentUri,
+    targetPath: string,
+    { mayReplace = true }: { readonly mayReplace?: boolean | undefined } = {},
+  ): Promise<OpenFileResult> {
     return this.run(
       resolveFileTarget(targetPath).pipe(
+        Effect.tap((filePath) => (mayReplace ? Effect.void : requireNothingAt(filePath))),
         Effect.flatMap((filePath) => this.writeUntitledTo(uri, filePath)),
       ),
     ).then((filePath) => this.openFile(filePath));
@@ -877,6 +926,7 @@ export class AuthorityService {
   detachWindow(): void {
     this.windowAttached = false;
     this.viewport = undefined;
+    this.windowRequests.close();
   }
 
   getEditorState(): EditorStateSnapshot {

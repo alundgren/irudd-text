@@ -13,6 +13,7 @@ import {
   StripSchema,
   WindowSettingsSchema,
 } from "../desk/desk-schemas.ts";
+import { WindowActionSchema, WindowOutcomeSchema } from "../desk/window-actions.ts";
 
 export interface AuthorityCall<Params, Result> {
   readonly params: Schema.Decoder<Params>;
@@ -86,7 +87,7 @@ export const EntryOnDiskSchema = Schema.Struct({
 
 const NewEntryParamsSchema = Schema.Struct({ folderPath: Schema.String, name: Schema.String });
 
-const FolderFilesSchema = Schema.Struct({
+export const FolderFilesSchema = Schema.Struct({
   paths: Schema.Array(Schema.String),
   truncated: Schema.Boolean,
 });
@@ -196,7 +197,7 @@ const StructuredBufferEditSchema = Schema.Union([
   }),
 ]);
 
-const UnsavedWorkSchema = Schema.Struct({
+export const UnsavedWorkSchema = Schema.Struct({
   uri: DocumentUriSchema,
   unsavedSinceMs: Schema.Number,
   isOpen: Schema.Boolean,
@@ -286,6 +287,21 @@ const AUTHORITY_CALLS = {
     result: Schema.Void,
     run: (authority, { path }) => authority.showInFileList(path),
   }),
+  actInWindow: defineCall({
+    params: WindowActionSchema,
+    result: Schema.Void,
+    run: (authority, action) => authority.actInWindow(action),
+  }),
+  takeWindowPicture: defineCall({
+    params: Schema.Struct({}),
+    result: Schema.String,
+    run: (authority) => authority.takeWindowPicture(),
+  }),
+  windowAnswered: defineCall({
+    params: Schema.Struct({ requestId: Schema.String, outcome: WindowOutcomeSchema }),
+    result: Schema.Void,
+    run: (authority, { requestId, outcome }) => authority.windowAnswered(requestId, outcome),
+  }),
   listFolderFiles: defineCall({
     params: Schema.Struct({ path: Schema.String, limit: Schema.optional(Schema.Number) }),
     result: FolderFilesSchema,
@@ -356,9 +372,14 @@ const AUTHORITY_CALLS = {
     run: (authority, { uri }) => authority.leaveBuffer(uri),
   }),
   saveUntitledAs: defineCall({
-    params: Schema.Struct({ uri: DocumentUriSchema, path: Schema.String }),
+    params: Schema.Struct({
+      uri: DocumentUriSchema,
+      path: Schema.String,
+      mayReplace: Schema.optional(Schema.Boolean),
+    }),
     result: OpenFileResultSchema,
-    run: (authority, { uri, path }) => authority.saveUntitledAs(uri, path),
+    run: (authority, { uri, path, mayReplace }) =>
+      authority.saveUntitledAs(uri, path, { mayReplace }),
   }),
   listUnsavedWork: defineCall({
     params: Schema.Struct({}),

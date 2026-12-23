@@ -104,6 +104,19 @@ export const findEntryOnDisk = Effect.fnUntraced(function* (
   return entryAt(stats.isSymbolicLink() ? ownPath : canonicalizeFilePath(ownPath));
 });
 
+export function requireNothingAt(entryPath: string): Effect.Effect<void, AuthorityError> {
+  return Effect.promise(() =>
+    fs.lstat(entryPath).then(
+      () => true,
+      () => false,
+    ),
+  ).pipe(
+    Effect.flatMap((isThere) =>
+      isThere ? Effect.fail(alreadyExists(path.basename(entryPath))) : Effect.void,
+    ),
+  );
+}
+
 async function isTaken(fromPath: string, toPath: string): Promise<boolean> {
   const there = await fs.lstat(toPath, { bigint: true }).catch(() => undefined);
   if (!there) {

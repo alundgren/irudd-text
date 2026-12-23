@@ -8,7 +8,7 @@ import {
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import type { ReactNode } from "react";
 import { useDesk, useDeskState } from "../app/desk-context.ts";
-import type { DrawerPage } from "../app/desk-window.ts";
+import type { DrawerPage } from "@irudd-text/authority";
 import { Icon } from "../shared/Icon.tsx";
 import { AgentPage } from "./AgentPage.tsx";
 import { FoldersPage } from "./FoldersPage.tsx";

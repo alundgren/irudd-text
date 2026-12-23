@@ -10,19 +10,20 @@ import {
   FolderRecordSchema,
   FolderSearchResultSchema,
   OpenBufferSummarySchema,
-  OpenFileResultSchema,
   ReadDirectoryResultSchema,
   StripSchema,
+  WindowSettingsSchema,
+  QuestionSchema,
   ViewportSnapshotSchema,
   type AuthorityIpcClient,
-  type AuthorityResult,
 } from "@irudd-text/authority";
 import { DESK_TOOLS, createDeskHandlers, introduceAgent } from "./desk-tools.ts";
+import { OpenedFileSchema, withoutSelection } from "./opened-file.ts";
+import { TEXT_TOOLS, createTextHandlers } from "./text-tools.ts";
 import { McpToolFailureSchema, toToolFailure } from "./tool-failure.ts";
+import { WINDOW_TOOLS, createWindowHandlers } from "./window-tools.ts";
 
 const DEFAULT_DIRECTORY_READ_LIMIT = 500;
-
-const OpenedFileSchema = OpenFileResultSchema.mapFields(Struct.omit(["selection"]));
 
 const EditorOpenTool = Tool.make("editor_open", {
   description:
@@ -171,7 +172,7 @@ const BufferSaveTool = Tool.make("buffer_save", {
 
 const EditorStateTool = Tool.make("editor_state", {
   description:
-    "Inspect open folders, open buffers, active buffer URI, the user's strip (the files laid side by side in their window, in order; a sheet with shareWithNext fills the window together with the one after it), and the attached window viewport snapshot (what the human currently sees on screen).",
+    "Inspect open folders, open buffers, active buffer URI, the user's strip (the files laid side by side in their window, in order; a sheet with shareWithNext fills the window together with the one after it), the attached window viewport snapshot (the text the human currently sees on screen), the marks the user sent with their answers, and the window settings. window_look takes a picture of it all.",
   parameters: Tool.EmptyParams,
   success: Schema.Struct({
     folders: Schema.Array(FolderRecordSchema),
@@ -180,6 +181,8 @@ const EditorStateTool = Tool.make("editor_state", {
     windowAttached: Schema.Boolean,
     viewport: Schema.optionalKey(ViewportSnapshotSchema),
     strip: Schema.optionalKey(Schema.Array(StripSchema.fields.sheets.value)),
+    questions: Schema.Array(QuestionSchema.mapFields(Struct.omit(["picturePaths"]))),
+    settings: Schema.NullOr(WindowSettingsSchema),
   }),
   failure: McpToolFailureSchema,
 }).annotate(Tool.Readonly, true);
@@ -197,15 +200,10 @@ export const EditorMcpToolkit = Toolkit.make(
   BufferEditTool,
   BufferSaveTool,
   EditorStateTool,
+  ...TEXT_TOOLS,
+  ...WINDOW_TOOLS,
   ...DESK_TOOLS,
 );
-
-function withoutSelection({
-  selection: _selection,
-  ...file
-}: AuthorityResult<"openFile">): typeof OpenedFileSchema.Type {
-  return file;
-}
 
 function handleEditorOpen(
   client: AuthorityIpcClient,
@@ -301,6 +299,8 @@ export function createEditorMcpRegistrations(
       Effect.andThen(Effect.tryPromise({ try: work, catch: toToolFailure })),
     );
   const handlers = EditorMcpToolkit.toLayer({
+    ...createTextHandlers(client),
+    ...createWindowHandlers(client),
     ...createDeskHandlers(client),
 
     editor_open: (params) =>
@@ -375,11 +375,14 @@ export function createEditorMcpRegistrations(
       Effect.tryPromise({
         try: async () => {
           const snapshot = await client.call("getEditorState", {});
+          const { questions, settings } = await client.call("loadDesk", {});
           return {
             folders: [...snapshot.folders],
             buffers: [...snapshot.buffers],
             ...(snapshot.activeUri ? { activeUri: snapshot.activeUri } : {}),
             windowAttached: snapshot.windowAttached,
+            questions: questions.map(({ picturePaths: _paths, ...question }) => question),
+            settings,
             ...(snapshot.strip ? { strip: snapshot.strip.sheets } : {}),
             ...(snapshot.viewport
               ? {

@@ -1,6 +1,5 @@
 import type { MenuAction } from "../../ipc.contract.ts";
-import { previewKindOf } from "../files/file-names.ts";
-import { neighbourOf, sheetAt } from "../strip/strip-model.ts";
+import { neighbourOf } from "../strip/strip-model.ts";
 import type { DeskWindow } from "./desk-window.ts";
 
 const FIELD_ACTIONS: ReadonlySet<MenuAction> = new Set(["undo", "redo", "selectAll"]);
@@ -15,17 +14,9 @@ function belongsToField(action: MenuAction): boolean {
 
 function find(desk: DeskWindow): void {
   const { activeUri } = desk.strip.get();
-  const sheet = sheetAt(desk.strip.get(), activeUri);
-  if (!sheet || !desk.surfaces.at(sheet.uri)) {
-    return;
+  if (activeUri !== undefined && desk.showText(activeUri)) {
+    desk.find.open(activeUri);
   }
-  if (sheet.view === "preview" && previewKindOf(sheet.uri) !== undefined) {
-    desk.changeView(sheet.uri, "text");
-  }
-  if (desk.stage.isOverview) {
-    desk.stage.show(sheet.uri);
-  }
-  desk.find.open(sheet.uri);
 }
 
 function goToNeighbour(desk: DeskWindow, step: 1 | -1): void {

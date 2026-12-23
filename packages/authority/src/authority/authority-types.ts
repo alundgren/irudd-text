@@ -1,6 +1,7 @@
 import type { ActorId, DocumentUri, FileMove, SelectionRange, TextChange } from "@irudd-text/core";
 import type { DiskFiles, WatchFile } from "../fs/file-io.ts";
 import type { AgentPresence, Question, Scene } from "../desk/desk-schemas.ts";
+import type { WindowRequest } from "../desk/window-actions.ts";
 import type { PersistedFolderRecord } from "../ipc/authority-api.ts";
 
 export type {
@@ -13,11 +14,6 @@ export type {
   ReadDirectoryResult,
   SaveBufferResult,
 } from "../ipc/authority-api.ts";
-
-export interface PlaceInFileList {
-  readonly uri: DocumentUri;
-  readonly isFolder: boolean;
-}
 
 export type AuthorityEvent =
   | {
@@ -75,7 +71,11 @@ export type AuthorityEvent =
       readonly folders: readonly PersistedFolderRecord[];
     }
   | { readonly kind: "entry_deleted"; readonly entryUri: DocumentUri }
-  | { readonly kind: "show_in_file_list"; readonly place: PlaceInFileList }
+  | {
+      readonly kind: "window_requested";
+      readonly requestId: string;
+      readonly request: WindowRequest;
+    }
   | { readonly kind: "agent_presence"; readonly presence: AgentPresence }
   | { readonly kind: "question_changed"; readonly question: Question }
   | { readonly kind: "question_removed"; readonly questionId: string }

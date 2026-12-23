@@ -47,7 +47,19 @@ const StripShowTool = Tool.make("strip_show", {
   failure: McpToolFailureSchema,
 });
 
-export const DESK_TOOLS = [MarksWaitTool, MarksAnswerTool, StripShowTool] as const;
+const MarksWipeTool = Tool.make("marks_wipe", {
+  description:
+    "Remove sent marks and their answers from the window. editor_state lists them as questions. With markIds only those marks go, with answerId only that answer, and otherwise the whole question.",
+  parameters: Schema.Struct({
+    questionId: Schema.String,
+    markIds: Schema.optionalKey(Schema.Array(Schema.String)),
+    answerId: Schema.optionalKey(Schema.String),
+  }),
+  success: Schema.Struct({ wiped: Schema.Literal(true) }),
+  failure: McpToolFailureSchema,
+});
+
+export const DESK_TOOLS = [MarksWaitTool, MarksAnswerTool, MarksWipeTool, StripShowTool] as const;
 
 export function introduceAgent(client: AuthorityIpcClient): Effect.Effect<void> {
   return Effect.gen(function* () {
@@ -103,6 +115,31 @@ export function createDeskHandlers(client: AuthorityIpcClient) {
         try: async () => {
           await client.call("answerQuestion", { questionId, answers, isDone: isDone ?? true });
           return { shown: true as const };
+        },
+        catch: toToolFailure,
+      }),
+
+    marks_wipe: ({
+      questionId,
+      markIds,
+      answerId,
+    }: {
+      readonly questionId: string;
+      readonly markIds?: readonly string[];
+      readonly answerId?: string;
+    }) =>
+      Effect.tryPromise({
+        try: async () => {
+          if (answerId !== undefined) {
+            await client.call("wipeAnswer", { questionId, answerId });
+          }
+          if (markIds !== undefined) {
+            await client.call("wipeMarks", { questionId, markIds });
+          }
+          if (answerId === undefined && markIds === undefined) {
+            await client.call("wipeQuestion", { questionId });
+          }
+          return { wiped: true as const };
         },
         catch: toToolFailure,
       }),

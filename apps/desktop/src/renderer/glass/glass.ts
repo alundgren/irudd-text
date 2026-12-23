@@ -32,6 +32,7 @@ export interface FinishedDrawing {
   readonly tool: MarkTool;
   readonly points: readonly Point[];
   readonly grid: TextGrid | undefined;
+  readonly words?: string | undefined;
   readonly sourceLines?: { readonly from: number; readonly to: number } | undefined;
   readonly blockTop?: number | undefined;
   readonly pageWidth?: number | undefined;
@@ -94,10 +95,10 @@ export class Glass {
       kind: drawing.tool,
       space: drawing.space,
       uri: drawing.uri,
-      words: "",
+      words: drawing.words ?? "",
       ...this.placeDrawing(drawing),
     };
-    const needsWords = mark.kind === "text" || mark.kind === "box";
+    const needsWords = drawing.words === undefined && (mark.kind === "text" || mark.kind === "box");
     this.state.patch({
       drafts: [...drafts, mark],
       writingMarkId: needsWords ? mark.markId : undefined,

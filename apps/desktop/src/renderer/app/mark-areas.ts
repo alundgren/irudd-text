@@ -1,14 +1,9 @@
 import type { DocumentUri } from "@irudd-text/core";
 import type { PictureArea } from "../../ipc.contract.ts";
 import type { Panes } from "../glass/panes.ts";
+import { nextPaint } from "../shared/next-paint.ts";
 
 const SMALLEST_AREA = 40;
-
-function nextPaint(): Promise<void> {
-  return new Promise((resolve) => {
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-  });
-}
 
 export async function areasOfMarks(
   panes: Panes,

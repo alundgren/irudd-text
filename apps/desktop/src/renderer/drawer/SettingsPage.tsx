@@ -1,17 +1,14 @@
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import type { ReactNode } from "react";
 import { useDesk, useDeskState } from "../app/desk-context.ts";
+import { LARGEST_TEXT, SMALLEST_TEXT } from "../app/desk-window.ts";
 import { Icon } from "../shared/Icon.tsx";
-
-const SMALLEST_TEXT = 10;
-const LARGEST_TEXT = 24;
 
 export function SettingsPage(): ReactNode {
   const desk = useDesk();
   const { textSize, calmMotion } = useDeskState((state) => state.settings);
   const changeSize = (step: number): void => {
-    const next = Math.max(SMALLEST_TEXT, Math.min(LARGEST_TEXT, textSize + step));
-    desk.changeSettings({ textSize: next });
+    desk.changeSettings({ textSize: textSize + step });
   };
   return (
     <div className="settings">

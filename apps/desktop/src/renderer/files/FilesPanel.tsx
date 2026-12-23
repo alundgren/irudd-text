@@ -2,7 +2,8 @@ import { Button } from "@ui-sdk/react/button";
 import { useRef, type ReactNode } from "react";
 import { useDesk, useDeskState, useStage } from "../app/desk-context.ts";
 import { FileTree } from "./FileTree.tsx";
-import { FilesEdge, STARTING_FILES_WIDTH } from "./FilesEdge.tsx";
+import { FilesEdge } from "./FilesEdge.tsx";
+import { STARTING_FILES_WIDTH } from "./files-width.ts";
 
 export function FilesPanel(): ReactNode {
   const desk = useDesk();

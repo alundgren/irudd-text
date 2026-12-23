@@ -3,6 +3,7 @@ import type { DocumentUri } from "@irudd-text/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { DesktopBridge } from "../apps/desktop/src/ipc.contract.ts";
 import { DeskWindow } from "../apps/desktop/src/renderer/app/desk-window.ts";
+import { runWindowRequest } from "../apps/desktop/src/renderer/app/window-requests.ts";
 import { waitForPendingWork } from "../simulation/engine/delivery-scheduler.ts";
 
 const SLOW_FILE = "file:///B/slow.txt";
@@ -87,7 +88,7 @@ async function startWindowInFolderA() {
     },
     onAuthorityLost: () => () => undefined,
   };
-  const desk = new DeskWindow(bridge as DesktopBridge);
+  const desk = new DeskWindow(bridge as DesktopBridge, runWindowRequest);
   await desk.start();
   return {
     desk,

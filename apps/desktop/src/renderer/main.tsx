@@ -4,6 +4,7 @@ import { App } from "./app/App.tsx";
 import { runCommand, stepBack } from "./app/commands.ts";
 import { DeskContext } from "./app/desk-context.ts";
 import { DeskWindow } from "./app/desk-window.ts";
+import { runWindowRequest } from "./app/window-requests.ts";
 import { menuActionForKeyChord } from "../shell-shortcuts.ts";
 import { IS_MAC } from "./shared/shortcut-text.ts";
 
@@ -15,7 +16,7 @@ const FONTS_TO_WAIT_FOR = [
 
 async function start(): Promise<void> {
   await Promise.allSettled(FONTS_TO_WAIT_FOR.map((font) => document.fonts.load(font)));
-  const desk = new DeskWindow(window.iruddDesktop);
+  const desk = new DeskWindow(window.iruddDesktop, runWindowRequest);
   window.iruddDesktop.onMenuAction((action) => runCommand(desk, action));
   const root = document.querySelector("#app");
   if (!root) {

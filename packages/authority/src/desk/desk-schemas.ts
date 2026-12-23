@@ -5,6 +5,8 @@ export const DocumentUriSchema = Schema.String.pipe(
   Schema.refine(isDocumentUri, { message: "Expected a document URI such as file:///folder/a.txt" }),
 );
 
+export const LineNumberSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
+
 const PointSchema = Schema.Struct({ x: Schema.Number, y: Schema.Number });
 
 const AnchorSchema = Schema.Struct({ from: Schema.Number, to: Schema.Number });

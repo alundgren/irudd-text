@@ -89,6 +89,7 @@ export const FORWARDED_AUTHORITY_METHODS = [
   "wipeMarks",
   "wipeAnswer",
   "removeScene",
+  "windowAnswered",
 ] as const satisfies readonly (keyof AuthorityCalls)[];
 
 export const FORWARDED_AUTHORITY_CHANNEL_PREFIX = "irudd:authority:";

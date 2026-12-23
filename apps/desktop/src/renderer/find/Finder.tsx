@@ -1,4 +1,4 @@
-import type { FolderSearchResult } from "@irudd-text/authority";
+import type { FinderPage, FolderSearchResult } from "@irudd-text/authority";
 import {
   Command,
   CommandEmpty,
@@ -11,7 +11,6 @@ import {
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useDesk, useDeskState, useStrip } from "../app/desk-context.ts";
-import type { FinderPage } from "../app/desk-window.ts";
 import { pathInFolder } from "../files/file-names.ts";
 import { findByName, type NameFound } from "../files/find-by-name.ts";
 

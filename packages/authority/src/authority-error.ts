@@ -13,6 +13,7 @@ export const AuthorityErrorCodeSchema = Schema.Literals([
   "question_not_found",
   "request_cancelled",
   "trash_unavailable",
+  "window_refused",
 ]);
 
 export class AuthorityError extends Schema.TaggedError<AuthorityError>()("AuthorityError", {
