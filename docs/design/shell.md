@@ -57,6 +57,11 @@ and point at the same sheets.
   unfolds it: the open folder decides which strip you see, nothing else does.
   Finding a file by name and searching in the folder open over the desk and
   leave with your choice.
+  Making, renaming and deleting files, and copying their paths, live in its
+  right-click menu and nowhere else. A right-click on empty space is about the
+  open folder. A renamed file stays open where it is, with its unsaved text and
+  marks. Deleting goes to the system trash, so it does not ask, and a file with
+  unsaved text stays on the strip.
 - **Right, the drawer:** everything that must be reachable but not always
   visible, as a list of pages. It lies over the strip and pushes nothing. New
   features that need a place start as a page here.

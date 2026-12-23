@@ -16,6 +16,11 @@ export interface FileTreeViewOptions {
   readonly onPressFile: (uri: DocumentUri, event: PointerEvent) => void;
 }
 
+export interface TreePlace {
+  readonly path: string;
+  readonly isFolder: boolean;
+}
+
 interface PlacedRow {
   readonly row: FileTreeRow;
   readonly rowIndex: number;
@@ -107,6 +112,21 @@ export class FileTreeView {
   showRow(rowIndex: number, alignment: ScrollAlignment = "nearest"): void {
     this.revealRow(rowIndex, alignment);
     this.paint();
+  }
+
+  placeAt(target: EventTarget): TreePlace | undefined {
+    const row = this.findRenderedRow(target)?.row ?? this.findStickyHeader(target)?.row;
+    if (!row) {
+      return undefined;
+    }
+    if (row.kind === "notice") {
+      const isInRoot = row.directoryPath === this.model.getRootPath();
+      return isInRoot ? undefined : { path: row.directoryPath, isFolder: true };
+    }
+    return {
+      path: this.findClickedSegmentPath(target) ?? row.path,
+      isFolder: row.entry.kind === "directory",
+    };
   }
 
   render(): void {
@@ -493,10 +513,15 @@ export class FileTreeView {
     this.activateFocusedRow();
   }
 
+  private findStickyHeader(target: EventTarget | null): StickyHeader | undefined {
+    const element = target instanceof Element ? target.closest(".tree-row") : null;
+    return this.stickyHeaders[
+      [...this.stickyLayer.children].findIndex((child) => child === element)
+    ];
+  }
+
   private handleStickyClick(event: MouseEvent): void {
-    const element = event.target instanceof Element ? event.target.closest(".tree-row") : null;
-    const slot = [...this.stickyLayer.children].findIndex((child) => child === element);
-    const header = this.stickyHeaders[slot];
+    const header = this.findStickyHeader(event.target);
     if (!header) {
       return;
     }
@@ -504,7 +529,7 @@ export class FileTreeView {
     this.anchor = {
       row: header.row,
       rowIndex: header.rowIndex,
-      viewportTop: slot * TREE_ROW_HEIGHT_PX,
+      viewportTop: this.stickyHeaders.indexOf(header) * TREE_ROW_HEIGHT_PX,
     };
     const segmentPath = this.findClickedSegmentPath(event.target);
     if (segmentPath !== undefined && header.row.names.length > 1) {

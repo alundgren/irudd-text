@@ -1,4 +1,4 @@
-import type { DocumentUri } from "@irudd-text/core";
+import { uriAfterMove, type DocumentUri, type FileMove } from "@irudd-text/core";
 import type { AuthorityEvent } from "@irudd-text/authority";
 import type { DesktopBridge, MenuAction } from "../../ipc.contract.ts";
 import {
@@ -31,6 +31,7 @@ export interface DesktopSessionOptions {
 }
 
 interface FileBeingLoaded {
+  uri: DocumentUri;
   loaded: Promise<OpenFile | undefined>;
   readonly eventsMeanwhile: FileEvent[];
   isForgotten: boolean;
@@ -152,12 +153,13 @@ export class DesktopSession {
       return alreadyLoading.loaded;
     }
     const entry: FileBeingLoaded = {
+      uri,
       eventsMeanwhile: [],
       isForgotten: false,
       loaded: Promise.resolve(undefined),
     };
     this.loading.set(uri, entry);
-    entry.loaded = this.fetchFile(uri, entry);
+    entry.loaded = this.fetchFile(entry);
     return entry.loaded;
   }
 
@@ -216,8 +218,8 @@ export class DesktopSession {
     if (!file || token !== this.showSequence) {
       return;
     }
-    this.moveActiveTo(uri);
-    this.options.onFileShown?.(uri, jumpTarget);
+    this.moveActiveTo(file.uri);
+    this.options.onFileShown?.(file.uri, jumpTarget);
     file.jumpTo(jumpTarget ?? {});
     file.surface.focus();
     file.surface.reportViewport();
@@ -232,22 +234,22 @@ export class DesktopSession {
     }
   }
 
-  private async fetchFile(uri: DocumentUri, entry: FileBeingLoaded): Promise<OpenFile | undefined> {
+  private async fetchFile(entry: FileBeingLoaded): Promise<OpenFile | undefined> {
     try {
-      const snapshot = await this.bridge.getBufferSnapshot({ uri });
+      const snapshot = await this.bridge.getBufferSnapshot({ uri: entry.uri });
       if (!snapshot || entry.isForgotten) {
         return undefined;
       }
       const file = new OpenFile({
         bridge: this.bridge,
-        uri,
+        uri: entry.uri,
         snapshot,
         sessionPrefix: `${this.sessionPrefix}-${++this.filesOpened}`,
         mountSurface: this.options.mountSurface,
         onStatusChange: (status) => this.handleFileStatus(status),
-        isActive: () => this.activeUri === uri,
+        isActive: (uri) => this.activeUri === uri,
       });
-      this.files.set(uri, file);
+      this.files.set(entry.uri, file);
       if (this.authorityLostReason !== undefined) {
         file.loseAuthority(this.authorityLostReason);
       }
@@ -256,10 +258,30 @@ export class DesktopSession {
       }
       return file;
     } finally {
-      if (this.loading.get(uri) === entry) {
-        this.loading.delete(uri);
+      if (this.loading.get(entry.uri) === entry) {
+        this.loading.delete(entry.uri);
       }
     }
+  }
+
+  private followMove(move: FileMove): void {
+    for (const [uri, file] of this.files) {
+      const movedUri = uriAfterMove(uri, move);
+      if (movedUri !== uri) {
+        this.files.delete(uri);
+        this.files.set(movedUri, file);
+        file.moveTo(movedUri);
+      }
+    }
+    for (const [uri, entry] of this.loading) {
+      const movedUri = uriAfterMove(uri, move);
+      if (movedUri !== uri) {
+        this.loading.delete(uri);
+        this.loading.set(movedUri, entry);
+        entry.uri = movedUri;
+      }
+    }
+    this.activeUri = this.activeUri && uriAfterMove(this.activeUri, move);
   }
 
   private async askAuthority(ask: () => Promise<unknown>): Promise<void> {
@@ -309,6 +331,9 @@ export class DesktopSession {
       this.forget(event.uri);
       this.options.onFileClosed?.(event.uri);
       return;
+    }
+    if (event.kind === "entry_moved") {
+      this.followMove(event.move);
     }
     if (!("uri" in event) || event.kind === "directory_changed") {
       this.options.onOtherEvent?.(event);

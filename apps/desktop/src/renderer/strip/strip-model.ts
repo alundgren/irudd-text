@@ -1,5 +1,5 @@
 import type { SheetView, SheetWidth } from "@irudd-text/authority";
-import type { DocumentUri } from "@irudd-text/core";
+import { uriAfterMove, type DocumentUri, type FileMove } from "@irudd-text/core";
 
 const EVEN_SHARE = 0.5;
 
@@ -258,6 +258,13 @@ export function replaceSheet(
   }
   const replaced = changeSheet(strip, oldUri, (sheet) => ({ ...sheet, uri: newUri, loose: false }));
   return strip.activeUri === oldUri ? { ...replaced, activeUri: newUri } : replaced;
+}
+
+export function stripAfterMove(strip: StripState, move: FileMove): StripState {
+  return {
+    sheets: strip.sheets.map((sheet) => ({ ...sheet, uri: uriAfterMove(sheet.uri, move) })),
+    activeUri: strip.activeUri && uriAfterMove(strip.activeUri, move),
+  };
 }
 
 export function neighbourOf(

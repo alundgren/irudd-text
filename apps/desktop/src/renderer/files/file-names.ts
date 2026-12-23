@@ -33,8 +33,17 @@ export function folderPathOf(uri: DocumentUri, rootUri: DocumentUri | undefined)
   return decoded(folderUri.replace(/^file:\/\/\/(?=[A-Za-z]:)|^file:\/\//, ""));
 }
 
-export function isInFolder(uri: DocumentUri, rootUri: DocumentUri): boolean {
-  return uri.startsWith(`${rootUri.replace(/\/$/, "")}/`);
+export function lastNameIn(path: string): string {
+  return path.split(/[/\\]/).findLast((name) => name.length > 0) ?? path;
+}
+
+export function parentPathOf(path: string): string {
+  const parent = path.slice(0, path.length - lastNameIn(path).length);
+  return /^(?:[A-Za-z]:)?[/\\]$/.test(parent) ? parent : parent.slice(0, -1);
+}
+
+export function relativePathOf(path: string, rootPath: string): string {
+  return path.slice(rootPath.length).replace(/^[/\\]/, "");
 }
 
 export function pathInFolder(uri: DocumentUri, rootUri: DocumentUri | undefined): string {

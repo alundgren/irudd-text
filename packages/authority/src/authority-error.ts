@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 export const AuthorityErrorCodeSchema = Schema.Literals([
+  "already_exists",
   "buffer_not_open",
   "buffer_still_open",
   "file_not_found",
@@ -11,6 +12,7 @@ export const AuthorityErrorCodeSchema = Schema.Literals([
   "missing_tool",
   "question_not_found",
   "request_cancelled",
+  "trash_unavailable",
 ]);
 
 export class AuthorityError extends Schema.TaggedError<AuthorityError>()("AuthorityError", {

@@ -1,11 +1,12 @@
 import type { Answer, Mark, Point, Question } from "@irudd-text/authority";
-import type { ChangeSet, DocumentUri } from "@irudd-text/core";
+import type { ChangeSet, DocumentUri, FileMove } from "@irudd-text/core";
 import type { DesktopBridge, PictureArea } from "../../ipc.contract.ts";
 import { Store } from "../shared/store.ts";
 import { PAGE_WIDTH } from "../strip/strip-layout.ts";
 import {
   anchorAt,
   followText,
+  markAfterMove,
   markFollowing,
   toTextPoints,
   type MarkTool,
@@ -299,6 +300,12 @@ export class Glass {
     if (drafts.some((mark) => touchesFile(mark, uri))) {
       this.options.onMarksChanged();
     }
+  }
+
+  entryMoved(move: FileMove): void {
+    this.state.patch({
+      drafts: this.state.get().drafts.map((mark) => markAfterMove(mark, move)),
+    });
   }
 
   private placeDrawing(drawing: FinishedDrawing): Pick<Mark, "points" | "anchor" | "head"> {

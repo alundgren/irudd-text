@@ -41,6 +41,17 @@ export class FolderStore {
     });
   }
 
+  moveFolder({ folderId, rootUri, rootPath }: PersistedFolderRecord): void {
+    this.database.sqlite
+      .prepare("DELETE FROM folders WHERE root_uri = :rootUri AND folder_id <> :folderId")
+      .run({ rootUri, folderId });
+    this.database.sqlite
+      .prepare(
+        "UPDATE folders SET root_uri = :rootUri, root_path = :rootPath WHERE folder_id = :folderId",
+      )
+      .run({ folderId, rootUri, rootPath });
+  }
+
   getFolderByRootUri(rootUri: DocumentUri): PersistedFolderRecord | undefined {
     const row = this.database.sqlite
       .prepare(

@@ -54,7 +54,7 @@ interface QueuedOrderedAction {
 }
 
 export class EditorController {
-  readonly uri: DocumentUri;
+  private currentUri: DocumentUri;
   private readOnlyFlag: boolean;
   private readonly sessionPrefix: string;
   private readonly onSendEdit: (edit: OutboundLocalEdit) => void;
@@ -73,13 +73,21 @@ export class EditorController {
   private nextActionSequence = 1;
 
   constructor(options: EditorControllerOptions) {
-    this.uri = options.uri;
+    this.currentUri = options.uri;
     this.readOnlyFlag = options.readOnly ?? false;
     this.sessionPrefix = options.sessionPrefix;
     this.onSendEdit = options.onSendEdit;
     this.onRequestResync = options.onRequestResync;
     this.onTextChange = options.onTextChange ?? (() => undefined);
     this.replica = createOptimisticReplica(options.content, options.rev, options.selection);
+  }
+
+  get uri(): DocumentUri {
+    return this.currentUri;
+  }
+
+  moveTo(uri: DocumentUri): void {
+    this.currentUri = uri;
   }
 
   get readOnly(): boolean {

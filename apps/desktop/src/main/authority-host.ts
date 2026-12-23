@@ -2,8 +2,10 @@ import path from "node:path";
 import { utilityProcess, type UtilityProcess } from "electron";
 import {
   AuthorityIpcClient,
+  isMessageToHost,
   type AuthorityEvent,
   type LocalIpcEndpoint,
+  type MessageFromHost,
 } from "@irudd-text/authority";
 
 const STARTUP_TIMEOUT_MS = 10_000;
@@ -15,18 +17,26 @@ export interface AuthorityHost {
   readonly shutdown: () => Promise<void>;
 }
 
-interface ReadyMessage {
-  readonly kind: "ready";
-  readonly endpoint: LocalIpcEndpoint;
+function tellAuthority(child: UtilityProcess, message: MessageFromHost): void {
+  child.postMessage(message);
 }
 
-function isReadyMessage(value: unknown): value is ReadyMessage {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    (value as { readonly kind?: unknown }).kind === "ready" &&
-    typeof (value as { readonly endpoint?: unknown }).endpoint === "object"
-  );
+function moveToTrashWhenAsked(
+  child: UtilityProcess,
+  moveToTrash: (entryPath: string) => Promise<void>,
+): void {
+  child.on("message", (message: unknown) => {
+    if (isMessageToHost(message) && message.kind === "move_to_trash") {
+      const { requestId } = message;
+      moveToTrash(message.path).then(
+        () => tellAuthority(child, { kind: "moved_to_trash", requestId }),
+        (error: unknown) => {
+          const problem = error instanceof Error ? error.message : String(error);
+          tellAuthority(child, { kind: "moved_to_trash", requestId, problem });
+        },
+      );
+    }
+  });
 }
 
 function waitForProcessReady(child: UtilityProcess): Promise<LocalIpcEndpoint> {
@@ -34,7 +44,7 @@ function waitForProcessReady(child: UtilityProcess): Promise<LocalIpcEndpoint> {
     let settled = false;
 
     const onMessage = (message: unknown): void => {
-      if (isReadyMessage(message)) {
+      if (isMessageToHost(message) && message.kind === "ready") {
         finish(() => resolve(message.endpoint));
       }
     };
@@ -92,6 +102,7 @@ export async function startAuthorityHost(options: {
   readonly daemonEntryPath: string;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly onEvent: (event: AuthorityEvent) => void;
+  readonly moveToTrash: (entryPath: string) => Promise<void>;
   readonly onUnexpectedExit?: ((code: number) => void) | undefined;
 }): Promise<AuthorityHost> {
   const child = utilityProcess.fork(path.resolve(options.daemonEntryPath), [], {
@@ -100,6 +111,7 @@ export async function startAuthorityHost(options: {
     stdio: "pipe",
   });
 
+  moveToTrashWhenAsked(child, options.moveToTrash);
   child.stdout?.resume();
   const startupStderr: string[] = [];
   const onStartupStderr = (chunk: string): void => {
@@ -156,7 +168,7 @@ export async function startAuthorityHost(options: {
       client.close();
       const exitPromise = waitForProcessExit(child);
       try {
-        child.postMessage({ kind: "shutdown" });
+        tellAuthority(child, { kind: "shutdown" });
       } catch {
         child.kill();
       }

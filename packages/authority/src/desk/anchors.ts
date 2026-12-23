@@ -1,4 +1,11 @@
-import { createChangeSet, type ChangeSet, type Text, type TextChange } from "@irudd-text/core";
+import {
+  createChangeSet,
+  uriAfterMove,
+  type ChangeSet,
+  type FileMove,
+  type Text,
+  type TextChange,
+} from "@irudd-text/core";
 import type { Anchor, Mark, Place, Question, Scene } from "./desk-schemas.ts";
 
 const MAX_QUOTE_LENGTH = 200;
@@ -53,13 +60,14 @@ function anchorNearQuote(text: Text, anchor: Anchor, quote: string): Anchor {
 
 type MovePlace = (place: Place) => Place;
 
-function moveMark(mark: Mark, move: MovePlace): Mark {
+export function moveMark(mark: Mark, move: MovePlace): Mark {
   const head = mark.head ? move(mark.head) : undefined;
-  if (!mark.anchor) {
-    return head ? { ...mark, head } : mark;
-  }
-  const moved = move({ uri: mark.uri, anchor: mark.anchor, quote: mark.quote });
-  return { ...mark, anchor: moved.anchor, ...(head ? { head } : {}) };
+  const { uri, anchor } = move({
+    uri: mark.uri,
+    anchor: mark.anchor ?? { from: 0, to: 0 },
+    quote: mark.quote,
+  });
+  return { ...mark, uri, ...(mark.anchor ? { anchor } : {}), ...(head ? { head } : {}) };
 }
 
 export function moveQuestion(question: Question, move: MovePlace): Question {
@@ -92,6 +100,10 @@ export function followChanges(
   const changeSet = createChangeSet(baseLength, changes);
   return (place) =>
     place.uri === uri ? { ...place, anchor: mapAnchor(place.anchor, changeSet) } : place;
+}
+
+export function followFile(move: FileMove): MovePlace {
+  return (place) => ({ ...place, uri: uriAfterMove(place.uri, move) });
 }
 
 export function findAgainIn(uri: string, text: Text): MovePlace {

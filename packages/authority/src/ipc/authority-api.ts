@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { HUMAN_ACTOR_ID, type ActorId } from "@irudd-text/core";
+import type { ActorId } from "@irudd-text/core";
 import type { AuthorityService } from "../authority/authority-service.ts";
 import {
   AgentPresenceSchema,
@@ -78,6 +78,13 @@ export const ReadDirectoryResultSchema = Schema.Struct({
   truncated: Schema.Boolean,
   nextCursor: Schema.optionalKey(Schema.String),
 });
+
+export const EntryOnDiskSchema = Schema.Struct({
+  path: Schema.String,
+  uri: DocumentUriSchema,
+});
+
+const NewEntryParamsSchema = Schema.Struct({ folderPath: Schema.String, name: Schema.String });
 
 const FolderFilesSchema = Schema.Struct({
   paths: Schema.Array(Schema.String),
@@ -253,6 +260,27 @@ const AUTHORITY_CALLS = {
     run: (authority, { path, ...options }, _actorId, signal) =>
       authority.readDirectory(path, options, signal),
   }),
+  createFile: defineCall({
+    params: NewEntryParamsSchema,
+    result: OpenFileResultSchema,
+    run: (authority, { folderPath, name }, actorId) =>
+      authority.createFile(folderPath, name, actorId),
+  }),
+  createFolder: defineCall({
+    params: NewEntryParamsSchema,
+    result: EntryOnDiskSchema,
+    run: (authority, { folderPath, name }) => authority.createFolder(folderPath, name),
+  }),
+  renameEntry: defineCall({
+    params: Schema.Struct({ path: Schema.String, name: Schema.String }),
+    result: EntryOnDiskSchema,
+    run: (authority, { path, name }) => authority.renameEntry(path, name),
+  }),
+  deleteEntry: defineCall({
+    params: Schema.Struct({ path: Schema.String }),
+    result: Schema.Void,
+    run: (authority, { path }) => authority.deleteEntry(path),
+  }),
   showInFileList: defineCall({
     params: Schema.Struct({ path: Schema.String }),
     result: Schema.Void,
@@ -310,10 +338,7 @@ const AUTHORITY_CALLS = {
       activate: Schema.optional(Schema.Boolean),
     }),
     result: OpenFileResultSchema,
-    run: (authority, { path, ...options }, actorId) =>
-      actorId === HUMAN_ACTOR_ID
-        ? authority.openFile(path, options)
-        : authority.openFileForAgent(path, actorId, options),
+    run: (authority, { path, ...options }, actorId) => authority.openFileAs(actorId, path, options),
   }),
   createUntitled: defineCall({
     params: Schema.Struct({ content: Schema.optional(Schema.String) }),

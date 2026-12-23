@@ -4,6 +4,7 @@ import {
   gutterColumnsFor,
   languageForName,
   type FoundText,
+  type TextDescription,
 } from "@irudd-text/editor-view";
 import { fileNameOf } from "../files/file-names.ts";
 import type { TextGrid } from "../glass/mark-geometry.ts";
@@ -37,6 +38,11 @@ function measureLines(text: Text): { readonly columns: number; readonly isText: 
     isText &&= !content.includes("\0");
   }
   return { columns: columnsToFit(lengths), isText };
+}
+
+function describeFile(uri: DocumentUri): TextDescription {
+  const label = fileNameOf(uri);
+  return { label, language: languageForName(label) };
 }
 
 function lineHeightFor(textSize: number): number {
@@ -83,19 +89,17 @@ export class TextSurfaces {
 
   readonly mount = (options: MountSurfaceOptions): MountedEditorSurface => {
     const { controller } = options;
-    const { uri, text } = controller;
-    const name = fileNameOf(uri);
+    const { text } = controller;
     const host = document.createElement("div");
     host.className = "text-host";
     const surface = new EditorSurface({
       ...options,
       container: host,
       lineHeight: lineHeightFor(this.textSize),
-      language: languageForName(name),
-      label: name,
+      ...describeFile(controller.uri),
     });
     surface.setSpaceBelow(SPACE_BELOW_TEXT);
-    this.surfaces.set(uri, {
+    const mounted: TextSurface = {
       host,
       surface,
       ...measureLines(text),
@@ -105,7 +109,8 @@ export class TextSurfaces {
         columnWidth: this.columnWidth,
         textLeft: gutterColumnsFor(controller.text.lines) * this.columnWidth,
       }),
-    });
+    };
+    this.surfaces.set(controller.uri, mounted);
     return {
       focus: () => surface.focus(),
       receiveCommit: (commit) => surface.receiveCommit(commit),
@@ -113,14 +118,20 @@ export class TextSurfaces {
       revealSelection: (align) => surface.revealSelection(align),
       refresh: () => surface.refresh(),
       reportViewport: () => surface.reportViewport(),
+      moveTo: (uri) => {
+        this.surfaces.delete(controller.uri);
+        controller.moveTo(uri);
+        this.surfaces.set(uri, mounted);
+        surface.describeAs(describeFile(uri));
+      },
       textChanged: (change) => {
         surface.textChanged(change);
-        this.options.onTextChange(uri, change);
+        this.options.onTextChange(controller.uri, change);
       },
       destroy: () => {
         surface.destroy();
         host.remove();
-        this.surfaces.delete(uri);
+        this.surfaces.delete(controller.uri);
       },
     };
   };

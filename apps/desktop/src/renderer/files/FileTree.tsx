@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { useDesk, useDeskState, useStrip } from "../app/desk-context.ts";
 import { FileTreeView } from "../file-tree/file-tree-view.ts";
+import { FileMenu } from "./FileMenu.tsx";
 import { dragFromList } from "../strip/hand-gestures.ts";
 
 export function FileTree(): ReactNode {
@@ -65,5 +66,9 @@ export function FileTree(): ReactNode {
     }
   }, [desk, placeToShow]);
 
-  return <div ref={place} className="tree-place" />;
+  return (
+    <FileMenu placeAt={(target) => shown.current?.placeAt(target)}>
+      <div ref={place} className="tree-place" />
+    </FileMenu>
+  );
 }

@@ -2,6 +2,7 @@ import { Button } from "@ui-sdk/react/button";
 import type { ReactNode } from "react";
 import { Drawer } from "../drawer/DeskDrawer.tsx";
 import { FilesPanel } from "../files/FilesPanel.tsx";
+import { NameQuestion } from "../files/NameQuestion.tsx";
 import { Finder } from "../find/Finder.tsx";
 import { Composer } from "../glass/Composer.tsx";
 import { Reply } from "../glass/Reply.tsx";
@@ -62,6 +63,7 @@ export function App(): ReactNode {
       <Finder />
       <Drawer />
       <LinkQuestion />
+      <NameQuestion />
     </div>
   );
 }

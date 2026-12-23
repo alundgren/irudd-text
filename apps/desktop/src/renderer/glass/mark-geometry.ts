@@ -1,5 +1,5 @@
 import type { Anchor, Mark, Point } from "@irudd-text/authority";
-import type { ChangeSet, Text } from "@irudd-text/core";
+import { uriAfterMove, type ChangeSet, type FileMove, type Text } from "@irudd-text/core";
 
 export type MarkTool = "box" | "line" | "arrow" | "text";
 
@@ -173,6 +173,14 @@ export function markFollowing(mark: Mark, uri: string, change: ChangeSet): Mark 
     ...(movesHead && mark.head
       ? { head: { ...mark.head, anchor: followText(mark.head.anchor, change) } }
       : {}),
+  };
+}
+
+export function markAfterMove(mark: Mark, move: FileMove): Mark {
+  return {
+    ...mark,
+    uri: uriAfterMove(mark.uri, move),
+    ...(mark.head ? { head: { ...mark.head, uri: uriAfterMove(mark.head.uri, move) } } : {}),
   };
 }
 

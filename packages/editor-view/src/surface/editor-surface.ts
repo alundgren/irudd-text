@@ -18,12 +18,15 @@ import { handleSurfaceKeyDown } from "./keyboard.ts";
 const DEFAULT_LINE_HEIGHT_PX = 20;
 const VIEWPORT_REPORT_DEBOUNCE_MS = 100;
 
-export interface EditorSurfaceOptions {
+export interface TextDescription {
+  readonly language?: Language | undefined;
+  readonly label?: string | undefined;
+}
+
+export interface EditorSurfaceOptions extends TextDescription {
   readonly container: HTMLElement;
   readonly controller: EditorController;
   readonly lineHeight?: number | undefined;
-  readonly language?: Language | undefined;
-  readonly label?: string | undefined;
   readonly onSelectionChange?: ((selection: SelectionRange) => void) | undefined;
   readonly onViewportChange?: ((snapshot: ViewportSnapshot) => void) | undefined;
 }
@@ -31,7 +34,7 @@ export interface EditorSurfaceOptions {
 export class EditorSurface {
   private readonly host: HTMLElement;
   private readonly textElement: HTMLElement;
-  private readonly syntax: SyntaxLines | undefined;
+  private syntax: SyntaxLines | undefined;
   private found: FoundText | undefined;
   private readonly controller: EditorController;
   private readonly renderer: PooledLineRenderer;
@@ -50,7 +53,6 @@ export class EditorSurface {
   constructor(options: EditorSurfaceOptions) {
     this.options = options;
     this.controller = options.controller;
-    this.syntax = options.language ? new SyntaxLines(options.language) : undefined;
     this.host = options.container;
     this.host.style.position = "relative";
     this.host.style.overflow = "auto";
@@ -62,7 +64,7 @@ export class EditorSurface {
     this.textElement.tabIndex = 0;
     this.textElement.setAttribute("role", "textbox");
     this.textElement.setAttribute("aria-multiline", "true");
-    this.textElement.setAttribute("aria-label", options.label ?? "Text");
+    this.describeText(options);
     this.textElement.style.outline = "none";
     this.textElement.style.caretColor = "transparent";
     this.editContextBinding = new EditContextBinding({
@@ -100,6 +102,16 @@ export class EditorSurface {
 
   textChanged(change: ChangeSet | undefined): void {
     this.syntax?.textChanged(this.controller.text, change);
+  }
+
+  describeAs(description: TextDescription): void {
+    this.describeText(description);
+    this.renderAndSync(false, false);
+  }
+
+  private describeText({ label, language }: TextDescription): void {
+    this.syntax = language && new SyntaxLines(language);
+    this.textElement.setAttribute("aria-label", label ?? "Text");
   }
 
   setLineHeight(lineHeight: number): void {

@@ -9,8 +9,21 @@ import {
 type BridgeMember = (...args: unknown[]) => unknown;
 type EventListener = (payload: unknown) => void;
 
+const ELECTRON_ERROR_PREFIX = /^Error invoking remote method '[^']*': (?:\w*Error: )?/;
+
+function withoutElectronPrefix(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.replace(ELECTRON_ERROR_PREFIX, "");
+}
+
 function invokeOnChannel(channel: string): BridgeMember {
-  return (...args) => ipcRenderer.invoke(channel, ...args);
+  return async (...args) => {
+    try {
+      return await (ipcRenderer.invoke(channel, ...args) as Promise<unknown>);
+    } catch (error) {
+      throw new Error(withoutElectronPrefix(error));
+    }
+  };
 }
 
 function subscribeToChannel(channel: string): BridgeMember {

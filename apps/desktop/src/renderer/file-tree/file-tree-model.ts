@@ -249,7 +249,7 @@ export class FileTreeModel {
       await this.waitForContents(parent);
     }
     const name = names.at(-1);
-    if (!parent || name === undefined || !(await this.loadUntilListed(parent, name))) {
+    if (!parent || name === undefined || !(await this.findListed(parent, name))) {
       return undefined;
     }
     this.onChange();
@@ -272,6 +272,25 @@ export class FileTreeModel {
       await this.expand(folder);
     }
     return rowOfEntry(parent, entryIndex);
+  }
+
+  async followRename(names: readonly string[], newName: string): Promise<void> {
+    const { root } = this;
+    const parent = this.descend(names.slice(0, -1));
+    if (!root || !parent?.expanded) {
+      return;
+    }
+    const last = names.length - 1;
+    const expandedPaths = this.getExpandedPaths().map((savedPath) => {
+      const own = savedPath.split(SAVED_PATH_SEPARATOR);
+      const isRenamed = names.every((name, index) => own[index] === name);
+      return (isRenamed ? own.with(last, newName) : own).join(SAVED_PATH_SEPARATOR);
+    });
+    await this.load(parent);
+    if (this.root === root) {
+      await this.restoreExpandedPaths(root, expandedPaths);
+      this.onExpansionChange();
+    }
   }
 
   handleDirectoryChanged(changedPath: string): void {
@@ -459,6 +478,14 @@ export class FileTreeModel {
     if (node?.expanded && node.entries === undefined) {
       await (this.loads.get(node)?.done ?? this.load(node));
     }
+  }
+
+  private async findListed(parent: DirectoryNode, name: string): Promise<boolean> {
+    if (await this.loadUntilListed(parent, name)) {
+      return true;
+    }
+    await this.load(parent);
+    return this.loadUntilListed(parent, name);
   }
 
   private async loadUntilListed(parent: DirectoryNode, name: string): Promise<boolean> {

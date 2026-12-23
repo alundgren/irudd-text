@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { Menu, app, type BrowserWindow } from "electron";
+import { Menu, app, shell, type BrowserWindow } from "electron";
 import {
   SHELL_EVENT_CHANNELS,
   type MenuAction,
@@ -94,6 +94,7 @@ async function boot(): Promise<void> {
   const host = await startAuthorityHost({
     daemonEntryPath: DAEMON_ENTRY,
     env: process.env,
+    moveToTrash: (entryPath) => shell.trashItem(entryPath),
     onEvent: (event) => {
       textMenu.follow(event);
       sendToRenderer("authorityEvent", event);

@@ -94,7 +94,7 @@ function isRetryableRenameError(error: unknown): boolean {
   return code === "EPERM" || code === "EBUSY" || code === "EACCES";
 }
 
-function renameWithWindowsRetry(
+export function renameWithWindowsRetry(
   tempPath: string,
   targetPath: string,
 ): Effect.Effect<void, AuthorityError> {

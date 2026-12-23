@@ -29,8 +29,12 @@
   outline: none;
 }
 
+.tree-area,
 .tree-place {
   height: 100%;
+}
+
+.tree-place {
   padding-top: 9px;
 }
 

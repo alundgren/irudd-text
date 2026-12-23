@@ -60,6 +60,7 @@ export {
   LONGEST_WAIT_MS,
   BufferReadResultSchema,
   DirectoryEntrySchema,
+  EntryOnDiskSchema,
   FolderRecordSchema,
   FolderSearchResultSchema,
   OpenBufferSummarySchema,
@@ -78,6 +79,7 @@ export {
   type StructuredBufferEdit,
   type UnsavedWork,
 } from "./ipc/authority-api.ts";
+export { isMessageToHost, type MessageFromHost, type MessageToHost } from "./ipc/host-channel.ts";
 export { IPC_PROTOCOL_VERSION } from "./ipc/protocol.ts";
 export {
   AuthorityIpcClient,

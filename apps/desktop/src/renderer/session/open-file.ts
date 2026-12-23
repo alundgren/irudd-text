@@ -29,6 +29,7 @@ export interface MountedEditorSurface {
   revealSelection(align?: "nearest" | "center"): void;
   refresh(): void;
   reportViewport(): void;
+  moveTo(uri: DocumentUri): void;
   textChanged(change: ChangeSet | undefined): void;
   destroy(): void;
 }
@@ -46,7 +47,7 @@ export interface OpenFileOptions {
   readonly sessionPrefix: string;
   readonly mountSurface: (options: MountSurfaceOptions) => MountedEditorSurface;
   readonly onStatusChange: (status: FileStatus) => void;
-  readonly isActive: () => boolean;
+  readonly isActive: (uri: DocumentUri) => boolean;
 }
 
 export type FileEvent = Extract<AuthorityEvent, { readonly uri: DocumentUri }>;
@@ -56,7 +57,6 @@ export function formatError(error: unknown): string {
 }
 
 export class OpenFile {
-  readonly uri: DocumentUri;
   readonly controller: EditorController;
   readonly surface: MountedEditorSurface;
   private readonly options: OpenFileOptions;
@@ -69,24 +69,31 @@ export class OpenFile {
   private isDestroyed = false;
 
   constructor(options: OpenFileOptions) {
-    const { uri, snapshot } = options;
+    const { snapshot } = options;
     this.options = options;
-    this.uri = uri;
     this.dirty = snapshot.summary.dirty;
     this.conflict = snapshot.summary.hasDiskConflict;
     this.controller = this.createController(snapshot);
     this.surface = options.mountSurface({
       controller: this.controller,
       onSelectionChange: (selection) => {
-        void options.bridge.updateSelection({ uri, selection }).catch(() => undefined);
+        void options.bridge.updateSelection({ uri: this.uri, selection }).catch(() => undefined);
       },
       onViewportChange: (viewport) => {
-        if (options.isActive()) {
+        if (options.isActive(this.uri)) {
           void options.bridge.updateViewport(viewport).catch(() => undefined);
         }
       },
     });
     this.report("");
+  }
+
+  get uri(): DocumentUri {
+    return this.controller.uri;
+  }
+
+  moveTo(uri: DocumentUri): void {
+    this.surface.moveTo(uri);
   }
 
   get status(): FileStatus {
@@ -300,7 +307,7 @@ export class OpenFile {
       onSendEdit: (outbound) => {
         void bridge
           .applyRawChanges({
-            uri,
+            uri: controller.uri,
             baseRev: outbound.baseRev,
             changes: outbound.changes,
             clientEditId: outbound.clientEditId,

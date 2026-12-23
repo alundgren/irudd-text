@@ -11,6 +11,7 @@ export type {
   Text,
   TextChange,
 } from "./text/types.ts";
+export { isInFolder, uriAfterMove, type FileMove } from "./text/file-move.ts";
 export { createChangeSet } from "./text/change-set.ts";
 export { RopeText } from "./text/rope-text.ts";
 export {

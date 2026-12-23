@@ -1,4 +1,4 @@
-import type { ActorId, DocumentUri, SelectionRange, TextChange } from "@irudd-text/core";
+import type { ActorId, DocumentUri, FileMove, SelectionRange, TextChange } from "@irudd-text/core";
 import type { DiskFiles, WatchFile } from "../fs/file-io.ts";
 import type { AgentPresence, Question, Scene } from "../desk/desk-schemas.ts";
 import type { OpenBufferSummary, PersistedFolderRecord } from "../ipc/authority-api.ts";
@@ -75,6 +75,12 @@ export type AuthorityEvent =
       readonly line?: number | undefined;
       readonly column?: number | undefined;
     }
+  | {
+      readonly kind: "entry_moved";
+      readonly move: FileMove;
+      readonly folders: readonly PersistedFolderRecord[];
+    }
+  | { readonly kind: "entry_deleted"; readonly entryUri: DocumentUri }
   | { readonly kind: "show_in_file_list"; readonly place: PlaceInFileList }
   | { readonly kind: "agent_presence"; readonly presence: AgentPresence }
   | { readonly kind: "question_changed"; readonly question: Question }
@@ -88,4 +94,5 @@ export interface AuthorityOptions {
   readonly watcherDebounceMs?: number | undefined;
   readonly diskFiles?: DiskFiles | undefined;
   readonly watchFile?: WatchFile | undefined;
+  readonly moveToTrash?: ((entryPath: string) => Promise<void>) | undefined;
 }

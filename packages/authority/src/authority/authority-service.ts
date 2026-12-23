@@ -10,17 +10,21 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import {
   HUMAN_ACTOR_ID,
+  RopeText,
   applyDiskUpdate,
   createDocumentState,
   createSelection,
   isDirty,
+  isInFolder,
   replaceTextWithDiskContent,
   resolveDiskConflictKeepBuffer,
   resolveDiskConflictReload,
   updateActorSelection,
+  uriAfterMove,
   type ActorId,
   type DocumentState,
   type DocumentUri,
+  type FileMove,
   type RevisionCommit,
   type SelectionRange,
   type TextChange,
@@ -36,6 +40,14 @@ import {
 } from "../fs/directory-reader.ts";
 import { DirectoryWatcher } from "../fs/directory-watcher.ts";
 import { DiskWatcher } from "../fs/disk-watcher.ts";
+import {
+  createFileOnDisk,
+  createFolderOnDisk,
+  findEntryOnDisk,
+  findNewPlace,
+  renameOnDisk,
+  type EntryOnDisk,
+} from "../fs/entry-changes.ts";
 import {
   nodeDiskFiles,
   writeDiskFileAtomic,
@@ -172,6 +184,7 @@ export class AuthorityService {
   private readonly folderStore: FolderStore;
   private readonly diskFiles: DiskFiles;
   private readonly watchFile: WatchFile | undefined;
+  private readonly moveToTrash: AuthorityOptions["moveToTrash"];
   private readonly directoryReader = new DirectoryReader();
   private readonly directoryWatcher: DirectoryWatcher | undefined;
   private readonly watchCleanups = new Map<DocumentUri, () => void>();
@@ -183,6 +196,7 @@ export class AuthorityService {
   private readonly workScope: Scope.Closeable;
   private readonly loadsInProgress: FiberMap.FiberMap<DocumentUri, LoadedFile, AuthorityError>;
   private readonly fileTurns = new Map<DocumentUri, Semaphore.Semaphore>();
+  private readonly movedUris = new Map<DocumentUri, DocumentUri>();
   private activeUri: DocumentUri | undefined;
   private windowAttached = false;
   private viewport: ViewportSnapshot | undefined;
@@ -192,6 +206,7 @@ export class AuthorityService {
     this.store = new RecoveryStore(this.database);
     this.folderStore = new FolderStore(this.database);
     this.diskFiles = options.diskFiles ?? nodeDiskFiles;
+    this.moveToTrash = options.moveToTrash;
     const watcher =
       options.enableDiskWatcher === false || options.watchFile
         ? undefined
@@ -290,6 +305,184 @@ export class AuthorityService {
 
   listFolderFiles(folderPath: string, limit?: number): Promise<FolderFiles> {
     return this.run(listFolderFiles(folderPath, limit));
+  }
+
+  createFile(folderPath: string, name: string, actorId: ActorId): Promise<OpenFileResult> {
+    return this.run(createFileOnDisk(folderPath, name)).then(({ path: filePath }) =>
+      this.openFileAs(actorId, filePath),
+    );
+  }
+
+  async createFolder(folderPath: string, name: string): Promise<EntryOnDisk> {
+    const created = await this.run(createFolderOnDisk(folderPath, name));
+    if (this.windowAttached) {
+      this.emit({ kind: "show_in_file_list", place: { uri: created.uri, isFolder: true } });
+    }
+    return created;
+  }
+
+  renameEntry(entryPath: string, name: string): Promise<EntryOnDisk> {
+    return this.run(
+      this.findChangeableEntry(entryPath).pipe(
+        Effect.flatMap((entry) =>
+          findNewPlace(entry, name).pipe(
+            Effect.flatMap((renamed) => this.moveEntry(entry, renamed)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  private moveEntry(
+    entry: EntryOnDisk,
+    renamed: EntryOnDisk,
+  ): Effect.Effect<EntryOnDisk, AuthorityError> {
+    if (renamed.uri === entry.uri) {
+      return Effect.succeed(entry);
+    }
+    if (this.openUrisAt(renamed.uri).length > 0) {
+      return Effect.fail(
+        new AuthorityError({
+          code: "buffer_still_open",
+          message: `${renamed.path} is still open. Close it first, or choose another name.`,
+        }),
+      );
+    }
+    const moved = renameOnDisk(entry, renamed).pipe(
+      Effect.andThen(Effect.sync(() => this.followMove({ from: entry.uri, to: renamed.uri }))),
+    );
+    return this.withoutWatchingFilesAt(entry.uri, moved).pipe(Effect.as(renamed));
+  }
+
+  deleteEntry(entryPath: string): Promise<void> {
+    return this.run(
+      this.findChangeableEntry(entryPath).pipe(
+        Effect.flatMap((entry) => {
+          const deleted = this.putInTrash(entry.path).pipe(
+            Effect.andThen(Effect.sync(() => this.letGoOfDeleted(entry.uri))),
+          );
+          return this.withoutWatchingFilesAt(entry.uri, deleted);
+        }),
+      ),
+    );
+  }
+
+  private putInTrash(entryPath: string): Effect.Effect<void, AuthorityError> {
+    return this.moveToTrash
+      ? Effect.tryPromise({ try: () => this.moveToTrash!(entryPath), catch: toFileError })
+      : Effect.fail(
+          new AuthorityError({
+            code: "trash_unavailable",
+            message: "Nothing can be deleted while the irudd-text window is closed.",
+          }),
+        );
+  }
+
+  private findChangeableEntry(entryPath: string): Effect.Effect<EntryOnDisk, AuthorityError> {
+    return findEntryOnDisk(entryPath).pipe(
+      Effect.filterOrFail(
+        ({ uri }) => !this.isOrHoldsOpenFolder(uri),
+        () =>
+          new AuthorityError({
+            code: "invalid_target",
+            message: "The folder that is open in the window cannot be renamed or deleted.",
+          }),
+      ),
+    );
+  }
+
+  private isOrHoldsOpenFolder(uri: DocumentUri): boolean {
+    const folderId = this.desk.currentStrip?.folderId;
+    const rootUri = folderId ? this.folders.get(folderId)?.rootUri : undefined;
+    return rootUri !== undefined && (rootUri === uri || isInFolder(rootUri, uri));
+  }
+
+  private openUrisAt(entryUri: DocumentUri): readonly DocumentUri[] {
+    return [...this.buffers.keys()]
+      .filter((uri) => uri === entryUri || isInFolder(uri, entryUri))
+      .sort();
+  }
+
+  private withoutWatchingFilesAt(
+    entryUri: DocumentUri,
+    change: Effect.Effect<void, AuthorityError>,
+  ): Effect.Effect<void, AuthorityError> {
+    const uris = this.openUrisAt(entryUri);
+    const unwatched = Effect.suspend(() => {
+      uris.forEach((uri) => this.stopWatchingFile(uri));
+      return change;
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => uris.forEach((uri) => this.watchAgain(this.resolveBufferUri(uri)))),
+      ),
+    );
+    return uris.reduce(
+      (inTurn, uri) => this.inFileTurn(uri, inTurn),
+      Effect.uninterruptible(unwatched),
+    );
+  }
+
+  private watchAgain(uri: DocumentUri): void {
+    const filePath = this.buffers.has(uri) ? documentUriToFilePath(uri) : undefined;
+    if (filePath) {
+      this.startWatchingFile(uri, filePath);
+      void this.syncFileFromDisk(uri).catch(() => undefined);
+    }
+  }
+
+  private followMove(move: FileMove): void {
+    this.store.moveRecoveryBuffers(move);
+    for (const uri of this.openUrisAt(move.from)) {
+      this.moveBuffer(uri, uriAfterMove(uri, move));
+    }
+    this.activeUri = this.activeUri && uriAfterMove(this.activeUri, move);
+    this.viewport = this.viewport && {
+      ...this.viewport,
+      uri: uriAfterMove(this.viewport.uri, move),
+    };
+    for (const folder of this.folders.values()) {
+      this.moveKnownFolder(folder, uriAfterMove(folder.rootUri, move));
+    }
+    this.emit({ kind: "entry_moved", move, folders: [...this.folders.values()] });
+    this.desk.entryMoved(move);
+  }
+
+  private moveBuffer(uri: DocumentUri, movedUri: DocumentUri): void {
+    const state = this.buffers.get(uri);
+    if (!state) {
+      return;
+    }
+    this.buffers.delete(uri);
+    this.buffers.set(movedUri, { ...state, uri: movedUri });
+    this.movedUris.delete(movedUri);
+    this.movedUris.set(uri, movedUri);
+    const agents = this.agentsUsingBuffer.get(uri);
+    if (agents) {
+      this.agentsUsingBuffer.delete(uri);
+      this.agentsUsingBuffer.set(movedUri, agents);
+    }
+  }
+
+  private moveKnownFolder(folder: PersistedFolderRecord, rootUri: DocumentUri): void {
+    const rootPath = documentUriToFilePath(rootUri);
+    if (rootUri !== folder.rootUri && rootPath) {
+      const moved = { ...folder, rootUri, rootPath };
+      this.folders.set(folder.folderId, moved);
+      this.folderStore.moveFolder(moved);
+    }
+  }
+
+  private letGoOfDeleted(entryUri: DocumentUri): void {
+    for (const uri of this.openUrisAt(entryUri)) {
+      const state = this.requireBuffer(uri);
+      const withoutFile = { ...state, knownFileText: RopeText.of(""), diskConflict: undefined };
+      if (isDirty(state) && isDirty(withoutFile)) {
+        this.storeStateWithoutCommit(state, withoutFile);
+      } else {
+        this.closeBuffer(uri);
+      }
+    }
+    this.emit({ kind: "entry_deleted", entryUri });
   }
 
   showInFileList(targetPath: string): Promise<void> {
@@ -464,13 +657,15 @@ export class AuthorityService {
     }
   }
 
-  async openFileForAgent(
-    pathOrUri: string,
+  async openFileAs(
     actorId: ActorId,
+    pathOrUri: string,
     options?: OpenFileOptions,
   ): Promise<OpenFileResult> {
     const opened = await this.openFile(pathOrUri, options);
-    this.rememberAgentUse(opened.uri, actorId);
+    if (actorId !== HUMAN_ACTOR_ID) {
+      this.rememberAgentUse(opened.uri, actorId);
+    }
     return opened;
   }
 
@@ -817,7 +1012,15 @@ export class AuthorityService {
       return uri;
     }
     const filePath = documentUriToFilePath(uri);
-    return filePath ? filePathToDocumentUri(filePath) : uri;
+    let known = filePath ? filePathToDocumentUri(filePath) : uri;
+    for (
+      let moved = this.movedUris.get(known);
+      moved && !this.buffers.has(known);
+      moved = this.movedUris.get(known)
+    ) {
+      known = moved;
+    }
+    return known;
   }
 
   private requireBuffer(uri: DocumentUri): DocumentState {

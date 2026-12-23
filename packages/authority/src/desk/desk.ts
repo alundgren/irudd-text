@@ -1,5 +1,12 @@
 import crypto from "node:crypto";
-import type { DocumentUri, Text, TextChange } from "@irudd-text/core";
+import {
+  isInFolder,
+  uriAfterMove,
+  type DocumentUri,
+  type FileMove,
+  type Text,
+  type TextChange,
+} from "@irudd-text/core";
 import { AuthorityError } from "../authority-error.ts";
 import type { AuthorityEvent } from "../authority/authority-types.ts";
 import { documentUriToFilePath, filePathToDocumentUri } from "../fs/uri.ts";
@@ -10,7 +17,9 @@ import {
   anchorForLines,
   findAgainIn,
   followChanges,
+  followFile,
   linesOfAnchor,
+  moveMark,
   moveQuestion,
   moveScene,
   quoteAt,
@@ -55,11 +64,24 @@ export interface DeskState {
 
 type MovePlace = (place: Place) => Place;
 
+function urisOf(question: Question): readonly DocumentUri[] {
+  return [
+    ...question.marks.flatMap((mark) => (mark.head ? [mark.uri, mark.head.uri] : [mark.uri])),
+    ...question.answers.flatMap((answer) => (answer.place ? [answer.place.uri] : [])),
+  ];
+}
+
 function touches(question: Question, uri: DocumentUri): boolean {
-  return (
-    question.marks.some((mark) => mark.uri === uri || mark.head?.uri === uri) ||
-    question.answers.some((answer) => answer.place?.uri === uri)
-  );
+  return urisOf(question).includes(uri);
+}
+
+function stripAfterMove(strip: Strip, move: FileMove): Strip {
+  return {
+    ...strip,
+    sheets: strip.sheets.map((sheet) => ({ ...sheet, uri: uriAfterMove(sheet.uri, move) })),
+    activeUri: strip.activeUri && uriAfterMove(strip.activeUri, move),
+    drafts: strip.drafts.map((mark) => moveMark(mark, followFile(move))),
+  };
 }
 
 function sceneTouches(scene: Scene, uri: DocumentUri): boolean {
@@ -308,6 +330,21 @@ export class Desk {
   fileLoaded(uri: DocumentUri, text: Text): void {
     for (const question of this.movePlaces(uri, findAgainIn(uri, text))) {
       this.options.emit({ kind: "question_changed", question });
+    }
+  }
+
+  entryMoved(move: FileMove): void {
+    const isAffected = (uri: DocumentUri): boolean =>
+      uri === move.from || isInFolder(uri, move.from);
+    const follow = followFile(move);
+    for (const question of this.questions.values()) {
+      if (urisOf(question).some(isAffected)) {
+        this.keep(moveQuestion(question, follow));
+      }
+    }
+    this.scenes = this.scenes.map((scene) => moveScene(scene, follow));
+    if (this.strip) {
+      this.saveStrip(stripAfterMove(this.strip, move));
     }
   }
 

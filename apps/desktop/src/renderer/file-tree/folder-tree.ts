@@ -1,10 +1,14 @@
 import type { PersistedFolderRecord } from "@irudd-text/authority";
-import type { DocumentUri } from "@irudd-text/core";
+import { isInFolder, uriAfterMove, type DocumentUri, type FileMove } from "@irudd-text/core";
 import type { DesktopBridge } from "../../ipc.contract.ts";
-import { isInFolder, pathInFolder } from "../files/file-names.ts";
+import { pathInFolder } from "../files/file-names.ts";
 import { createDirectoryBridge } from "./directory-bridge.ts";
 import { ExpandedFolders } from "./expanded-folders.ts";
 import { FileTreeModel } from "./file-tree-model.ts";
+
+function namesBelow(uri: DocumentUri, rootUri: DocumentUri): readonly string[] {
+  return pathInFolder(uri, rootUri).split("/");
+}
 
 export class FolderTree {
   readonly model: FileTreeModel;
@@ -50,12 +54,21 @@ export class FolderTree {
     if (this.folder !== folder) {
       return undefined;
     }
-    const names = pathInFolder(uri, folder.rootUri).split("/");
+    const names = namesBelow(uri, folder.rootUri);
     return opensFolder ? this.model.openFolderAt(names) : this.model.openFoldersAbove(names);
   }
 
   directoryChanged(directoryPath: string): void {
     this.model.handleDirectoryChanged(directoryPath);
+  }
+
+  entryMoved(move: FileMove): void {
+    const rootUri = this.folder?.rootUri;
+    if (rootUri !== undefined && isInFolder(move.from, rootUri)) {
+      const names = namesBelow(move.from, rootUri);
+      const movedNames = namesBelow(uriAfterMove(move.from, move), rootUri);
+      void this.model.followRename(names, movedNames.at(-1)!);
+    }
   }
 
   refresh(): void {

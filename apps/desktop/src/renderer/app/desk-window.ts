@@ -10,22 +10,23 @@ import type {
   Strip,
   WindowSettings,
 } from "@irudd-text/authority";
-import type { ChangeSet, DocumentUri, SelectionRange } from "@irudd-text/core";
+import {
+  isInFolder,
+  uriAfterMove,
+  type ChangeSet,
+  type DocumentUri,
+  type FileMove,
+  type SelectionRange,
+} from "@irudd-text/core";
 import { flushSync } from "react-dom";
 import type { DesktopBridge, MenuAction } from "../../ipc.contract.ts";
 import { FolderTree } from "../file-tree/folder-tree.ts";
-import {
-  fileNameOf,
-  firstViewOf,
-  hasNoText,
-  isInFolder,
-  uriInFolder,
-} from "../files/file-names.ts";
+import { fileNameOf, firstViewOf, hasNoText, uriInFolder } from "../files/file-names.ts";
 import { FindInSheet } from "../find/find-in-sheet.ts";
 import { Glass, markAnswered, sheetOfAnswer } from "../glass/glass.ts";
 import { boxAround } from "../glass/mark-geometry.ts";
 import { Panes } from "../glass/panes.ts";
-import { sceneFollowing, sceneTouches } from "../glass/scenes.ts";
+import { sceneAfterMove, sceneFollowing, sceneTouches } from "../glass/scenes.ts";
 import { DesktopSession } from "../session/desktop-session.ts";
 import type { FileStatus, JumpTarget } from "../session/open-file.ts";
 import { TextSurfaces } from "../session/text-surfaces.ts";
@@ -50,6 +51,7 @@ import {
   sheetAt,
   showLoose,
   stepSheet,
+  stripAfterMove,
   type DropTarget,
   type Sheet,
   type StripState,
@@ -65,6 +67,11 @@ const FIRST_SETTINGS: WindowSettings = { textSize: 14, calmMotion: false, filesO
 export type DrawerPage = "agent" | "unsaved" | "folders" | "settings" | "keys";
 export type FinderPage = "files" | "text";
 
+export interface Naming {
+  readonly kind: "file" | "folder" | "rename";
+  readonly path: string;
+}
+
 export interface DeskState {
   readonly isReady: boolean;
   readonly folder: PersistedFolderRecord | undefined;
@@ -78,6 +85,7 @@ export interface DeskState {
   readonly drawerPage: DrawerPage | undefined;
   readonly finderPage: FinderPage | undefined;
   readonly closingUri: DocumentUri | undefined;
+  readonly naming: Naming | undefined;
   readonly linkToConfirm: string | undefined;
   readonly openReplyId: string | undefined;
   readonly problem: string | undefined;
@@ -104,6 +112,7 @@ export class DeskWindow {
     drawerPage: undefined,
     finderPage: undefined,
     closingUri: undefined,
+    naming: undefined,
     linkToConfirm: undefined,
     openReplyId: undefined,
     problem: undefined,
@@ -236,6 +245,25 @@ export class DeskWindow {
 
   createFile(): Promise<void> {
     return this.attempt(() => this.bridge.createUntitled({}));
+  }
+
+  async giveName({ kind, path }: Naming, name: string): Promise<void> {
+    if (kind === "file") {
+      await this.bridge.createFile({ folderPath: path, name });
+    } else if (kind === "folder") {
+      await this.bridge.createFolder({ folderPath: path, name });
+    } else {
+      await this.bridge.renameEntry({ path, name });
+    }
+    this.state.patch({ naming: undefined });
+  }
+
+  deleteEntry(path: string): void {
+    void this.attempt(() => this.bridge.deleteEntry({ path }));
+  }
+
+  copyText(text: string): void {
+    void this.attempt(() => navigator.clipboard.writeText(text));
   }
 
   async openFolderDialog(): Promise<void> {
@@ -879,6 +907,12 @@ export class DeskWindow {
       case "directory_changed":
         this.tree.directoryChanged(event.path);
         return;
+      case "entry_moved":
+        this.entryMoved(event.move, event.folders);
+        return;
+      case "entry_deleted":
+        this.entryDeleted(event.entryUri);
+        return;
       case "show_in_file_list":
         void this.showInFileList(event.place);
         return;
@@ -909,6 +943,49 @@ export class DeskWindow {
         return;
       default:
     }
+  }
+
+  private entryMoved(move: FileMove, folders: readonly PersistedFolderRecord[]): void {
+    const { scenes, shownScene, closingUri, recentFolders } = this.state.get();
+    const isTyping = document.activeElement?.closest("[data-sheet]") !== null;
+    const movedFolders = new Map(folders.map((folder) => [folder.folderId, folder]));
+    this.state.patch({
+      scenes: scenes.map((scene) => sceneAfterMove(scene, move)),
+      shownScene: shownScene && sceneAfterMove(shownScene, move),
+      closingUri: closingUri && uriAfterMove(closingUri, move),
+      recentFolders: recentFolders.map((folder) => movedFolders.get(folder.folderId) ?? folder),
+    });
+    this.fileStatus.set(
+      new Map(
+        [...this.fileStatus.get().values()].map((status) => {
+          const uri = uriAfterMove(status.uri, move);
+          return [uri, { ...status, uri }];
+        }),
+      ),
+    );
+    this.glass.entryMoved(move);
+    this.ownStrip = this.ownStrip && stripAfterMove(this.ownStrip, move);
+    this.earlier = this.earlier.map(({ strip, movedUri }) => ({
+      strip: stripAfterMove(strip, move),
+      movedUri: uriAfterMove(movedUri, move),
+    }));
+    flushSync(() => this.strip.set(stripAfterMove(this.strip.get(), move)));
+    this.stage.relayout();
+    this.tree.entryMoved(move);
+    if (isTyping) {
+      this.focusActiveText();
+    }
+  }
+
+  private entryDeleted(entryUri: DocumentUri): void {
+    const isGone = ({ uri }: Sheet): boolean =>
+      (uri === entryUri || isInFolder(uri, entryUri)) && !this.fileStatus.get().get(uri)?.dirty;
+    for (const { uri } of this.strip.get().sheets.filter(isGone)) {
+      this.removeSheet(uri);
+    }
+    this.ownStrip = this.ownStrip?.sheets
+      .filter(isGone)
+      .reduce((strip, { uri }) => closeSheet(strip, uri), this.ownStrip);
   }
 
   private scenesFollow(uri: DocumentUri, change: ChangeSet | undefined): void {

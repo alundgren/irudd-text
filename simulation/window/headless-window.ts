@@ -61,6 +61,11 @@ export class HeadlessWindow {
           revealSelection: () => undefined,
           refresh: () => undefined,
           reportViewport: () => options.onViewportReportDue?.(),
+          moveTo: (uri) => {
+            this.mountedSurfaces.delete(controller.uri);
+            controller.moveTo(uri);
+            this.mountedSurfaces.set(uri, surface);
+          },
           textChanged: () => undefined,
           destroy: () => {
             this.mountedSurfaces.delete(controller.uri);

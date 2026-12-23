@@ -22,6 +22,10 @@
   color: #fff;
 }
 
+.menu .menu-danger:not([data-highlighted], :focus-visible, :hover) {
+  color: var(--danger);
+}
+
 .menu [role="separator"] {
   height: 1px;
   margin: 5px 8px;
@@ -61,6 +65,24 @@
 .address {
   font: 500 14px/1.5 var(--code-font);
   overflow-wrap: anywhere;
+}
+
+.question form {
+  display: grid;
+  gap: 12px;
+}
+
+.name-field {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--groove);
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.55);
+  font-size: 16px;
+}
+
+.name-problem {
+  color: var(--danger);
 }
 
 .question-actions {
