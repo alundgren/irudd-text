@@ -75,9 +75,13 @@ it.concurrent("adds a new file beside the one you were looking at, and marks the
     );
 
     await page.getByRole("button", { name: "New file" }).click();
-    await page.getByRole("region", { name: "New file" }).waitFor();
+    const added = page.getByRole("region", { name: "New file" });
+    await added.locator(":focus").waitFor({ state: "attached" });
+    await page.keyboard.type("words");
+    await added.getByText("Unsaved").waitFor();
 
     expect(await looking.count()).toBe(1);
+    expect(await added.getByText(/saved/i).allTextContents()).toEqual(["Unsaved"]);
   });
 });
 

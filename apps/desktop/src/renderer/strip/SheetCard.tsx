@@ -45,7 +45,9 @@ function SheetHeader({ sheet }: { readonly sheet: Sheet }): ReactNode {
   return (
     <header data-sheet-handle onDoubleClick={() => desk.keepSheet(uri)}>
       <h2 title={name}>{name}</h2>
-      <span className="sheet-folder">{folderPathOf(uri, rootUri)}</span>
+      {!uri.startsWith("untitled:") && (
+        <span className="sheet-folder">{folderPathOf(uri, rootUri)}</span>
+      )}
       {isReadOnly && <span className="sheet-state">Can't be edited</span>}
       {isUnsaved && <em className="sheet-state">Unsaved</em>}
       <div className="sheet-actions">
