@@ -177,14 +177,7 @@ export interface ReconciledCommit {
   readonly displayChange: ChangeSet | undefined;
 }
 
-export function reconcileAuthorityCommit(
-  replica: OptimisticReplica,
-  commit: Pick<RevisionCommit, "rev" | "clientEditId" | "changeSet">,
-): OptimisticReplica {
-  return reconcileCommitWithDisplayChange(replica, commit).replica;
-}
-
-export function reconcileCommitWithDisplayChange(
+export function reconcileCommit(
   replica: OptimisticReplica,
   commit: Pick<RevisionCommit, "rev" | "clientEditId" | "changeSet">,
 ): ReconciledCommit {

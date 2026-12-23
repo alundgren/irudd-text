@@ -19,7 +19,7 @@ import {
   type SelectionRange,
 } from "@irudd-text/core";
 import { flushSync } from "react-dom";
-import type { DesktopBridge, MenuAction } from "../../ipc.contract.ts";
+import type { DesktopBridge } from "../../ipc.contract.ts";
 import { FolderTree } from "../file-tree/folder-tree.ts";
 import { fileNameOf, firstViewOf, hasNoText, uriInFolder } from "../files/file-names.ts";
 import { FindInSheet } from "../find/find-in-sheet.ts";
@@ -132,16 +132,16 @@ export class DeskWindow {
   private isSwitchingFolder = false;
   private lastFolderSwitch: Promise<void> = Promise.resolve();
   private wantedFolderId: string | undefined;
-  private foldersBeingSwitched = 0;
-  private shownWhileSwitching:
-    | { readonly uri: DocumentUri; readonly target: JumpTarget | undefined }
+  private restoresUnderWay = 0;
+  private askedWhileRestoring:
+    | { readonly uri: DocumentUri; readonly target: JumpTarget }
     | undefined;
   private uriBeingNamed: DocumentUri | undefined;
   private earlier: readonly EarlierArrangement[] = [];
   private readonly pinching = new Pinch();
   private readonly scrolledTo = new Map<DocumentUri, ReadonlyMap<string, number>>();
 
-  constructor(bridge: DesktopBridge, takeMenuAction: (action: MenuAction) => void) {
+  constructor(bridge: DesktopBridge) {
     this.bridge = bridge;
     this.surfaces = new TextSurfaces({
       textSize: FIRST_SETTINGS.textSize,
@@ -174,14 +174,12 @@ export class DeskWindow {
     this.session = new DesktopSession({
       bridge,
       mountSurface: this.surfaces.mount,
-      onStatusChange: (status) => {
-        this.state.patch({ authorityLost: status.authorityDisconnected });
-      },
+      onAuthorityLost: () => this.state.patch({ authorityLost: true }),
       onFileStatusChange: (status) => this.fileStatusChanged(status),
+      onShowAsked: (uri, target) => this.showWhenRestored(uri, target),
       onFileShown: (uri, target) => this.fileShown(uri, target),
       onFileClosed: (uri) => this.fileClosed(uri),
       onOtherEvent: (event) => this.handleEvent(event),
-      takeMenuAction,
     });
     this.strip.subscribe(() => queueMicrotask(() => void this.saveStripNow()));
   }
@@ -195,6 +193,7 @@ export class DeskWindow {
   };
 
   async start(): Promise<void> {
+    this.restoresUnderWay++;
     const desk = await this.bridge.loadDesk({});
     const folder = desk.folder ?? undefined;
     const settings = desk.settings ?? FIRST_SETTINGS;
@@ -214,6 +213,7 @@ export class DeskWindow {
       .filter((uri) => uri.startsWith("untitled:"));
     await this.restoreStrip(desk.strip, activeUri, unnamed);
     this.state.patch({ isReady: true });
+    this.restored();
   }
 
   openPath(path: string, target: JumpTarget = {}): Promise<void> {
@@ -260,6 +260,11 @@ export class DeskWindow {
 
   deleteEntry(path: string): void {
     void this.attempt(() => this.bridge.deleteEntry({ path }));
+  }
+
+  toggleDrawer(): void {
+    const isOpen = this.state.get().drawerPage !== undefined;
+    this.state.patch({ drawerPage: isOpen ? undefined : "agent" });
   }
 
   copyText(text: string): void {
@@ -759,24 +764,30 @@ export class DeskWindow {
 
   private switchToFolder(folder: PersistedFolderRecord): Promise<void> {
     this.wantedFolderId = folder.folderId;
-    this.foldersBeingSwitched++;
+    this.restoresUnderWay++;
     const switched = this.lastFolderSwitch
       .then(() => this.switchIfStillWanted(folder))
       .finally(() => {
-        this.foldersBeingSwitched--;
-        this.showAgainAfterSwitching();
+        this.restored();
       });
     this.lastFolderSwitch = switched.catch(() => undefined);
     return switched;
   }
 
-  private showAgainAfterSwitching(): void {
-    const shown = this.shownWhileSwitching;
-    if (this.foldersBeingSwitched === 0 && shown) {
-      this.shownWhileSwitching = undefined;
-      if (!sheetAt(this.strip.get(), shown.uri)) {
-        void this.openUri(shown.uri, shown.target);
-      }
+  private showWhenRestored(uri: DocumentUri, target: JumpTarget): void {
+    if (this.restoresUnderWay > 0) {
+      this.askedWhileRestoring = { uri, target };
+    } else {
+      void this.session.mountBuffer(uri, target);
+    }
+  }
+
+  private restored(): void {
+    this.restoresUnderWay--;
+    const asked = this.askedWhileRestoring;
+    if (this.restoresUnderWay === 0 && asked) {
+      this.askedWhileRestoring = undefined;
+      void this.session.mountBuffer(asked.uri, asked.target);
     }
   }
 
@@ -837,9 +848,6 @@ export class DeskWindow {
   }
 
   private fileShown(uri: DocumentUri, target: JumpTarget | undefined): void {
-    if (this.foldersBeingSwitched > 0) {
-      this.shownWhileSwitching = { uri, target };
-    }
     if (this.uriBeingNamed !== undefined && !sheetAt(this.strip.get(), uri)) {
       flushSync(() => {
         this.strip.set(replaceSheet(this.strip.get(), this.uriBeingNamed ?? uri, uri));

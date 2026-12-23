@@ -251,7 +251,7 @@ describe("remembering expanded folders", () => {
     await openTree(async (model) => {
       expect(model.getExpandedPaths()).toEqual(["a", "a/inner"]);
       expect(model.getRowCount()).toBe(5);
-      model.collapseAll();
+      model.collapseDirectory(path.join(folder, "a"));
     });
     await openTree(async (model) => {
       expect(model.getExpandedPaths()).toEqual([]);

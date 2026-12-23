@@ -23,6 +23,11 @@ export function canonicalizeFilePath(absolutePath: string): string {
   }
 }
 
+export function comparablePath(anyPath: string): string {
+  const resolved = path.resolve(anyPath);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
 export function filePathToDocumentUri(filePath: string): DocumentUri {
   const canonical = canonicalizeFilePath(filePath);
   return pathToFileURL(canonical).href as DocumentUri;

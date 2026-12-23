@@ -1,16 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
+import { comparablePath } from "./uri.ts";
 
 const DEFAULT_DEBOUNCE_MS = 50;
 
 interface DirectoryWatchEntry {
   readonly watcher: fs.FSWatcher;
   readonly files: Map<string, Set<() => void>>;
-}
-
-function normalizeComparisonPath(filePath: string): string {
-  const resolved = path.resolve(filePath);
-  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
 export class DiskWatcher {
@@ -25,10 +21,8 @@ export class DiskWatcher {
   watchFile(filePath: string, onChange: () => void): () => void {
     const resolved = path.resolve(filePath);
     const directoryPath = path.dirname(resolved);
-    const directoryKey = normalizeComparisonPath(directoryPath);
-    const fileKey = normalizeComparisonPath(resolved);
-    const baseName = path.basename(resolved);
-    const normalizedBaseName = process.platform === "win32" ? baseName.toLowerCase() : baseName;
+    const directoryKey = comparablePath(directoryPath);
+    const fileKey = comparablePath(resolved);
 
     let entry = this.directories.get(directoryKey);
     if (!entry) {
@@ -38,14 +32,6 @@ export class DiskWatcher {
           for (const targetKey of files.keys()) {
             this.scheduleNotify(targetKey, files.get(targetKey));
           }
-          return;
-        }
-        const candidateName =
-          process.platform === "win32" ? changedName.toLowerCase() : changedName;
-        if (
-          candidateName !== normalizedBaseName &&
-          !files.has(this.keyForName(directoryPath, changedName))
-        ) {
           return;
         }
         const targetKey = this.keyForName(directoryPath, changedName);
@@ -97,7 +83,7 @@ export class DiskWatcher {
   }
 
   private keyForName(directoryPath: string, fileName: string): string {
-    return normalizeComparisonPath(path.join(directoryPath, fileName));
+    return comparablePath(path.join(directoryPath, fileName));
   }
 
   private scheduleNotify(fileKey: string, callbacks: Set<() => void> | undefined): void {

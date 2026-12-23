@@ -13,7 +13,6 @@ export const WINDOW_TIMING_CASES: readonly WindowTimingCase[] = [
       { kind: "settleEverything", clockAdvanceMs: 200 },
       { kind: "agentOpen", clockAdvanceMs: 1500, file: 0, line: 1 },
       { kind: "deliverNamed", clockAdvanceMs: 0, label: "agent calls openFile" },
-      { kind: "deliverNamed", clockAdvanceMs: 200, label: "event buffer_opened" },
       { kind: "deliverNamed", clockAdvanceMs: 200, label: "event active_buffer_changed" },
       {
         kind: "humanType",
@@ -228,7 +227,6 @@ export const WINDOW_TIMING_CASES: readonly WindowTimingCase[] = [
       },
       { kind: "deliverNamed", clockAdvanceMs: 1500, label: "renderer calls createUntitled" },
       { kind: "deliverNamed", clockAdvanceMs: 200, label: "disk read 3 of file-1.txt returns" },
-      { kind: "deliverNamed", clockAdvanceMs: 0, label: "event buffer_opened" },
       { kind: "deliverNamed", clockAdvanceMs: 200, label: "reply to agent for openFile" },
       { kind: "deliverNamed", clockAdvanceMs: 200, label: "event active_buffer_changed" },
       {
@@ -238,7 +236,6 @@ export const WINDOW_TIMING_CASES: readonly WindowTimingCase[] = [
         positionFraction: 0.9312467242125422,
         asLineMatch: true,
       },
-      { kind: "deliverNamed", clockAdvanceMs: 0, label: "event buffer_opened" },
       { kind: "deliverNamed", clockAdvanceMs: 1500, label: "event active_buffer_changed" },
     ],
   },

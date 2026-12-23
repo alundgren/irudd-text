@@ -7,7 +7,7 @@ import {
   hasPendingReplicaEdits,
   normalizeSelection,
   queueReplicaBarrier,
-  reconcileCommitWithDisplayChange,
+  reconcileCommit,
   resyncReplica,
   setReplicaSelection,
   takeOutboundReplicaEdit,
@@ -376,7 +376,7 @@ export class EditorController {
       return;
     }
     const changeSet = createChangeSet(this.replica.baseText.length, commit.changes);
-    const { replica, displayChange } = reconcileCommitWithDisplayChange(this.replica, {
+    const { replica, displayChange } = reconcileCommit(this.replica, {
       rev: commit.rev,
       clientEditId: commit.clientEditId,
       changeSet,

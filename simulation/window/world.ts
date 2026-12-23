@@ -7,8 +7,7 @@ import {
   type StructuredBufferEdit,
 } from "@irudd-text/authority";
 import { HUMAN_ACTOR_ID, type DocumentUri } from "@irudd-text/core";
-import type { DesktopBridge, MenuAction } from "@irudd-text/desktop/src/ipc.contract.ts";
-import type { DesktopSessionStatus } from "@irudd-text/desktop/src/renderer/session/desktop-session.ts";
+import type { DesktopBridge } from "@irudd-text/desktop/src/ipc.contract.ts";
 import {
   startAuthorityOnScheduledDisk,
   type AuthorityOnScheduledDisk,
@@ -20,6 +19,7 @@ import { ScheduledWire } from "../fakes/scheduled-wire.ts";
 import { startSimulatedClock, type SimulatedClock } from "../fakes/simulated-clock.ts";
 import {
   HeadlessWindow,
+  type ShownFileStatus,
   SHELL_CALLS_THAT_CHOOSE_NOTHING,
   forwardAuthorityCalls,
 } from "./headless-window.ts";
@@ -55,7 +55,6 @@ function buildAgentEdit(
 
 export class WindowWorld {
   private readonly model = new WindowModel();
-  private readonly menuListeners = new Set<(action: MenuAction) => void>();
   private readonly host: AuthorityOnScheduledDisk;
   private readonly wire: ScheduledWire;
   private readonly clock: SimulatedClock;
@@ -107,7 +106,7 @@ export class WindowWorld {
       },
     });
     world.window = window;
-    const initializing = window.session.init();
+    const initializing = window.showActiveFile();
     await world.deliverEverything();
     await initializing;
     return world;
@@ -154,10 +153,10 @@ export class WindowWorld {
       return;
     }
     if (status.hasDiskConflict) {
-      void window?.session.resolveDiskConflict("keep_buffer");
+      void window?.session.activeFile?.resolveDiskConflict("keep_buffer");
       await this.deliverEverything();
     }
-    window?.session.runMenuAction("save");
+    void window?.choose("save");
     await this.deliverEverything();
     this.checkSettledRules();
 
@@ -238,7 +237,7 @@ export class WindowWorld {
     return true;
   }
 
-  private requireStatus(): DesktopSessionStatus {
+  private requireStatus(): ShownFileStatus {
     const status = this.window?.status;
     requireRule(status !== undefined, () => "The session never reported a status.");
     return status;
@@ -320,12 +319,7 @@ export class WindowWorld {
       ...forwardAuthorityCalls((method, params) => wire.callFromRenderer(method, params)),
       ...SHELL_CALLS_THAT_CHOOSE_NOTHING,
       onAuthorityEvent: (listener) => wire.onEventForRenderer(listener),
-      onMenuAction: (listener) => {
-        this.menuListeners.add(listener);
-        return () => {
-          this.menuListeners.delete(listener);
-        };
-      },
+      onMenuAction: () => () => undefined,
       onAuthorityLost: () => () => undefined,
     };
   }
@@ -431,9 +425,7 @@ export class WindowWorld {
     if ((step.menu === "undo" || step.menu === "redo") && shownUri !== undefined) {
       this.model.recordHistoryRequested(shownUri);
     }
-    for (const listener of this.menuListeners) {
-      listener(step.menu);
-    }
+    void this.window?.choose(step.menu);
   }
 
   private humanResolveConflict(step: StepOf<"humanResolveConflict">): void {
@@ -444,7 +436,7 @@ export class WindowWorld {
     if (step.resolution === "reload_disk") {
       this.model.recordReloadRequested(status.uri);
     }
-    void this.window?.session.resolveDiskConflict(step.resolution);
+    void this.window?.session.activeFile?.resolveDiskConflict(step.resolution);
   }
 
   private runAgentProgram(program: Promise<unknown>): void {

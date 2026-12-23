@@ -15,9 +15,8 @@ const FONTS_TO_WAIT_FOR = [
 
 async function start(): Promise<void> {
   await Promise.allSettled(FONTS_TO_WAIT_FOR.map((font) => document.fonts.load(font)));
-  const desk: DeskWindow = new DeskWindow(window.iruddDesktop, (action) =>
-    runCommand(desk, action),
-  );
+  const desk = new DeskWindow(window.iruddDesktop);
+  window.iruddDesktop.onMenuAction((action) => runCommand(desk, action));
   const root = document.querySelector("#app");
   if (!root) {
     return;

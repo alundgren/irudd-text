@@ -22,6 +22,3 @@ export const CancelFrameSchema = Schema.Struct({
   kind: Schema.Literal("cancel"),
   id: Schema.String,
 });
-
-export type HelloFrame = typeof HelloFrameSchema.Type;
-export type RequestFrame = typeof RequestFrameSchema.Type;

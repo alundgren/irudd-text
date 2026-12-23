@@ -10,8 +10,8 @@ import {
   createOptimisticReplica,
   createSelection,
   isDirty,
-  markDocumentSaved,
-  reconcileAuthorityCommit,
+  markDocumentSavedAt,
+  reconcileCommit,
   redoActor,
   resolveDiskConflictKeepBuffer,
   resolveDiskConflictReload,
@@ -98,7 +98,7 @@ describe("document state concurrency and per-actor undo", () => {
     });
     expect(humanEdit.ok).toBe(true);
     if (!humanEdit.ok) return;
-    state = markDocumentSaved(humanEdit.state);
+    state = markDocumentSavedAt(humanEdit.state, humanEdit.state.text);
 
     const diskOutcome = applyDiskUpdate(state, "ALPHA\nbeta\n!gamma\n", 2_000);
     expect(diskOutcome.kind).toBe("applied");
@@ -362,7 +362,7 @@ describe("optimistic replica convergence fuzz", () => {
         }
       } else if (queueToReplica.length > 0) {
         const commit = queueToReplica.shift()!;
-        replica = reconcileAuthorityCommit(replica, commit);
+        replica = reconcileCommit(replica, commit).replica;
         flushToAuthority();
       }
     }
@@ -393,7 +393,7 @@ describe("optimistic replica convergence fuzz", () => {
         }
       }
       while (queueToReplica.length > 0) {
-        replica = reconcileAuthorityCommit(replica, queueToReplica.shift()!);
+        replica = reconcileCommit(replica, queueToReplica.shift()!).replica;
       }
     }
 

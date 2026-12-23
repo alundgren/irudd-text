@@ -85,10 +85,9 @@ async function startWindowInFolderA() {
       sendEvent = listener;
       return () => undefined;
     },
-    onMenuAction: () => () => undefined,
     onAuthorityLost: () => () => undefined,
   };
-  const desk = new DeskWindow(bridge as DesktopBridge, () => undefined);
+  const desk = new DeskWindow(bridge as DesktopBridge);
   await desk.start();
   return {
     desk,

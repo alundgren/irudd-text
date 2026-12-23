@@ -1,9 +1,8 @@
 import type { AuthorityEvent, BufferSnapshot, EditorStateSnapshot } from "@irudd-text/authority";
 import type { DocumentUri, SelectionRange } from "@irudd-text/core";
 import type { DesktopBridge } from "@irudd-text/desktop/src/ipc.contract.ts";
-import type { DesktopSessionStatus } from "@irudd-text/desktop/src/renderer/session/desktop-session.ts";
 import { waitForPendingWork } from "../engine/delivery-scheduler.ts";
-import { HeadlessWindow } from "./headless-window.ts";
+import { HeadlessWindow, type ShownFileStatus } from "./headless-window.ts";
 
 export const FILE_A: DocumentUri = "file:///workspace/a.txt";
 export const FILE_B: DocumentUri = "file:///workspace/b.txt";
@@ -52,7 +51,7 @@ export interface WindowWithHandReleasedReplies {
     options?: SnapshotOptions,
   ) => Promise<void>;
   readonly startShowingFileA: () => Promise<void>;
-  readonly status: () => DesktopSessionStatus;
+  readonly status: () => ShownFileStatus;
   readonly editorText: () => string;
   readonly selection: () => SelectionRange;
 }
@@ -81,13 +80,12 @@ export function startWindowWithHandReleasedReplies(): WindowWithHandReleasedRepl
       sendEvent = listener;
       return () => undefined;
     },
-    onMenuAction: () => () => undefined,
     onAuthorityLost: () => () => undefined,
   };
   const window = new HeadlessWindow({ bridge: bridge as DesktopBridge });
 
   const start = async (): Promise<void> => {
-    starting = window.session.init();
+    starting = window.showActiveFile();
     await waitForPendingWork();
   };
   const replyWithEditorState = async (activeUri: DocumentUri): Promise<void> => {
@@ -121,7 +119,7 @@ export function startWindowWithHandReleasedReplies(): WindowWithHandReleasedRepl
       await replyToSnapshotRequest(1);
       await starting;
     },
-    status: () => window.requireStatus(),
+    status: () => window.status,
     editorText: () => window.requireController().text.toString(),
     selection: () => window.requireController().selection,
   };

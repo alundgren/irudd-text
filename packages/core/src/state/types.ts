@@ -114,8 +114,6 @@ export type EditResult =
       readonly conflictRegion?: EditConflictRegion | undefined;
     };
 
-export type CommandSite = "model" | "view" | "app";
-
 export interface ViewportLine {
   readonly number: number;
   readonly text: string;

@@ -590,7 +590,7 @@ export function updateActorSelection(
   };
 }
 
-export function markDocumentSaved(state: DocumentState): DocumentState {
+function markDocumentSaved(state: DocumentState): DocumentState {
   return markDocumentSavedAt(state, state.text);
 }
 

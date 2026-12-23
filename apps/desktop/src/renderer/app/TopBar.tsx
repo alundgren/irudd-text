@@ -6,6 +6,7 @@ import {
   SegmentedControlItem,
 } from "@ui-sdk/react/segmented-control";
 import type { ReactNode } from "react";
+import { lastNameIn } from "../files/file-names.ts";
 import { describeAgents } from "../glass/agent-status.ts";
 import type { Tool } from "../glass/glass.ts";
 import { Icon, type IconName } from "../shared/Icon.tsx";
@@ -22,10 +23,6 @@ const TOOLS: readonly (readonly [Tool, IconName, string])[] = [
   ["line", "line", "Draw freely"],
   ["text", "text", "Write a note"],
 ];
-
-function lastPartOf(path: string): string {
-  return path.split(/[\\/]/).findLast((part) => part.length > 0) ?? path;
-}
 
 function FolderMenu(): ReactNode {
   const desk = useDesk();
@@ -47,13 +44,13 @@ function FolderMenu(): ReactNode {
   return (
     <Menu onAction={runAction}>
       <MenuTrigger className="folder-button" title={folder?.rootPath}>
-        {folder ? lastPartOf(folder.rootPath) : "No folder"}
+        {folder ? lastNameIn(folder.rootPath) : "No folder"}
         <Icon name="next" />
       </MenuTrigger>
       <MenuContent className="menu">
         {others.map((known) => (
           <MenuItem key={known.folderId} value={known.folderId} title={known.rootPath}>
-            {lastPartOf(known.rootPath)}
+            {lastNameIn(known.rootPath)}
           </MenuItem>
         ))}
         {others.length > 0 && <MenuSeparator />}
@@ -140,7 +137,6 @@ function AgentButton(): ReactNode {
 export function TopBar(): ReactNode {
   const desk = useDesk();
   const filesOpen = useDeskState((state) => state.settings.filesOpen);
-  const drawerPage = useDeskState((state) => state.drawerPage);
   return (
     <header className="top-bar">
       <div className="bar-group">
@@ -177,7 +173,7 @@ export function TopBar(): ReactNode {
           icon="menu"
           name="Drawer"
           hint={shortcutText("toggleDrawer")}
-          onPress={() => desk.state.patch({ drawerPage: drawerPage ? undefined : "agent" })}
+          onPress={() => desk.toggleDrawer()}
         />
       </div>
     </header>

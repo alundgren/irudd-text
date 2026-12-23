@@ -1,7 +1,7 @@
 import type { ActorId, DocumentUri, FileMove, SelectionRange, TextChange } from "@irudd-text/core";
 import type { DiskFiles, WatchFile } from "../fs/file-io.ts";
 import type { AgentPresence, Question, Scene } from "../desk/desk-schemas.ts";
-import type { OpenBufferSummary, PersistedFolderRecord } from "../ipc/authority-api.ts";
+import type { PersistedFolderRecord } from "../ipc/authority-api.ts";
 
 export type {
   BufferEditOutcome,
@@ -20,12 +20,6 @@ export interface PlaceInFileList {
 }
 
 export type AuthorityEvent =
-  | {
-      readonly kind: "buffer_opened";
-      readonly buffer: OpenBufferSummary;
-      readonly content: string;
-      readonly selection: SelectionRange;
-    }
   | {
       readonly kind: "buffer_closed";
       readonly uri: DocumentUri;

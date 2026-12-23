@@ -446,11 +446,6 @@ const AUTHORITY_CALLS = {
     result: Schema.Void,
     run: (authority, snapshot) => authority.updateViewport(snapshot),
   }),
-  detachWindow: defineCall({
-    params: Schema.Struct({}),
-    result: Schema.Void,
-    run: (authority) => authority.detachWindow(),
-  }),
   getEditorState: defineCall({
     params: Schema.Struct({}),
     result: EditorStateSnapshotSchema,

@@ -5,10 +5,7 @@ import {
   type ForwardedAuthorityMethod,
   type ShellCalls,
 } from "@irudd-text/desktop/src/ipc.contract.ts";
-import {
-  DesktopSession,
-  type DesktopSessionStatus,
-} from "@irudd-text/desktop/src/renderer/session/desktop-session.ts";
+import { DesktopSession } from "@irudd-text/desktop/src/renderer/session/desktop-session.ts";
 import type { MountSurfaceOptions } from "@irudd-text/desktop/src/renderer/session/open-file.ts";
 import type { DocumentUri } from "@irudd-text/core";
 import type { EditorController } from "@irudd-text/editor-view";
@@ -36,17 +33,38 @@ export const SHELL_CALLS_THAT_CHOOSE_NOTHING: ShellCalls = {
   cancelAuthorityCall: () => Promise.resolve(),
 };
 
+export type MenuChoice = "save" | "undo" | "redo" | "new";
+
+export interface ShownFileStatus {
+  readonly uri: DocumentUri | undefined;
+  readonly dirty: boolean;
+  readonly hasDiskConflict: boolean;
+  readonly authorityDisconnected: boolean;
+  readonly message: string;
+}
+
 export class HeadlessWindow {
   readonly session: DesktopSession;
   private readonly mountedSurfaces = new Map<DocumentUri, MountSurfaceOptions>();
-  private latestStatus: DesktopSessionStatus | undefined;
+  private readonly bridge: DesktopBridge;
+  private authorityDisconnected = false;
+  private wasToldWhatToShow = false;
 
   constructor(options: {
     readonly bridge: DesktopBridge;
     readonly onViewportReportDue?: () => void;
   }) {
+    const { bridge } = options;
+    this.bridge = bridge;
     this.session = new DesktopSession({
-      bridge: options.bridge,
+      bridge: {
+        ...bridge,
+        onAuthorityEvent: (listener) =>
+          bridge.onAuthorityEvent((event) => {
+            this.wasToldWhatToShow ||= event.kind === "active_buffer_changed";
+            listener(event);
+          }),
+      },
       mountSurface: (surface) => {
         const { controller } = surface;
         this.mountedSurfaces.set(controller.uri, surface);
@@ -72,10 +90,27 @@ export class HeadlessWindow {
           },
         };
       },
-      onStatusChange: (status) => {
-        this.latestStatus = status;
+      onAuthorityLost: () => {
+        this.authorityDisconnected = true;
       },
     });
+  }
+
+  async showActiveFile(): Promise<void> {
+    const { activeUri } = await this.bridge.getEditorState({});
+    if (activeUri !== undefined && !this.wasToldWhatToShow) {
+      await this.session.mountBuffer(activeUri);
+    }
+  }
+
+  async choose(menu: MenuChoice): Promise<void> {
+    if (menu === "new") {
+      await this.bridge.createUntitled({});
+    } else if (menu === "save") {
+      await this.session.activeFile?.save();
+    } else {
+      await this.session[menu]();
+    }
   }
 
   get surface(): MountSurfaceOptions | undefined {
@@ -87,8 +122,15 @@ export class HeadlessWindow {
     return this.surface?.controller;
   }
 
-  get status(): DesktopSessionStatus | undefined {
-    return this.latestStatus;
+  get status(): ShownFileStatus {
+    const status = this.session.activeFile?.status;
+    return {
+      uri: status?.uri,
+      dirty: status?.dirty ?? false,
+      hasDiskConflict: status?.hasDiskConflict ?? false,
+      authorityDisconnected: this.authorityDisconnected,
+      message: status?.message ?? "",
+    };
   }
 
   requireController(): EditorController {
@@ -97,12 +139,5 @@ export class HeadlessWindow {
       throw new Error("No editor is mounted.");
     }
     return controller;
-  }
-
-  requireStatus(): DesktopSessionStatus {
-    if (!this.latestStatus) {
-      throw new Error("The window has not reported a status yet.");
-    }
-    return this.latestStatus;
   }
 }

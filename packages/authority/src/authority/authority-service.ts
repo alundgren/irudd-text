@@ -58,6 +58,7 @@ import { listFolderFiles } from "../fs/folder-files.ts";
 import { searchFolder, type FolderSearchOptions } from "../fs/folder-search.ts";
 import {
   canonicalizeFilePath,
+  comparablePath,
   documentUriToFilePath,
   filePathToDocumentUri,
   normalizeTargetToFilePath,
@@ -122,9 +123,8 @@ function bufferNotOpen(uri: DocumentUri): AuthorityError {
   });
 }
 
-function normalizeDirectoryKey(directoryPath: string): string {
-  const canonical = canonicalizeFilePath(directoryPath);
-  return process.platform === "win32" ? canonical.toLowerCase() : canonical;
+function directoryKey(directoryPath: string): string {
+  return comparablePath(canonicalizeFilePath(directoryPath));
 }
 
 const resolveFileTarget = Effect.fnUntraced(function* (
@@ -527,7 +527,7 @@ export class AuthorityService {
     if (!path.isAbsolute(directoryPath)) {
       return;
     }
-    const key = normalizeDirectoryKey(directoryPath);
+    const key = directoryKey(directoryPath);
     const stop = this.directoryWatchCleanups.get(key);
     if (stop) {
       stop();
@@ -579,12 +579,6 @@ export class AuthorityService {
       this.activeUri = uri;
     }
 
-    this.emit({
-      kind: "buffer_opened",
-      buffer: summarizeBuffer(state),
-      content: state.text.toString(),
-      selection,
-    });
     if (shouldActivate) {
       this.emit({
         kind: "active_buffer_changed",
@@ -618,12 +612,6 @@ export class AuthorityService {
     this.activeUri = uri;
     this.persistBuffer(state);
     const selection = createSelection(0, 0);
-    this.emit({
-      kind: "buffer_opened",
-      buffer: summarizeBuffer(state),
-      content: state.text.toString(),
-      selection,
-    });
     this.emit({ kind: "active_buffer_changed", uri });
     return {
       uri,
@@ -952,7 +940,7 @@ export class AuthorityService {
     if (!this.directoryWatcher) {
       return;
     }
-    const key = normalizeDirectoryKey(inspected.rootPath);
+    const key = directoryKey(inspected.rootPath);
     if (this.directoryWatchCleanups.has(key)) {
       return;
     }
@@ -975,10 +963,10 @@ export class AuthorityService {
     if (explicitRoot !== undefined && path.isAbsolute(explicitRoot)) {
       return canonicalizeFilePath(explicitRoot);
     }
-    const targetKey = normalizeDirectoryKey(directoryPath);
+    const targetKey = directoryKey(directoryPath);
     let bestMatch: string | undefined;
     for (const folder of this.folders.values()) {
-      const folderKey = normalizeDirectoryKey(folder.rootPath);
+      const folderKey = directoryKey(folder.rootPath);
       const prefix = folderKey.endsWith(path.sep) ? folderKey : `${folderKey}${path.sep}`;
       if (targetKey === folderKey || targetKey.startsWith(prefix)) {
         if (bestMatch === undefined || folder.rootPath.length > bestMatch.length) {

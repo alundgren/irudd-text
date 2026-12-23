@@ -6,7 +6,7 @@ import {
   type SelectionRange,
   type ViewportSnapshot,
 } from "@irudd-text/core";
-import { selectionFitsInWindow, type EditContextWindow } from "../edit-window.ts";
+import { selectionFitsInWindow } from "../edit-window.ts";
 import { EditorController, type IncomingCommit } from "../editor-controller.ts";
 import { SyntaxLines } from "../syntax/line-states.ts";
 import type { Language } from "../syntax/tokens.ts";
@@ -84,16 +84,8 @@ export class EditorSurface {
     this.renderAndSync(false, true);
   }
 
-  get currentEditWindow(): EditContextWindow {
-    return this.editContextBinding.window;
-  }
-
   get contentElement(): HTMLElement {
     return this.renderer.contentElement;
-  }
-
-  get hasFocus(): boolean {
-    return this.focused;
   }
 
   focus(): void {
@@ -169,12 +161,6 @@ export class EditorSurface {
   reveal(offset: number): void {
     this.renderer.ensureOffsetVisible(this.controller.text, offset);
     this.renderAndSync(false, true);
-  }
-
-  replaceSelectedText(text: string): void {
-    this.controller.replaceSelection(text);
-    this.renderer.ensureOffsetVisible(this.controller.text, this.controller.selection.head);
-    this.renderAndSync(true, false);
   }
 
   refresh(): void {

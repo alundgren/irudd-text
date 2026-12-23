@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { TEMPORARY_FILE_PREFIX } from "./file-io.ts";
+import { comparablePath } from "./uri.ts";
 
 const DEFAULT_DIRECTORY_DEBOUNCE_MS = 75;
 
@@ -18,11 +19,6 @@ interface RootWatchEntry {
 interface DirectWatchEntry {
   readonly watcher: fs.FSWatcher;
   readonly target: WatchedDirectoryTarget;
-}
-
-function normalizeComparisonPath(targetPath: string): string {
-  const resolved = path.resolve(targetPath);
-  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
 function supportsNativeRecursiveWatch(): boolean {
@@ -57,11 +53,11 @@ export class DirectoryWatcher {
 
   watchDirectory(directoryPath: string, onChange: () => void, rootPath?: string): () => void {
     const resolvedDir = path.resolve(directoryPath);
-    const dirKey = normalizeComparisonPath(resolvedDir);
+    const dirKey = comparablePath(resolvedDir);
 
     if (rootPath !== undefined && supportsNativeRecursiveWatch()) {
       const resolvedRoot = path.resolve(rootPath);
-      const rootKey = normalizeComparisonPath(resolvedRoot);
+      const rootKey = comparablePath(resolvedRoot);
       if (isSameOrChildPath(rootKey, dirKey)) {
         return this.watchUnderRoot(resolvedRoot, rootKey, resolvedDir, dirKey, onChange);
       }
@@ -195,8 +191,8 @@ export class DirectoryWatcher {
     if (path.basename(changedFullPath).startsWith(TEMPORARY_FILE_PREFIX)) {
       return;
     }
-    const changedKey = normalizeComparisonPath(changedFullPath);
-    const parentKey = normalizeComparisonPath(path.dirname(changedFullPath));
+    const changedKey = comparablePath(changedFullPath);
+    const parentKey = comparablePath(path.dirname(changedFullPath));
 
     const parentTarget = targets.get(parentKey);
     if (parentTarget) {

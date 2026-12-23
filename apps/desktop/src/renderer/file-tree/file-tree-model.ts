@@ -188,17 +188,6 @@ export class FileTreeModel {
     this.onChange();
   }
 
-  collapseAll(): void {
-    if (!this.root) {
-      return;
-    }
-    for (const child of this.root.children.values()) {
-      this.collapse(child);
-    }
-    this.onExpansionChange();
-    this.onChange();
-  }
-
   async refreshExpanded(): Promise<void> {
     await runLimited(this.listExpanded(), MAX_PARALLEL_LOADS, async (node) => {
       if (node.expanded) {

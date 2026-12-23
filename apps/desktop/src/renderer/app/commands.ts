@@ -53,8 +53,7 @@ const COMMANDS: Readonly<Record<MenuAction, (desk: DeskWindow) => void>> = {
   findInFolder: (desk) => desk.state.patch({ finderPage: "text" }),
   goToFile: (desk) => desk.state.patch({ finderPage: "files" }),
   toggleFiles: (desk) => desk.changeSettings({ filesOpen: !desk.state.get().settings.filesOpen }),
-  toggleDrawer: (desk) =>
-    desk.state.patch({ drawerPage: desk.state.get().drawerPage ? undefined : "settings" }),
+  toggleDrawer: (desk) => desk.toggleDrawer(),
   sendMarks: (desk) => void desk.glass.send(),
   markSelection: (desk) => desk.markSelection(),
   overview: (desk) => desk.showOverview(),

@@ -2,11 +2,8 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { type DesktopBridge, type MenuAction } from "@irudd-text/desktop/src/ipc.contract.ts";
-import type {
-  DesktopSession,
-  DesktopSessionStatus,
-} from "@irudd-text/desktop/src/renderer/session/desktop-session.ts";
+import type { DesktopBridge } from "@irudd-text/desktop/src/ipc.contract.ts";
+import type { DesktopSession } from "@irudd-text/desktop/src/renderer/session/desktop-session.ts";
 import {
   AuthorityIpcClient,
   AuthorityService,
@@ -20,6 +17,7 @@ import {
   HeadlessWindow,
   SHELL_CALLS_THAT_CHOOSE_NOTHING,
   forwardAuthorityCalls,
+  type ShownFileStatus,
 } from "./headless-window.ts";
 
 const WAIT_TIMEOUT_MS = 2_000;
@@ -29,14 +27,13 @@ const DISK_WATCHER_DEBOUNCE_MS = 20;
 export interface WindowOverRealIpc {
   readonly session: DesktopSession;
   readonly agent: AuthorityIpcClient;
-  readonly status: () => DesktopSessionStatus;
+  readonly status: () => ShownFileStatus;
   readonly controller: () => EditorController;
   readonly editorText: () => string;
   readonly typeText: (text: string) => boolean;
   readonly filePath: (fileName: string) => string;
   readonly activeBuffer: () => Promise<OpenBufferSummary>;
-  readonly chooseInNextOpenDialog: (fileName: string) => void;
-  readonly pressMenu: (action: MenuAction) => void;
+  readonly openFile: (fileName: string) => Promise<void>;
   readonly failNextEdit: (message: string) => void;
   readonly loseAuthority: (reason: string) => void;
   readonly close: () => Promise<void>;
@@ -106,9 +103,7 @@ export async function startWindowOverRealIpc(options: {
   await shellClient.call("openFile", { path: filePath(options.open) });
   const agent = new AuthorityIpcClient({ endpoint, clientName: "test-agent", role: "agent" });
 
-  const menuActions = createListenerSet<MenuAction>();
   const authorityLosses = createListenerSet<string>();
-  let nextDialogFileName: string | undefined;
   let nextEditFailure: Error | undefined;
 
   const forwardedCalls = forwardAuthorityCalls((method, params) =>
@@ -125,22 +120,14 @@ export async function startWindowOverRealIpc(options: {
       }
       return forwardedCalls.applyRawChanges(payload);
     },
-    openFileDialog: async () => {
-      if (nextDialogFileName === undefined) {
-        return null;
-      }
-      const chosen = nextDialogFileName;
-      nextDialogFileName = undefined;
-      return shellClient.call("openFile", { path: filePath(chosen) });
-    },
     onAuthorityEvent: (listener) => shellClient.onEvent(listener),
-    onMenuAction: menuActions.subscribe,
+    onMenuAction: () => () => undefined,
     onAuthorityLost: authorityLosses.subscribe,
   };
 
   const window = new HeadlessWindow({ bridge });
   const { session } = window;
-  await session.init();
+  await window.showActiveFile();
 
   const controller = (): EditorController => window.requireController();
 
@@ -149,7 +136,7 @@ export async function startWindowOverRealIpc(options: {
     agent,
     controller,
     filePath,
-    status: () => window.requireStatus(),
+    status: () => window.status,
     editorText: () => controller().text.toString(),
     typeText: (text) => controller().replaceSelection(text),
     activeBuffer: async () => {
@@ -160,10 +147,9 @@ export async function startWindowOverRealIpc(options: {
       }
       return buffer;
     },
-    chooseInNextOpenDialog: (fileName) => {
-      nextDialogFileName = fileName;
+    openFile: async (fileName) => {
+      await shellClient.call("openFile", { path: filePath(fileName) });
     },
-    pressMenu: menuActions.emit,
     failNextEdit: (message) => {
       nextEditFailure = new Error(message);
     },
