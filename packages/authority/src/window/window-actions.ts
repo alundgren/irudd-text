@@ -1,15 +1,11 @@
-import crypto from "node:crypto";
 import * as Schema from "effect/Schema";
-import { AuthorityError } from "../authority-error.ts";
 import {
   DocumentUriSchema,
   LineNumberSchema,
   SheetViewSchema,
   SheetWidthSchema,
   WindowSettingsSchema,
-} from "./desk-schemas.ts";
-
-const LONGEST_ACTION_MS = 8_000;
+} from "../desk/desk-schemas.ts";
 
 const onSheet = { uri: DocumentUriSchema };
 
@@ -106,47 +102,3 @@ export type PlaceInFileList = typeof PlaceInFileListSchema.Type;
 export type WindowAction = typeof WindowActionSchema.Type;
 export type WindowRequest = typeof WindowRequestSchema.Type;
 export type WindowOutcome = typeof WindowOutcomeSchema.Type;
-
-interface Waiting {
-  readonly finish: (outcome: WindowOutcome) => void;
-  readonly timer: ReturnType<typeof setTimeout>;
-}
-
-export class WindowRequests {
-  private readonly waiting = new Map<string, Waiting>();
-  private readonly send: (requestId: string, request: WindowRequest) => void;
-
-  constructor(send: (requestId: string, request: WindowRequest) => void) {
-    this.send = send;
-  }
-
-  async ask(request: WindowRequest): Promise<WindowOutcome> {
-    const requestId = crypto.randomUUID();
-    const outcome = await new Promise<WindowOutcome>((resolve) => {
-      const timer = setTimeout(() => {
-        this.finish(requestId, { problem: "The window did not answer in time." });
-      }, LONGEST_ACTION_MS);
-      this.waiting.set(requestId, { finish: resolve, timer });
-      this.send(requestId, request);
-    });
-    if (outcome.problem !== undefined) {
-      throw new AuthorityError({ code: "window_refused", message: outcome.problem });
-    }
-    return outcome;
-  }
-
-  finish(requestId: string, outcome: WindowOutcome): void {
-    const waiting = this.waiting.get(requestId);
-    if (waiting) {
-      this.waiting.delete(requestId);
-      clearTimeout(waiting.timer);
-      waiting.finish(outcome);
-    }
-  }
-
-  close(): void {
-    for (const requestId of this.waiting.keys()) {
-      this.finish(requestId, { problem: "The window was closed." });
-    }
-  }
-}

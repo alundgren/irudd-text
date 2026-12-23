@@ -216,7 +216,7 @@ function attachSocketConnection(options: {
     context = { actorId, role: hello.role, socket, runningRequests };
     if (hello.role === "renderer") {
       rendererSockets.add(socket);
-      authority.attachWindow();
+      authority.window.attach();
     } else {
       authority.desk.agentConnected(actorId, hello.clientName);
     }
@@ -290,7 +290,7 @@ function attachSocketConnection(options: {
       authority.agentDisconnected(context.actorId);
     }
     if (rendererSockets.delete(socket) && rendererSockets.size === 0) {
-      authority.detachWindow();
+      authority.window.detach();
     }
   });
 

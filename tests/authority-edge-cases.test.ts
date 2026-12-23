@@ -186,7 +186,7 @@ describe("authority save races, conflicts, encoding, and canonical paths", () =>
     await fs.mkdir(emptyFolder, { recursive: true });
 
     const first = new AuthorityService({ stateDir, enableDiskWatcher: false });
-    const listing = await first.readDirectory(emptyFolder);
+    const listing = await first.folders.readDirectory(emptyFolder);
     expect(listing.entries).toEqual([]);
     expect(listing.truncated).toBe(false);
     const note = first.createUntitled("precious unsaved notes");

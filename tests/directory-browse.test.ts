@@ -49,7 +49,7 @@ describe("real filesystem directory browsing", () => {
       enableDiskWatcher: false,
     });
     try {
-      const top = await authority.readDirectory(workspace);
+      const top = await authority.folders.readDirectory(workspace);
       expect(top.truncated).toBe(false);
       expect(top.entries.map((entry) => [entry.name, entry.kind])).toEqual([
         ["empty-dir", "directory"],
@@ -61,10 +61,10 @@ describe("real filesystem directory browsing", () => {
         ["secret.env", "file"],
       ]);
 
-      const emptyListing = await authority.readDirectory(path.join(workspace, "empty-dir"));
+      const emptyListing = await authority.folders.readDirectory(path.join(workspace, "empty-dir"));
       expect(emptyListing.entries).toEqual([]);
 
-      const limited = await authority.readDirectory(workspace, { limit: 3 });
+      const limited = await authority.folders.readDirectory(workspace, { limit: 3 });
       expect(limited.entries.length).toBe(3);
       expect(limited.truncated).toBe(true);
     } finally {
@@ -99,7 +99,7 @@ describe("real filesystem directory browsing", () => {
       enableDiskWatcher: false,
     });
     try {
-      const listing = await authority.readDirectory(workspace);
+      const listing = await authority.folders.readDirectory(workspace);
       const byName = new Map(listing.entries.map((entry) => [entry.name, entry]));
       expect(byName.get("link-dir")?.kind).toBe("directory");
       expect(byName.get("link-dir")?.isSymlink).toBe(true);
@@ -132,9 +132,9 @@ describe("real filesystem directory browsing", () => {
     });
 
     try {
-      await authority.openFolder(workspace);
-      await authority.watchDirectory(workspace, workspace);
-      await authority.watchDirectory(expandedDir, workspace);
+      await authority.folders.open(workspace);
+      await authority.folders.watchDirectory(workspace, workspace);
+      await authority.folders.watchDirectory(expandedDir, workspace);
 
       await fs.writeFile(path.join(collapsedDir, "noise.txt"), "ignored\n", "utf8");
       await new Promise((resolve) => setTimeout(resolve, 120));
@@ -147,8 +147,8 @@ describe("real filesystem directory browsing", () => {
       await fs.rename(expandedDir, renamedDir);
       await waitForCondition(() => changedDirs.includes(workspace));
 
-      authority.unwatchDirectory(expandedDir);
-      authority.unwatchDirectory(workspace);
+      authority.folders.unwatchDirectory(expandedDir);
+      authority.folders.unwatchDirectory(workspace);
     } finally {
       unsubscribe();
       await authority.close();
@@ -168,11 +168,11 @@ describe("real filesystem directory browsing", () => {
       enableDiskWatcher: false,
     });
     try {
-      expect(await authority.listFolderFiles(folder)).toEqual({
+      expect(await authority.folders.listFolderFiles(folder)).toEqual({
         paths: [".gitignore", "ignored.log", "src/deep/b.ts", "node_modules/a/index.js"],
         truncated: false,
       });
-      expect(await authority.listFolderFiles(folder, 3)).toEqual({
+      expect(await authority.folders.listFolderFiles(folder, 3)).toEqual({
         paths: [".gitignore", "ignored.log", "src/deep/b.ts"],
         truncated: true,
       });

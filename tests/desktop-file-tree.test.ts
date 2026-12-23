@@ -54,15 +54,15 @@ async function openApp(): Promise<Page> {
 
 async function saveExpandedPathsBeforeStart(expandedPaths: readonly string[]): Promise<void> {
   const authority = new AuthorityService({ stateDir, enableDiskWatcher: false });
-  const record = await authority.openFolder(folder);
-  authority.saveExpandedPaths(record.folderId, expandedPaths);
+  const record = await authority.folders.open(folder);
+  authority.folders.saveExpandedPaths(record.folderId, expandedPaths);
   await authority.close();
 }
 
 async function readSavedPaths(): Promise<readonly string[]> {
   const authority = new AuthorityService({ stateDir, enableDiskWatcher: false });
-  const record = await authority.openFolder(folder);
-  const saved = authority.getExpandedPaths(record.folderId);
+  const record = await authority.folders.open(folder);
+  const saved = authority.folders.getExpandedPaths(record.folderId);
   await authority.close();
   return saved;
 }

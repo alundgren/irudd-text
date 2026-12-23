@@ -154,11 +154,11 @@ describe("authority persistence, disk sync, and folder discovery", () => {
 
     const authority = new AuthorityService({ stateDir, enableDiskWatcher: false });
     try {
-      const firstOpen = await authority.openFolder(workspaceDir);
-      const secondOpen = await authority.openFolder(workspaceDir);
+      const firstOpen = await authority.folders.open(workspaceDir);
+      const secondOpen = await authority.folders.open(workspaceDir);
       expect(firstOpen.folderId).toBe(secondOpen.folderId);
 
-      const listing = await authority.readDirectory(workspaceDir);
+      const listing = await authority.folders.readDirectory(workspaceDir);
       expect(listing.entries.map((entry) => entry.name)).toEqual(["a.txt", "b.md"]);
     } finally {
       await authority.close();

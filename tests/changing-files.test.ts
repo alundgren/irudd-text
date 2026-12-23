@@ -60,7 +60,7 @@ afterEach(async () => {
 
 describe("making files and folders", () => {
   it("opens a new file and shows a new folder", async () => {
-    authority.attachWindow();
+    authority.window.attach();
     const made = await authority.createFile(inFolder("src"), "new.ts", AGENT);
     expect(await read("src", "new.ts")).toBe("");
     expect(made.uri).toBe(filePathToDocumentUri(inFolder("src", "new.ts")));
@@ -152,10 +152,10 @@ describe("renaming", () => {
 
   it("renames in the strips of all folders, also the ones that are not open", async () => {
     const { uri } = await authority.openFile(inFolder("notes.txt"));
-    const { folderId } = await authority.openFolder(inFolder());
+    const { folderId } = await authority.folders.open(inFolder());
     const sheets = [{ uri, view: "text" as const, loose: false }];
     authority.desk.saveStrip({ folderId, sheets, activeUri: uri, drafts: [] });
-    await authority.openFolder(inFolder("src"));
+    await authority.folders.open(inFolder("src"));
     const renamed = await authority.renameEntry(inFolder("notes.txt"), "plans.txt");
     expect(authority.desk.loadStrip(folderId)).toMatchObject({
       sheets: [{ uri: renamed.uri }],
@@ -209,7 +209,7 @@ describe("deleting", () => {
   });
 
   it("leaves the folder that is open in the window alone", async () => {
-    const folder = await authority.openFolder(inFolder("src"));
+    const folder = await authority.folders.open(inFolder("src"));
     expect(authority.desk.currentStrip?.folderId).toBe(folder.folderId);
     for (const target of [inFolder("src"), inFolder()]) {
       await expect(authority.deleteEntry(target)).rejects.toMatchObject({ code: "invalid_target" });

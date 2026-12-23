@@ -13,7 +13,7 @@ import {
   StripSchema,
   WindowSettingsSchema,
 } from "../desk/desk-schemas.ts";
-import { WindowActionSchema, WindowOutcomeSchema } from "../desk/window-actions.ts";
+import { WindowActionSchema, WindowOutcomeSchema } from "../window/window-actions.ts";
 
 export interface AuthorityCall<Params, Result> {
   readonly params: Schema.Decoder<Params>;
@@ -242,7 +242,7 @@ const AUTHORITY_CALLS = {
   openFolder: defineCall({
     params: Schema.Struct({ path: Schema.String }),
     result: FolderRecordSchema,
-    run: (authority, { path }) => authority.openFolder(path),
+    run: ({ folders }, { path }) => folders.open(path),
   }),
   readDirectory: defineCall({
     params: Schema.Struct({
@@ -252,8 +252,8 @@ const AUTHORITY_CALLS = {
     }),
     result: ReadDirectoryResultSchema,
     safeToRepeat: true,
-    run: (authority, { path, ...options }, _actorId, signal) =>
-      authority.readDirectory(path, options, signal),
+    run: ({ folders }, { path, ...options }, _actorId, signal) =>
+      folders.readDirectory(path, options, signal),
   }),
   createFile: defineCall({
     params: NewEntryParamsSchema,
@@ -284,29 +284,29 @@ const AUTHORITY_CALLS = {
   actInWindow: defineCall({
     params: WindowActionSchema,
     result: Schema.Void,
-    run: (authority, action) => authority.actInWindow(action),
+    run: ({ window }, action) => window.act(action),
   }),
   takeWindowPicture: defineCall({
     params: Schema.Struct({}),
     result: Schema.String,
-    run: (authority) => authority.takeWindowPicture(),
+    run: ({ window }) => window.takePicture(),
   }),
   windowAnswered: defineCall({
     params: Schema.Struct({ requestId: Schema.String, outcome: WindowOutcomeSchema }),
     result: Schema.Void,
-    run: (authority, { requestId, outcome }) => authority.windowAnswered(requestId, outcome),
+    run: ({ window }, { requestId, outcome }) => window.answered(requestId, outcome),
   }),
   listFolderFiles: defineCall({
     params: Schema.Struct({ path: Schema.String, limit: Schema.optional(Schema.Number) }),
     result: FolderFilesSchema,
     safeToRepeat: true,
-    run: (authority, { path, limit }) => authority.listFolderFiles(path, limit),
+    run: ({ folders }, { path, limit }) => folders.listFolderFiles(path, limit),
   }),
   getExpandedPaths: defineCall({
     params: Schema.Struct({ folderId: Schema.String }),
     result: Schema.Array(Schema.String),
     safeToRepeat: true,
-    run: (authority, { folderId }) => authority.getExpandedPaths(folderId),
+    run: ({ folders }, { folderId }) => folders.getExpandedPaths(folderId),
   }),
   saveExpandedPaths: defineCall({
     params: Schema.Struct({
@@ -316,8 +316,8 @@ const AUTHORITY_CALLS = {
       ),
     }),
     result: Schema.Void,
-    run: (authority, { folderId, expandedPaths }) =>
-      authority.saveExpandedPaths(folderId, expandedPaths),
+    run: ({ folders }, { folderId, expandedPaths }) =>
+      folders.saveExpandedPaths(folderId, expandedPaths),
   }),
   watchDirectory: defineCall({
     params: Schema.Struct({
@@ -326,13 +326,13 @@ const AUTHORITY_CALLS = {
     }),
     result: Schema.Struct({ path: Schema.String }),
     safeToRepeat: true,
-    run: (authority, { path, rootPath }) => authority.watchDirectory(path, rootPath),
+    run: ({ folders }, { path, rootPath }) => folders.watchDirectory(path, rootPath),
   }),
   unwatchDirectory: defineCall({
     params: Schema.Struct({ path: Schema.String }),
     result: Schema.Void,
     safeToRepeat: true,
-    run: (authority, { path }) => authority.unwatchDirectory(path),
+    run: ({ folders }, { path }) => folders.unwatchDirectory(path),
   }),
   searchFolder: defineCall({
     params: FolderSearchParamsSchema,

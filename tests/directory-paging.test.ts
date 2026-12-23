@@ -49,9 +49,9 @@ async function readAllPages(
   authority: AuthorityService,
   limit: number,
 ): Promise<readonly ReadDirectoryResult[]> {
-  const pages = [await authority.readDirectory(folder, { limit })];
+  const pages = [await authority.folders.readDirectory(folder, { limit })];
   for (let cursor = pages[0]!.nextCursor; cursor !== undefined; cursor = pages.at(-1)!.nextCursor) {
-    pages.push(await authority.readDirectory(folder, { limit, cursor }));
+    pages.push(await authority.folders.readDirectory(folder, { limit, cursor }));
   }
   return pages;
 }
@@ -92,18 +92,20 @@ describe("reading a directory page by page", () => {
   it("serves later pages from the listing the first page came from", async () => {
     await createFiles(["b.txt", "c.txt", "d.txt"]);
     const authority = openAuthority();
-    const first = await authority.readDirectory(folder, { limit: 2 });
+    const first = await authority.folders.readDirectory(folder, { limit: 2 });
     await createFiles(["e.txt"]);
-    const second = await authority.readDirectory(folder, { cursor: first.nextCursor });
+    const second = await authority.folders.readDirectory(folder, { cursor: first.nextCursor });
     expect(namesOf(second)).toEqual(["d.txt"]);
   });
 
   it("continues after the last returned name when that listing is gone", async () => {
     await createFiles(["b.txt", "c.txt", "d.txt"]);
-    const first = await openAuthority().readDirectory(folder, { limit: 2 });
+    const first = await openAuthority().folders.readDirectory(folder, { limit: 2 });
     await createFiles(["a.txt", "bb.txt", "e.txt"]);
     await fs.rm(path.join(folder, "c.txt"));
-    const second = await openAuthority().readDirectory(folder, { cursor: first.nextCursor });
+    const second = await openAuthority().folders.readDirectory(folder, {
+      cursor: first.nextCursor,
+    });
     expect(namesOf(second)).toEqual(["d.txt", "e.txt"]);
     expect(second.nextCursor).toBeUndefined();
   });
@@ -111,7 +113,7 @@ describe("reading a directory page by page", () => {
   it("rejects cursors it did not hand out", async () => {
     const authority = openAuthority();
     for (const cursor of ["", "nonsense", Buffer.from('{"name":1}').toString("base64url")]) {
-      await expect(authority.readDirectory(folder, { cursor })).rejects.toMatchObject({
+      await expect(authority.folders.readDirectory(folder, { cursor })).rejects.toMatchObject({
         code: "invalid_cursor",
       });
     }
@@ -133,10 +135,12 @@ describe("cancelling a directory read", () => {
     await createFiles(Array.from({ length: 1_500 }, (_, index) => `f${index}`));
     const authority = openAuthority();
     const controller = new AbortController();
-    const reading = authority.readDirectory(folder, {}, controller.signal);
+    const reading = authority.folders.readDirectory(folder, {}, controller.signal);
     setTimeout(() => controller.abort(), 2);
     await expect(reading).rejects.toMatchObject({ code: "request_cancelled" });
-    await expect(authority.readDirectory(folder, {}, controller.signal)).rejects.toMatchObject({
+    await expect(
+      authority.folders.readDirectory(folder, {}, controller.signal),
+    ).rejects.toMatchObject({
       code: "request_cancelled",
     });
     await fs.rm(folder, { recursive: true });
@@ -144,7 +148,7 @@ describe("cancelling a directory read", () => {
 
   function holdReads(authority: AuthorityService): readonly AbortSignal[] {
     const signals: AbortSignal[] = [];
-    vi.spyOn(authority, "readDirectory").mockImplementation((_path, _options, signal) => {
+    vi.spyOn(authority.folders, "readDirectory").mockImplementation((_path, _options, signal) => {
       signals.push(signal!);
       return new Promise((_resolve, reject) => {
         signal!.addEventListener("abort", () => reject(new Error("stopped")));
@@ -239,7 +243,9 @@ describe("remembering expanded folders", () => {
       await expandedFolders.openFolder(record);
       await act(model);
       const expected = model.getExpandedPaths();
-      await vi.waitFor(() => expect(authority.getExpandedPaths(record.folderId)).toEqual(expected));
+      await vi.waitFor(() =>
+        expect(authority.folders.getExpandedPaths(record.folderId)).toEqual(expected),
+      );
       await expandedFolders.openFolder(undefined);
     };
 
@@ -260,6 +266,8 @@ describe("remembering expanded folders", () => {
 
   it("refuses paths for a folder that was never opened", () => {
     const authority = openAuthority();
-    expect(() => authority.saveExpandedPaths("unknown", ["a"])).toThrow("Folder is not open");
+    expect(() => authority.folders.saveExpandedPaths("unknown", ["a"])).toThrow(
+      "Folder is not open",
+    );
   });
 });

@@ -123,6 +123,6 @@ export {
   type WindowAction,
   type WindowOutcome,
   type WindowRequest,
-} from "./desk/window-actions.ts";
+} from "./window/window-actions.ts";
 export { RecoveryStore, type PersistedRecoveryBuffer } from "./persistence/recovery-store.ts";
 export { StateDatabase } from "./persistence/state-database.ts";

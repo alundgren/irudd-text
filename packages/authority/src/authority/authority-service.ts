@@ -31,15 +31,7 @@ import {
   type TextChange,
   type ViewportSnapshot,
 } from "@irudd-text/core";
-import { AuthorityError, requestCancelled, toFileError } from "../authority-error.ts";
-import {
-  DirectoryReader,
-  inspectFolder,
-  type InspectedFolder,
-  type ReadDirectoryOptions,
-  type ReadDirectoryResult,
-} from "../fs/directory-reader.ts";
-import { DirectoryWatcher } from "../fs/directory-watcher.ts";
+import { AuthorityError, toFileError } from "../authority-error.ts";
 import { DiskWatcher } from "../fs/disk-watcher.ts";
 import {
   createFileOnDisk,
@@ -56,11 +48,8 @@ import {
   type DiskFiles,
   type WatchFile,
 } from "../fs/file-io.ts";
-import { listFolderFiles } from "../fs/folder-files.ts";
 import { searchFolder, type FolderSearchOptions } from "../fs/folder-search.ts";
 import {
-  canonicalizeFilePath,
-  comparablePath,
   documentUriToFilePath,
   filePathToDocumentUri,
   normalizeTargetToFilePath,
@@ -70,17 +59,13 @@ import type {
   BufferSnapshot,
   FolderSearchParams,
   FolderSearchResult,
-  PersistedFolderRecord,
   StructuredBufferEdit,
   UnsavedWork,
 } from "../ipc/authority-api.ts";
 import { Desk } from "../desk/desk.ts";
-import {
-  WindowRequests,
-  type WindowAction,
-  type WindowOutcome,
-  type WindowRequest,
-} from "../desk/window-actions.ts";
+import { Folders } from "../folders/folders.ts";
+import { WindowLink } from "../window/window-link.ts";
+import { BackgroundWork } from "./background-work.ts";
 import { DeskStore } from "../persistence/desk-store.ts";
 import { FolderStore } from "../persistence/folder-store.ts";
 import { RecoveryStore } from "../persistence/recovery-store.ts";
@@ -103,7 +88,6 @@ import type {
   AuthorityOptions,
   BufferEditOutcome,
   EditorStateSnapshot,
-  FolderFiles,
   OpenBufferSummary,
   OpenFileResult,
   SaveBufferResult,
@@ -128,10 +112,6 @@ function bufferNotOpen(uri: DocumentUri): AuthorityError {
     code: "buffer_not_open",
     message: `Buffer is not open: ${uri}`,
   });
-}
-
-function directoryKey(directoryPath: string): string {
-  return comparablePath(canonicalizeFilePath(directoryPath));
 }
 
 function describeOpened(
@@ -195,69 +175,60 @@ interface OpenFileOptions {
 
 export class AuthorityService {
   readonly desk: Desk;
+  readonly folders: Folders;
+  readonly window = new WindowLink({
+    emit: (event) => this.emit(event),
+    currentUriOf: (uri) => this.resolveBufferUri(uri),
+  });
   private readonly agentsUsingBuffer = new Map<DocumentUri, Set<ActorId>>();
   private readonly database: StateDatabase;
   private readonly store: RecoveryStore;
-  private readonly folderStore: FolderStore;
   private readonly diskFiles: DiskFiles;
   private readonly watchFile: WatchFile | undefined;
   private readonly moveToTrash: AuthorityOptions["moveToTrash"];
-  private readonly directoryReader = new DirectoryReader();
-  private readonly directoryWatcher: DirectoryWatcher | undefined;
   private readonly watchCleanups = new Map<DocumentUri, () => void>();
-  private readonly directoryWatchCleanups = new Map<string, () => void>();
   private readonly buffers = new Map<DocumentUri, DocumentState>();
-  private readonly folders = new Map<string, PersistedFolderRecord>();
   private readonly subscribers = new Set<(event: AuthorityEvent) => void>();
   private readonly scope = Scope.makeUnsafe();
-  private readonly workScope: Scope.Closeable;
+  private readonly work: BackgroundWork;
   private readonly loadsInProgress: FiberMap.FiberMap<DocumentUri, LoadedFile, AuthorityError>;
   private readonly fileTurns = new Map<DocumentUri, Semaphore.Semaphore>();
   private readonly movedUris = new Map<DocumentUri, DocumentUri>();
   private activeUri: DocumentUri | undefined;
-  private windowAttached = false;
-  private readonly windowRequests = new WindowRequests((requestId, request) =>
-    this.emit({ kind: "window_requested", requestId, request }),
-  );
-  private viewport: ViewportSnapshot | undefined;
 
   constructor(options: AuthorityOptions) {
     this.database = new StateDatabase(path.join(options.stateDir, "authority.sqlite"));
     this.store = new RecoveryStore(this.database);
-    this.folderStore = new FolderStore(this.database);
     this.diskFiles = options.diskFiles ?? nodeDiskFiles;
     this.moveToTrash = options.moveToTrash;
     const watcher =
       options.enableDiskWatcher === false || options.watchFile
         ? undefined
         : new DiskWatcher({ debounceMs: options.watcherDebounceMs });
-    this.directoryWatcher =
-      options.enableDiskWatcher === false
-        ? undefined
-        : new DirectoryWatcher({ debounceMs: options.watcherDebounceMs });
     this.watchFile =
       options.watchFile ??
       (watcher ? (filePath, onChange) => watcher.watchFile(filePath, onChange) : undefined);
     this.onClose(() => this.database.close());
-    this.onClose(() => this.directoryReader.close());
     this.onClose(() => {
       for (const uri of this.watchCleanups.keys()) {
         this.stopWatchingFile(uri);
       }
-      for (const stop of this.directoryWatchCleanups.values()) {
-        stop();
-      }
-      this.directoryWatchCleanups.clear();
       watcher?.close();
-      this.directoryWatcher?.close();
     });
-    this.workScope = Scope.forkUnsafe(this.scope, "parallel");
+    const workScope = Scope.forkUnsafe(this.scope, "parallel");
+    this.work = new BackgroundWork(workScope);
     this.loadsInProgress = Effect.runSync(
-      FiberMap.make<DocumentUri, LoadedFile, AuthorityError>().pipe(Scope.provide(this.workScope)),
+      FiberMap.make<DocumentUri, LoadedFile, AuthorityError>().pipe(Scope.provide(workScope)),
     );
-    for (const folder of this.folderStore.listFolders()) {
-      this.folders.set(folder.folderId, folder);
-    }
+    this.folders = new Folders({
+      store: new FolderStore(this.database),
+      work: this.work,
+      emit: (event) => this.emit(event),
+      onOpened: (folderId) => this.desk.folderOpened(folderId),
+      watches: options.enableDiskWatcher !== false,
+      watcherDebounceMs: options.watcherDebounceMs,
+    });
+    this.onClose(() => this.folders.close());
     this.restoreDirtyUntitledBuffers();
     this.desk = new Desk({
       store: new DeskStore(this.database),
@@ -265,7 +236,7 @@ export class AuthorityService {
       openForAgent: async (actorId, filePath) =>
         (await this.openFileAs(actorId, filePath, { activate: false })).uri,
       getText: (uri) => this.buffers.get(uri)?.text,
-      listFolders: () => [...this.folders.values()],
+      listFolders: () => this.folders.all,
     });
     this.onClose(() => this.desk.close());
   }
@@ -277,75 +248,23 @@ export class AuthorityService {
     };
   }
 
-  openFolder(folderPath: string): Promise<PersistedFolderRecord> {
-    return this.run(
-      inspectFolder(folderPath).pipe(Effect.map((inspected) => this.rememberFolder(inspected))),
-    );
-  }
-
-  private rememberFolder(inspected: InspectedFolder): PersistedFolderRecord {
-    const existing = this.folderStore.getFolderByRootUri(inspected.rootUri);
-    const record: PersistedFolderRecord = {
-      folderId: existing?.folderId ?? crypto.randomUUID(),
-      rootUri: inspected.rootUri,
-      rootPath: inspected.rootPath,
-      openedAtMs: Date.now(),
-    };
-    this.folderStore.upsertFolder(record);
-    this.folders.set(record.folderId, record);
-    this.desk.folderOpened(record.folderId);
-    this.emit({ kind: "folder_opened", folder: record });
-    return record;
-  }
-
-  getExpandedPaths(folderId: string): readonly string[] {
-    this.requireFolder(folderId);
-    return this.folderStore.readExpandedPaths(folderId);
-  }
-
-  saveExpandedPaths(folderId: string, expandedPaths: readonly string[]): void {
-    this.requireFolder(folderId);
-    this.folderStore.saveExpandedPaths(folderId, expandedPaths);
-  }
-
-  private requireFolder(folderId: string): void {
-    if (!this.folders.has(folderId)) {
-      throw new AuthorityError({
-        code: "invalid_target",
-        message: `Folder is not open: ${folderId}`,
-      });
-    }
-  }
-
-  readDirectory(
-    directoryPath: string,
-    options?: ReadDirectoryOptions,
-    signal?: AbortSignal,
-  ): Promise<ReadDirectoryResult> {
-    return this.runCancellable(this.directoryReader.readPage(directoryPath, options), signal);
-  }
-
-  listFolderFiles(folderPath: string, limit?: number): Promise<FolderFiles> {
-    return this.run(listFolderFiles(folderPath, limit));
-  }
-
   createFile(folderPath: string, name: string, actorId: ActorId): Promise<OpenFileResult> {
-    return this.run(createFileOnDisk(folderPath, name)).then(({ path: filePath }) =>
-      this.openFileAs(actorId, filePath),
-    );
+    return this.work
+      .run(createFileOnDisk(folderPath, name))
+      .then(({ path: filePath }) => this.openFileAs(actorId, filePath));
   }
 
   async createFolder(folderPath: string, name: string): Promise<EntryOnDisk> {
-    const created = await this.run(createFolderOnDisk(folderPath, name));
-    if (this.windowAttached) {
+    const created = await this.work.run(createFolderOnDisk(folderPath, name));
+    if (this.window.isAttached) {
       const place = { uri: created.uri, isFolder: true };
-      this.askWindow({ kind: "show_in_file_list", place }).catch(() => undefined);
+      this.window.showInFileList(place).catch(() => undefined);
     }
     return created;
   }
 
   renameEntry(entryPath: string, name: string): Promise<EntryOnDisk> {
-    return this.run(
+    return this.work.run(
       this.findChangeableEntry(entryPath).pipe(
         Effect.flatMap((entry) =>
           findNewPlace(entry, name).pipe(
@@ -378,7 +297,7 @@ export class AuthorityService {
   }
 
   deleteEntry(entryPath: string): Promise<void> {
-    return this.run(
+    return this.work.run(
       this.findChangeableEntry(entryPath).pipe(
         Effect.flatMap((entry) => {
           const deleted = this.putInTrash(entry.path).pipe(
@@ -416,7 +335,7 @@ export class AuthorityService {
 
   private isOrHoldsOpenFolder(uri: DocumentUri): boolean {
     const folderId = this.desk.currentStrip?.folderId;
-    const rootUri = folderId ? this.folders.get(folderId)?.rootUri : undefined;
+    const rootUri = folderId ? this.folders.at(folderId)?.rootUri : undefined;
     return rootUri !== undefined && (rootUri === uri || isInFolder(rootUri, uri));
   }
 
@@ -459,14 +378,12 @@ export class AuthorityService {
       this.moveBuffer(uri, uriAfterMove(uri, move));
     }
     this.activeUri = this.activeUri && uriAfterMove(this.activeUri, move);
-    this.viewport = this.viewport && {
-      ...this.viewport,
-      uri: uriAfterMove(this.viewport.uri, move),
+    this.window.viewport = this.window.viewport && {
+      ...this.window.viewport,
+      uri: uriAfterMove(this.window.viewport.uri, move),
     };
-    for (const folder of this.folders.values()) {
-      this.moveKnownFolder(folder, uriAfterMove(folder.rootUri, move));
-    }
-    this.emit({ kind: "entry_moved", move, folders: [...this.folders.values()] });
+    this.folders.entryMoved(move);
+    this.emit({ kind: "entry_moved", move, folders: this.folders.all });
     this.desk.entryMoved(move);
   }
 
@@ -486,15 +403,6 @@ export class AuthorityService {
     }
   }
 
-  private moveKnownFolder(folder: PersistedFolderRecord, rootUri: DocumentUri): void {
-    const rootPath = documentUriToFilePath(rootUri);
-    if (rootUri !== folder.rootUri && rootPath) {
-      const moved = { ...folder, rootUri, rootPath };
-      this.folders.set(folder.folderId, moved);
-      this.folderStore.moveFolder(moved);
-    }
-  }
-
   private letGoOfDeleted(entryUri: DocumentUri): void {
     for (const uri of this.openUrisAt(entryUri)) {
       const state = this.requireBuffer(uri);
@@ -509,7 +417,7 @@ export class AuthorityService {
   }
 
   async showInFileList(targetPath: string): Promise<void> {
-    const place = await this.run(
+    const place = await this.work.run(
       resolveFileTarget(targetPath).pipe(
         Effect.flatMap((filePath) =>
           Effect.tryPromise({ try: () => fs.stat(filePath), catch: toFileError }).pipe(
@@ -521,82 +429,14 @@ export class AuthorityService {
         ),
       ),
     );
-    await this.askWindow({ kind: "show_in_file_list", place });
-  }
-
-  async actInWindow(action: WindowAction): Promise<void> {
-    await this.askWindow(this.withCurrentUris(action));
-  }
-
-  async takeWindowPicture(): Promise<string> {
-    const { picturePath } = await this.askWindow({ kind: "take_picture" });
-    if (picturePath === undefined) {
-      throw new AuthorityError({
-        code: "window_refused",
-        message: "The window could not be pictured.",
-      });
-    }
-    return picturePath;
-  }
-
-  windowAnswered(requestId: string, outcome: WindowOutcome): void {
-    this.windowRequests.finish(requestId, outcome);
-  }
-
-  private withCurrentUris(action: WindowAction): WindowAction {
-    if (action.kind === "put_beside") {
-      return {
-        ...action,
-        uri: this.resolveBufferUri(action.uri),
-        beside: this.resolveBufferUri(action.beside),
-      };
-    }
-    if (action.kind === "move") {
-      return {
-        ...action,
-        uri: this.resolveBufferUri(action.uri),
-        after: action.after && this.resolveBufferUri(action.after),
-      };
-    }
-    return "uri" in action ? { ...action, uri: this.resolveBufferUri(action.uri) } : action;
-  }
-
-  private askWindow(request: WindowRequest): Promise<WindowOutcome> {
-    return this.windowAttached
-      ? this.windowRequests.ask(request)
-      : Promise.reject(
-          new AuthorityError({ code: "invalid_target", message: "No window is open." }),
-        );
-  }
-
-  watchDirectory(directoryPath: string, rootPath?: string): Promise<{ readonly path: string }> {
-    return this.run(
-      inspectFolder(directoryPath).pipe(
-        Effect.map((inspected) => {
-          this.startWatchingDirectory(inspected, rootPath);
-          return { path: inspected.rootPath };
-        }),
-      ),
-    );
-  }
-
-  unwatchDirectory(directoryPath: string): void {
-    if (!path.isAbsolute(directoryPath)) {
-      return;
-    }
-    const key = directoryKey(directoryPath);
-    const stop = this.directoryWatchCleanups.get(key);
-    if (stop) {
-      stop();
-      this.directoryWatchCleanups.delete(key);
-    }
+    await this.window.showInFileList(place);
   }
 
   searchFolder(
     params: FolderSearchParams,
     options?: FolderSearchOptions,
   ): Promise<FolderSearchResult> {
-    return this.run(
+    return this.work.run(
       searchFolder(
         params,
         () => [...this.buffers.values()].filter((state) => isDirty(state)),
@@ -606,7 +446,7 @@ export class AuthorityService {
   }
 
   openFile(pathOrUri: string, options?: OpenFileOptions): Promise<OpenFileResult> {
-    return this.run(
+    return this.work.run(
       resolveFileTarget(pathOrUri).pipe(
         Effect.flatMap((filePath) => {
           const uri = filePathToDocumentUri(filePath);
@@ -721,7 +561,7 @@ export class AuthorityService {
     targetPath: string,
     { mayReplace = true }: { readonly mayReplace?: boolean | undefined } = {},
   ): Promise<OpenFileResult> {
-    return this.run(
+    return this.work.run(
       resolveFileTarget(targetPath).pipe(
         Effect.tap((filePath) => (mayReplace ? Effect.void : requireNothingAt(filePath))),
         Effect.flatMap((filePath) => this.writeUntitledTo(uri, filePath)),
@@ -844,7 +684,7 @@ export class AuthorityService {
     options?: { readonly force?: boolean | undefined },
   ): Promise<SaveBufferResult> {
     const canonicalUri = this.resolveBufferUri(uri);
-    return this.run(
+    return this.work.run(
       this.inFileTurn(canonicalUri, this.performSaveBuffer(canonicalUri, options?.force === true)),
     );
   }
@@ -877,7 +717,7 @@ export class AuthorityService {
       this.storeStateWithoutCommit(state, nextState);
       return summarizeBuffer(nextState);
     }
-    return this.run(this.inFileTurn(state.uri, this.performReloadFromDisk(state.uri)));
+    return this.work.run(this.inFileTurn(state.uri, this.performReloadFromDisk(state.uri)));
   }
 
   private readonly performReloadFromDisk = Effect.fnUntraced(function* (
@@ -914,36 +754,26 @@ export class AuthorityService {
     this.buffers.set(state.uri, nextState);
   }
 
-  attachWindow(): void {
-    this.windowAttached = true;
-  }
-
   updateViewport(snapshot: ViewportSnapshot): void {
-    this.windowAttached = true;
-    this.viewport = snapshot;
+    this.window.attach();
+    this.window.viewport = snapshot;
     this.activeUri = snapshot.uri;
-  }
-
-  detachWindow(): void {
-    this.windowAttached = false;
-    this.viewport = undefined;
-    this.windowRequests.close();
   }
 
   getEditorState(): EditorStateSnapshot {
     return {
-      folders: [...this.folders.values()],
+      folders: this.folders.all,
       buffers: [...this.buffers.values()].map(summarizeBuffer),
       activeUri: this.activeUri,
-      windowAttached: this.windowAttached,
-      viewport: this.viewport,
+      windowAttached: this.window.isAttached,
+      viewport: this.window.viewport,
       strip: this.desk.currentStrip,
     };
   }
 
   syncFileFromDisk(uri: DocumentUri): Promise<void> {
     const canonicalUri = this.resolveBufferUri(uri);
-    return this.run(this.inFileTurn(canonicalUri, this.performDiskSync(canonicalUri)));
+    return this.work.run(this.inFileTurn(canonicalUri, this.performDiskSync(canonicalUri)));
   }
 
   close(): Promise<void> {
@@ -954,30 +784,6 @@ export class AuthorityService {
     Effect.runSync(Scope.addFinalizer(this.scope, Effect.sync(release)));
   }
 
-  private run<Result>(operation: Effect.Effect<Result, AuthorityError>): Promise<Result> {
-    return Effect.runPromise(
-      Effect.forkIn(operation, this.workScope, { startImmediately: true }).pipe(
-        Effect.flatMap(Fiber.join),
-      ),
-    );
-  }
-
-  private async runCancellable<Result>(
-    operation: Effect.Effect<Result, AuthorityError>,
-    signal: AbortSignal | undefined,
-  ): Promise<Result> {
-    const work = Effect.forkIn(operation, this.workScope, { startImmediately: true }).pipe(
-      Effect.flatMap((fiber) =>
-        Fiber.join(fiber).pipe(Effect.onInterrupt(() => Fiber.interrupt(fiber))),
-      ),
-    );
-    try {
-      return await Effect.runPromise(work, { signal });
-    } catch (error) {
-      throw signal?.aborted ? requestCancelled() : error;
-    }
-  }
-
   private inFileTurn<Result>(
     uri: DocumentUri,
     operation: Effect.Effect<Result, AuthorityError>,
@@ -985,47 +791,6 @@ export class AuthorityService {
     const turn = this.fileTurns.get(uri) ?? Semaphore.makeUnsafe(1);
     this.fileTurns.set(uri, turn);
     return Semaphore.withPermit(turn, operation);
-  }
-
-  private startWatchingDirectory(inspected: InspectedFolder, rootPath?: string): void {
-    if (!this.directoryWatcher) {
-      return;
-    }
-    const key = directoryKey(inspected.rootPath);
-    if (this.directoryWatchCleanups.has(key)) {
-      return;
-    }
-    const watchRoot = this.resolveWatchRoot(inspected.rootPath, rootPath);
-    const stop = this.directoryWatcher.watchDirectory(
-      inspected.rootPath,
-      () => {
-        this.emit({
-          kind: "directory_changed",
-          path: inspected.rootPath,
-          uri: inspected.rootUri,
-        });
-      },
-      watchRoot,
-    );
-    this.directoryWatchCleanups.set(key, stop);
-  }
-
-  private resolveWatchRoot(directoryPath: string, explicitRoot?: string): string | undefined {
-    if (explicitRoot !== undefined && path.isAbsolute(explicitRoot)) {
-      return canonicalizeFilePath(explicitRoot);
-    }
-    const targetKey = directoryKey(directoryPath);
-    let bestMatch: string | undefined;
-    for (const folder of this.folders.values()) {
-      const folderKey = directoryKey(folder.rootPath);
-      const prefix = folderKey.endsWith(path.sep) ? folderKey : `${folderKey}${path.sep}`;
-      if (targetKey === folderKey || targetKey.startsWith(prefix)) {
-        if (bestMatch === undefined || folder.rootPath.length > bestMatch.length) {
-          bestMatch = folder.rootPath;
-        }
-      }
-    }
-    return bestMatch;
   }
 
   private restoreDirtyUntitledBuffers(): void {

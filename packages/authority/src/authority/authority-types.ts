@@ -1,7 +1,7 @@
 import type { ActorId, DocumentUri, FileMove, SelectionRange, TextChange } from "@irudd-text/core";
 import type { DiskFiles, WatchFile } from "../fs/file-io.ts";
 import type { AgentPresence, Question, Scene } from "../desk/desk-schemas.ts";
-import type { WindowRequest } from "../desk/window-actions.ts";
+import type { WindowRequest } from "../window/window-actions.ts";
 import type { PersistedFolderRecord } from "../ipc/authority-api.ts";
 
 export type {
