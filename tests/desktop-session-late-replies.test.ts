@@ -115,7 +115,7 @@ describe("window replies that arrive after newer events", () => {
     expect(window.editorText()).toBe("XXXone\n");
   });
 
-  it("still says what happened to the file while the whole text was on its way", async () => {
+  it("still knows about a conflict found while the whole text was on its way", async () => {
     const window = startWindowWithHandReleasedReplies();
     await window.startShowingFileA();
     await window.sendEvent({ kind: "active_buffer_changed", uri: FILE_B });
@@ -125,7 +125,17 @@ describe("window replies that arrive after newer events", () => {
     await window.sendEvent({ kind: "disk_conflict", uri: FILE_B, detectedAtMs: 0 });
     await window.replyToSnapshotRequest(3, { content: "XXone\n", rev: 2, dirty: true });
 
-    expect(window.status().message).toBe("Disk conflict");
+    expect(window.status().hasDiskConflict).toBe(true);
+  });
+
+  it("says so when the whole text cannot be fetched again", async () => {
+    const window = startWindowWithHandReleasedReplies();
+    await window.startShowingFileA();
+
+    await window.sendEvent({ ...COMMIT_OF_X_TO_FILE_B, uri: FILE_A, rev: 5 });
+    await window.failSnapshotRequest(2, "The file is gone.");
+
+    expect(window.status().problem).toBe("The file is gone.");
   });
 
   it("does not move the cursor back for a change the whole text already has", async () => {

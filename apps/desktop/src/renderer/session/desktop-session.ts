@@ -15,6 +15,7 @@ export interface DesktopSessionOptions {
   readonly mountSurface: (options: MountSurfaceOptions) => MountedEditorSurface;
   readonly onAuthorityLost?: (() => void) | undefined;
   readonly onFileStatusChange?: ((status: FileStatus) => void) | undefined;
+  readonly onFileProblem?: ((problem: string) => void) | undefined;
   readonly onShowAsked?: ((uri: DocumentUri, target: JumpTarget) => void) | undefined;
   readonly onFileShown?: ((uri: DocumentUri, target: JumpTarget | undefined) => void) | undefined;
   readonly onFileSaved?: ((uri: DocumentUri, isDirty: boolean) => void) | undefined;
@@ -37,7 +38,7 @@ export class DesktopSession {
   private readonly files = new Map<DocumentUri, OpenFile>();
   private readonly loading = new Map<DocumentUri, FileBeingLoaded>();
   private activeUri: DocumentUri | undefined;
-  private authorityLostReason: string | undefined;
+  private isAuthorityLost = false;
   private showSequence = 0;
   private filesOpened = 0;
 
@@ -46,7 +47,7 @@ export class DesktopSession {
     this.bridge = options.bridge;
     this.unsubscribers.push(
       this.bridge.onAuthorityEvent((event) => this.handleAuthorityEvent(event)),
-      this.bridge.onAuthorityLost((reason) => this.handleAuthorityLost(reason)),
+      this.bridge.onAuthorityLost(() => this.handleAuthorityLost()),
     );
   }
 
@@ -135,7 +136,7 @@ export class DesktopSession {
   }
 
   async mountBuffer(uri: DocumentUri, jumpTarget?: JumpTarget): Promise<void> {
-    if (this.authorityLostReason !== undefined) {
+    if (this.isAuthorityLost) {
       return;
     }
     const token = ++this.showSequence;
@@ -171,11 +172,12 @@ export class DesktopSession {
         sessionPrefix: `${this.sessionPrefix}-${++this.filesOpened}`,
         mountSurface: this.options.mountSurface,
         onStatusChange: (status) => this.options.onFileStatusChange?.(status),
+        onProblem: (problem) => this.options.onFileProblem?.(problem),
         isActive: (uri) => this.activeUri === uri,
       });
       this.files.set(entry.uri, file);
-      if (this.authorityLostReason !== undefined) {
-        file.loseAuthority(this.authorityLostReason);
+      if (this.isAuthorityLost) {
+        file.loseAuthority();
       }
       for (const event of entry.eventsMeanwhile) {
         file.handleEvent(event);
@@ -208,10 +210,10 @@ export class DesktopSession {
     this.activeUri = this.activeUri && uriAfterMove(this.activeUri, move);
   }
 
-  private handleAuthorityLost(reason: string): void {
-    this.authorityLostReason = reason;
+  private handleAuthorityLost(): void {
+    this.isAuthorityLost = true;
     for (const file of this.files.values()) {
-      file.loseAuthority(reason);
+      file.loseAuthority();
     }
     this.options.onAuthorityLost?.();
   }

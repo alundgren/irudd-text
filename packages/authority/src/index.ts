@@ -96,9 +96,11 @@ export {
 export {
   AnswerFromAgentSchema,
   DocumentUriSchema,
+  MarkSchema,
   NewSceneSchema,
   QuestionForAgentSchema,
   QuestionSchema,
+  SceneSchema,
   StripSchema,
   WindowSettingsSchema,
   type AgentPresence,

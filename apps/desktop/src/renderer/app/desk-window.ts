@@ -190,6 +190,7 @@ export class DeskWindow {
       mountSurface: this.surfaces.mount,
       onAuthorityLost: () => this.state.patch({ authorityLost: true }),
       onFileStatusChange: (status) => this.fileStatusChanged(status),
+      onFileProblem: this.reportProblem,
       onShowAsked: (uri, target) => this.showWhenRestored(uri, target),
       onFileShown: (uri, target) => this.fileShown(uri, target),
       onFileSaved: (uri, isDirty) => this.fileSaved(uri, isDirty),
@@ -472,13 +473,8 @@ export class DeskWindow {
   }
 
   async save(uri: DocumentUri | undefined = this.strip.get().activeUri): Promise<void> {
-    if (uri === undefined) {
-      return;
-    }
-    const savedUri = await this.session.fileAt(uri)?.save();
-    const status = this.fileStatus.get().get(savedUri ?? uri);
-    if (status?.dirty && status.message && !status.hasDiskConflict) {
-      this.reportProblem(status.message);
+    if (uri !== undefined) {
+      await this.session.fileAt(uri)?.save();
     }
   }
 

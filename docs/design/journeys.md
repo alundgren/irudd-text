@@ -24,10 +24,10 @@ Start: open a file from disk.
 
 Start: open a file with a rendered preview format.
 
-| Step | What they do                                               | Where they might get stuck                                                        |
-| ---- | ---------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| 1    | Switch between source, split source + preview, and preview | One rendered format lacks a mode another has, or panels and toolbars cannot clear |
-| 2    | Edit the source while watching the rendered preview        | The preview lags or drifts away from the section being edited                     |
+| Step | What they do                                        | Where they might get stuck                                                        |
+| ---- | --------------------------------------------------- | --------------------------------------------------------------------------------- |
+| 1    | Switch between Text, Both, and Preview              | One rendered format lacks a mode another has, or panels and toolbars cannot clear |
+| 2    | Edit the source while watching the rendered preview | The preview lags or drifts away from the section being edited                     |
 
 ### 3. Co-editing: keep working while an agent touches open files
 

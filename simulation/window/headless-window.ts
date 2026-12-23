@@ -40,7 +40,7 @@ export interface ShownFileStatus {
   readonly dirty: boolean;
   readonly hasDiskConflict: boolean;
   readonly authorityDisconnected: boolean;
-  readonly message: string;
+  readonly problem: string | undefined;
 }
 
 export class HeadlessWindow {
@@ -48,6 +48,7 @@ export class HeadlessWindow {
   private readonly mountedSurfaces = new Map<DocumentUri, MountSurfaceOptions>();
   private readonly bridge: DesktopBridge;
   private authorityDisconnected = false;
+  private problem: string | undefined;
   private wasToldWhatToShow = false;
 
   constructor(options: {
@@ -93,6 +94,9 @@ export class HeadlessWindow {
       onAuthorityLost: () => {
         this.authorityDisconnected = true;
       },
+      onFileProblem: (problem) => {
+        this.problem = problem;
+      },
     });
   }
 
@@ -129,7 +133,7 @@ export class HeadlessWindow {
       dirty: status?.dirty ?? false,
       hasDiskConflict: status?.hasDiskConflict ?? false,
       authorityDisconnected: this.authorityDisconnected,
-      message: status?.message ?? "",
+      problem: this.problem,
     };
   }
 

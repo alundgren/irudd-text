@@ -14,7 +14,6 @@ export interface FileStatus {
   readonly dirty: boolean;
   readonly hasDiskConflict: boolean;
   readonly readOnly: boolean;
-  readonly message: string;
 }
 
 export interface JumpTarget {
@@ -47,6 +46,7 @@ export interface OpenFileOptions {
   readonly sessionPrefix: string;
   readonly mountSurface: (options: MountSurfaceOptions) => MountedEditorSurface;
   readonly onStatusChange: (status: FileStatus) => void;
+  readonly onProblem: (problem: string) => void;
   readonly isActive: (uri: DocumentUri) => boolean;
 }
 
@@ -63,7 +63,6 @@ export class OpenFile {
   private dirty: boolean;
   private conflict: boolean;
   private authorityLost = false;
-  private message = "";
   private resyncInFlight: Promise<void> | undefined;
   private eventsDuringResync: FileEvent[] = [];
   private isDestroyed = false;
@@ -85,7 +84,7 @@ export class OpenFile {
         }
       },
     });
-    this.report("");
+    this.statusChanged();
   }
 
   get uri(): DocumentUri {
@@ -102,7 +101,6 @@ export class OpenFile {
       dirty: this.dirty,
       hasDiskConflict: this.conflict,
       readOnly: this.controller.readOnly,
-      message: this.message,
     };
   }
 
@@ -125,10 +123,10 @@ export class OpenFile {
     this.surface.revealSelection("center");
   }
 
-  loseAuthority(reason: string): void {
+  loseAuthority(): void {
     this.authorityLost = true;
     this.controller.setReadOnly(true);
-    this.report(reason);
+    this.statusChanged();
   }
 
   async save(): Promise<DocumentUri | undefined> {
@@ -145,9 +143,8 @@ export class OpenFile {
       const result = await this.options.bridge.saveBuffer({ uri: this.uri });
       if (result.saved) {
         savedUri = this.uri;
-        this.report("Saved");
-      } else {
-        this.report(result.conflict ? "Disk conflict" : (result.error ?? "Save failed"));
+      } else if (!result.conflict) {
+        this.reportProblem(result.error ?? "The file could not be saved.");
       }
     });
     return savedUri;
@@ -193,18 +190,18 @@ export class OpenFile {
         return;
       case "disk_conflict":
         this.conflict = true;
-        this.report("Disk conflict");
+        this.statusChanged();
         return;
       case "buffer_status_changed":
         this.dirty = event.dirty;
         this.conflict = event.hasDiskConflict;
         this.setReadOnly(event.readOnly);
-        this.report("");
+        this.statusChanged();
         return;
       case "buffer_saved":
         this.dirty = event.dirty;
         this.conflict = false;
-        this.report("Saved");
+        this.statusChanged();
         return;
       default:
     }
@@ -241,7 +238,7 @@ export class OpenFile {
       this.conflict = snapshot.summary.hasDiskConflict;
       this.setReadOnly(snapshot.summary.readOnly);
       this.surface.resync(snapshot.content, snapshot.summary.rev, snapshot.selection);
-      this.report("");
+      this.statusChanged();
       this.resyncInFlight = undefined;
       for (const event of this.eventsDuringResync.splice(0)) {
         this.handleEvent(event);
@@ -253,12 +250,17 @@ export class OpenFile {
     try {
       await work();
     } catch (error) {
-      this.report(formatError(error));
+      this.reportProblem(formatError(error));
     }
   }
 
-  private report(message: string): void {
-    this.message = message;
+  private reportProblem(problem: string): void {
+    if (!this.isDestroyed && !this.authorityLost) {
+      this.options.onProblem(problem);
+    }
+  }
+
+  private statusChanged(): void {
     this.options.onStatusChange(this.status);
   }
 
@@ -289,7 +291,7 @@ export class OpenFile {
       this.controller.setSelection(event.humanSelection);
       this.surface.revealSelection("nearest");
     }
-    this.report("");
+    this.statusChanged();
   }
 
   private createController(snapshot: BufferSnapshot): EditorController {
@@ -316,12 +318,12 @@ export class OpenFile {
           })
           .then((outcome) => {
             if (!outcome.applied) {
-              this.report(outcome.error ?? "Edit rejected; resyncing");
+              this.reportProblem(outcome.error ?? "The last change could not be made.");
               void this.resync();
             }
           })
           .catch((error: unknown) => {
-            this.report(formatError(error));
+            this.reportProblem(formatError(error));
             void this.resync();
           });
       },

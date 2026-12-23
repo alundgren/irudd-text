@@ -50,6 +50,7 @@ export interface WindowWithHandReleasedReplies {
     requestNumber: number,
     options?: SnapshotOptions,
   ) => Promise<void>;
+  readonly failSnapshotRequest: (requestNumber: number, reason: string) => Promise<void>;
   readonly startShowingFileA: () => Promise<void>;
   readonly status: () => ShownFileStatus;
   readonly editorText: () => string;
@@ -60,6 +61,7 @@ export function startWindowWithHandReleasedReplies(): WindowWithHandReleasedRepl
   const snapshotRequests: {
     readonly uri: DocumentUri;
     readonly reply: (snapshot: BufferSnapshot) => void;
+    readonly fail: (error: Error) => void;
   }[] = [];
   let releaseEditorState: (state: EditorStateSnapshot) => void = () => undefined;
   let sendEvent: (event: AuthorityEvent) => void = () => undefined;
@@ -71,8 +73,8 @@ export function startWindowWithHandReleasedReplies(): WindowWithHandReleasedRepl
         releaseEditorState = resolve;
       }),
     getBufferSnapshot: ({ uri }) =>
-      new Promise((resolve) => {
-        snapshotRequests.push({ uri, reply: resolve });
+      new Promise((resolve, reject) => {
+        snapshotRequests.push({ uri, reply: resolve, fail: reject });
       }),
     updateSelection: () => Promise.resolve(),
     updateViewport: () => Promise.resolve(),
@@ -100,6 +102,10 @@ export function startWindowWithHandReleasedReplies(): WindowWithHandReleasedRepl
     request.reply(snapshotOf(request.uri, options));
     await waitForPendingWork();
   };
+  const failSnapshotRequest = async (requestNumber: number, reason: string): Promise<void> => {
+    snapshotRequests[requestNumber - 1]!.fail(new Error(reason));
+    await waitForPendingWork();
+  };
 
   return {
     start,
@@ -113,6 +119,7 @@ export function startWindowWithHandReleasedReplies(): WindowWithHandReleasedRepl
     },
     replyWithEditorState,
     replyToSnapshotRequest,
+    failSnapshotRequest,
     startShowingFileA: async () => {
       await start();
       await replyWithEditorState(FILE_A);

@@ -43,7 +43,7 @@ describe("desktop session against a real in-process authority", () => {
       `one two three ${THREE_LINES}`,
     );
     expect(editor.status().dirty).toBe(false);
-    expect(editor.status().message).toBe("Saved");
+    expect(editor.status().problem).toBeUndefined();
   });
 
   it("shows an agent's edit next to the human's typing, and undo reverts only the human's edit", async () => {
@@ -155,13 +155,12 @@ describe("desktop session against a real in-process authority", () => {
     await waitUntil("the picked file is shown", () => editor.editorText() === "picked content\n");
   });
 
-  it("stops accepting typing and says why when the authority process is lost", async () => {
+  it("stops accepting typing when the authority process is lost", async () => {
     const editor = await openEditor();
 
     editor.loseAuthority("Authority process exited unexpectedly (code 1).");
 
     expect(editor.status().authorityDisconnected).toBe(true);
-    expect(editor.status().message).toBe("Authority process exited unexpectedly (code 1).");
     expect(editor.typeText("ignored")).toBe(false);
     expect(editor.editorText()).toBe(THREE_LINES);
   });

@@ -9,8 +9,10 @@ import {
   EntryOnDiskSchema,
   FolderRecordSchema,
   FolderSearchResultSchema,
+  MarkSchema,
   OpenBufferSummarySchema,
   ReadDirectoryResultSchema,
+  SceneSchema,
   StripSchema,
   WindowSettingsSchema,
   QuestionSchema,
@@ -171,15 +173,18 @@ const BufferSaveTool = Tool.make("buffer_save", {
 
 const EditorStateTool = Tool.make("editor_state", {
   description:
-    "Inspect open folders, open buffers, active buffer URI, the user's strip (the files laid side by side in their window, in order; a sheet with shareWithNext fills the window together with the one after it), the attached window viewport snapshot (the text the human currently sees on screen), the marks the user sent with their answers, and the window settings. window_look takes a picture of it all.",
+    "Everything there is to see in the editor: the open folder and all folders opened before, open buffers and the active buffer URI, the user's strip (the files laid side by side in their window, in order; a sheet with shareWithNext fills the window together with the one after it), the marks not sent yet, the questions sent with their answers, the strips agents have shown, the attached window viewport snapshot (the text the human currently sees on screen), and the window settings. window_look takes a picture of it all.",
   parameters: Tool.EmptyParams,
   success: Schema.Struct({
+    folder: Schema.optionalKey(FolderRecordSchema),
     folders: Schema.Array(FolderRecordSchema),
     buffers: Schema.Array(OpenBufferSummarySchema),
     activeUri: Schema.optionalKey(Schema.String),
     windowAttached: Schema.Boolean,
     viewport: Schema.optionalKey(ViewportSnapshotSchema),
     strip: Schema.optionalKey(Schema.Array(StripSchema.fields.sheets.value)),
+    unsentMarks: Schema.Array(MarkSchema),
+    scenes: Schema.Array(SceneSchema),
     questions: Schema.Array(QuestionSchema.mapFields(Struct.omit(["picturePaths"]))),
     settings: Schema.NullOr(WindowSettingsSchema),
   }),
@@ -373,12 +378,15 @@ export function createEditorMcpRegistrations(
       Effect.tryPromise({
         try: async () => {
           const snapshot = await client.call("getEditorState", {});
-          const { questions, settings } = await client.call("loadDesk", {});
+          const { folder, questions, scenes, settings } = await client.call("loadDesk", {});
           return {
+            ...(folder ? { folder } : {}),
             folders: [...snapshot.folders],
             buffers: [...snapshot.buffers],
             ...(snapshot.activeUri ? { activeUri: snapshot.activeUri } : {}),
             windowAttached: snapshot.windowAttached,
+            unsentMarks: [...(snapshot.strip?.drafts ?? [])],
+            scenes: [...scenes],
             questions: questions.map(({ picturePaths: _paths, ...question }) => question),
             settings,
             ...(snapshot.strip ? { strip: snapshot.strip.sheets } : {}),

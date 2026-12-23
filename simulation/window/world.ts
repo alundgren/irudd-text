@@ -168,7 +168,7 @@ export class WindowWorld {
     requireRule(
       !afterSave.dirty && !afterSave.hasDiskConflict && diskText === savedText,
       () =>
-        `After everything settled, one more save had to leave the file equal to the editor text ${quote(savedText)}. File: ${quote(diskText)}, dirty=${afterSave.dirty}, conflict=${afterSave.hasDiskConflict}, message=${quote(afterSave.message)}.`,
+        `After everything settled, one more save had to leave the file equal to the editor text ${quote(savedText)}. File: ${quote(diskText)}, dirty=${afterSave.dirty}, conflict=${afterSave.hasDiskConflict}, problem=${quote(afterSave.problem ?? "")}.`,
     );
   }
 

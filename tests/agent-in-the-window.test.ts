@@ -134,6 +134,9 @@ describe("an agent using the window", () => {
     await act({ kind: "find", uri: first.uri, text: null });
 
     await act({ kind: "mark", uri: first.uri, line: 2, words: "Why beta?" });
+    const marked = await ask("editor_state");
+    expect(marked["unsentMarks"]).toMatchObject([{ uri: first.uri, words: "Why beta?" }]);
+    expect(marked["folder"]).toMatchObject({ rootPath: path.dirname(one) });
     await act({ kind: "send_marks", message: "Look here" });
     const { question } = (await ask("marks_wait", { waitSeconds: 5 })) as {
       question: { questionId: string; marks: { startLine: number; words: string }[] };
