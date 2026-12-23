@@ -41,7 +41,7 @@ const MarksAnswerTool = Tool.make("marks_answer", {
 
 const StripShowTool = Tool.make("strip_show", {
   description:
-    "Explain something that spans files by laying them side by side in the order you choose, with a note above each and arrows between lines in them. Use absolute paths and 1-based lines. The user's own strip stays as it is: they are offered yours, look at it when they want, and can go back. Best with two to six sheets and few pointers.",
+    "Explain something that spans files by laying them side by side in the order you choose, with a note above each and arrows between lines in them. Use absolute paths and 1-based lines. The user's own strip stays as it is: they are offered yours, look at it when they want, and can go back. Two sheets fill the window together; with more, two are in view at a time, so put the ones that belong together next to each other. Best with two to six sheets and few pointers.",
   parameters: NewSceneSchema,
   success: Schema.Struct({ sceneId: Schema.String }),
   failure: McpToolFailureSchema,

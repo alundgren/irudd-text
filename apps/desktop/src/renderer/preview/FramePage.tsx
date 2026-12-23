@@ -8,7 +8,6 @@ import { bindDrawing, type AboutDrawing } from "../glass/drawing.ts";
 import { MarkLayer } from "../glass/MarkLayer.tsx";
 import type { PlacedMark } from "../glass/mark-geometry.ts";
 import { drawnScaleOf, type Pane } from "../glass/panes.ts";
-import { zoomByWheel } from "../strip/strip-gestures.ts";
 import { usePreviewUrl } from "./use-preview-url.ts";
 
 const DESCRIBE_WITHIN_MS = 250;
@@ -140,8 +139,7 @@ export function FramePage({
           if (!frame.current?.matches(":hover")) {
             return;
           }
-          const { left, width, top } = element.getBoundingClientRect();
-          zoomByWheel(desk.stage, message.deltaY, { x: left + width / 2, y: top });
+          desk.pinch(message.deltaY, performance.now(), uri);
           return;
         }
         case "described":

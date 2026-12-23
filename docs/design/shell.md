@@ -8,32 +8,39 @@ and point at the same sheets.
 
 - **Sideways only.** Every sheet is one whole file. New sheets never resize the
   others. There is no grid and there are no tabs, because the strip itself is
-  the overview.
-- **No modes.** The strip is always the strip. What fills the window is decided
-  by how wide a sheet is and how close you are, never by switching to a
-  different view.
+  what you look through.
+- **Two views, nothing between.** Normal is for reading and writing, Overview
+  for arranging. There is no zoom level to tend. Pinching, or the wheel with
+  Ctrl or Command, switches between the two, and clicking a sheet in the
+  Overview opens it.
+- **At most two files share the window.** They fill it together, so what one
+  gains the other gives. A third file never squeezes in: it goes beside them.
+  There are no layouts to choose from.
 - **One loose sheet.** Clicking around in the file list shows each file on the
   same loose sheet, next to the sheet you were on. It becomes a kept sheet when
   you type in it, mark it, move it, set its width, or say Keep. Looking
   around never fills the strip.
-- **Width belongs to a sheet.** Drag its right edge and the sheets after it
-  move along. Its width button offers shares of the window, the width that fits
-  the text, and the normal width, and shows which one is in use. A share is a
-  share of the room beside the file list, and stays one when that room changes.
-  Fitting the text ignores the odd very long line and never gets wider than the
-  window.
-- **Zoom belongs to the strip.** It is smooth and goes both ways, around the
-  pointer. Going out shrinks the real pages; only the file names stay readable.
-  Show all fits every sheet in the window. Clicking a sheet far away lands on
-  it at normal size.
-- **A way back only when you need one.** Normal size is offered while you are
-  zoomed, Show all while something is out of sight. A width button is quiet
-  while its sheet has the normal width.
+- **Widths are set on the strip.** Drag the right edge of a sheet that stands
+  alone and the sheets after it move along. Drag the middle of two that share
+  the window and nothing outside them moves. Both catch lightly at the widths
+  people mostly want, which follow the room beside the file list. The Overview
+  does not change widths.
 - **The strip prefers to rest well.** Moving sideways slows down weakly where a
   sheet, or neighbours that together fill the window, stand with even room on
   both sides. It never holds you there.
-- **Moving a sheet.** Drag its header, or any part of it when it is far away.
-  Dragging the desk or using the wheel sideways moves the strip instead.
+- **Moving a sheet.** Pick it up by its header, and the strip steps back to the
+  Overview with the sheet in your hand. Letting go returns you to it. In the
+  Overview any part of a sheet can be picked up, and you stay there. A file
+  can also be dragged in from the file list, or back to it to take it off the
+  strip.
+- **You see where it lands before you let go.** Over the left or right half of a
+  sheet, that sheet makes room inside its own place. Between sheets, a gap
+  opens. Every point means something and nothing else moves while you aim.
+  Dropping it on its old place, Escape or a right click leaves everything as it
+  was.
+- **Arranging can be undone in the Overview.** In Normal, undo always means the
+  text.
+- Dragging the desk or using the wheel sideways moves the strip.
 - **A thin line at the bottom** says how much strip there is and where you are.
   It is not a control, and it is gone when everything fits.
 - **New files are added.** A new file gets its own sheet next to the current
@@ -71,23 +78,24 @@ always editable. There is no separate mode for viewing.
   words, and its answer opens in a card of its own.
 - **Answers land beside the mark.** The view never moves by itself. An answer
   is announced, and opens when you ask for it. It takes its room from its own
-  sheet, not from the others.
+  sheet, not from the others. In a narrow sheet it lies over the text.
 - **Without an agent it is a text editor.** The marking tools stay away until
   an agent connects or something is marked. The window says where to connect
   one, and nothing else asks for it.
 - **An agent opening a file does not move you.** The window tells you, and you
   go there when you want.
 - **An agent never rearranges your strip.** To explain something across files
-  it lays out a strip of its own, with pointers between the sheets. You look at
+  it lays out a strip of its own, with pointers between the sheets and the same
+  limit of two files to a window. You look at
   it when you want, go back to yours, or keep the sheets.
 
 ## Motion
 
 - **What you hold has weight.** Throwing the strip, dragging a sheet and
   pulling past the end move like things do.
-- **Jumps show the way.** Show all, Normal size, a chosen width and going to a
-  sheet move there briefly, so you see where things went. They never make you
-  wait: you can type, drag or zoom before they are done.
+- **Jumps show the way.** Switching view and going to a sheet move there
+  briefly, so you see where things went. They never make you wait: you can
+  type or drag before they are done.
 
 ## Look
 

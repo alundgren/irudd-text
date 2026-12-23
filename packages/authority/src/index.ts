@@ -88,7 +88,6 @@ export {
   type Point,
   type Question,
   type Scene,
-  type NamedWidth,
   type SheetView,
   type SheetWidth,
   type Strip,

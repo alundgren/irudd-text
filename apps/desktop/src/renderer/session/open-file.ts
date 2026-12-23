@@ -99,6 +99,16 @@ export class OpenFile {
     };
   }
 
+  get selection(): SelectionRange {
+    return this.controller.selection;
+  }
+
+  select(selection: SelectionRange): void {
+    this.controller.setSelection(selection);
+    this.surface.refresh();
+    this.surface.revealSelection("nearest");
+  }
+
   jumpTo(target: JumpTarget): void {
     if (target.line === undefined) {
       this.surface.revealSelection("nearest");

@@ -20,15 +20,22 @@ function stripKey(folderId: string | null): string {
 function parseStored<S extends Schema.Decoder<unknown, never>>(
   schema: S,
   json: string | undefined,
+  revive?: (key: string, value: unknown) => unknown,
 ): S["Type"] | undefined {
   if (json === undefined) {
     return undefined;
   }
   try {
-    return Schema.decodeUnknownSync(schema)(JSON.parse(json));
+    return Schema.decodeUnknownSync(schema)(JSON.parse(json, revive));
   } catch {
     return undefined;
   }
+}
+
+const RETIRED_WIDTHS: ReadonlySet<unknown> = new Set(["third", "twoThirds", "fit"]);
+
+function withoutRetiredWidths(key: string, value: unknown): unknown {
+  return key === "width" && RETIRED_WIDTHS.has(value) ? undefined : value;
 }
 
 export class DeskStore {
@@ -39,7 +46,7 @@ export class DeskStore {
   }
 
   loadStrip(folderId: string | null): Strip | undefined {
-    return parseStored(StripSchema, this.readValue(stripKey(folderId)));
+    return parseStored(StripSchema, this.readValue(stripKey(folderId)), withoutRetiredWidths);
   }
 
   saveStrip(strip: Strip): void {

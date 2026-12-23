@@ -28,22 +28,6 @@
   background: var(--groove);
 }
 
-.width-menu {
-  min-width: 0;
-}
-
-.width-menu [role="menuitemradio"] {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  padding-right: 18px;
-}
-
-.width-menu [data-checked]:not([data-highlighted], :hover) {
-  background: rgb(0 0 0 / 0.13);
-  font-weight: 650;
-}
-
 .backdrop {
   background: rgb(24 20 16 / 0.42);
 }

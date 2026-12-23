@@ -24,7 +24,6 @@ function stripOf(folderId: string, ...uris: readonly DocumentUri[]): Strip {
     folderId,
     sheets: uris.map((uri) => ({ uri, view: "preview", loose: false })),
     activeUri: uris[0],
-    zoom: 1,
     drafts: [],
   };
 }

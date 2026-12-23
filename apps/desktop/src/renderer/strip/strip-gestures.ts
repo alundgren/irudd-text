@@ -1,13 +1,9 @@
 import type { DocumentUri } from "@irudd-text/core";
 import type { DeskWindow } from "../app/desk-window.ts";
-import type { Stage } from "./stage.ts";
+import { carrySheet, pickUpSheet } from "./hand-gestures.ts";
 
 const DRAG_STARTS_AFTER = 4;
 const LINE_SCROLL_PIXELS = 30;
-const FINE_WHEEL_PIXELS = 40;
-const FINE_ZOOM_PER_PIXEL = 0.011;
-const COARSE_ZOOM_PER_PIXEL = 0.0024;
-const MOST_WHEEL_PIXELS = 160;
 const BARELY_SHOWN = 90;
 const STILL_BEFORE_LETTING_GO_MS = 90;
 const TICKS_PER_WHEEL_STEP = 120;
@@ -59,17 +55,6 @@ export function isMouseWheelStep(
   return ticks !== 0 && ticks % TICKS_PER_WHEEL_STEP === 0 && !isTouchpadRatio;
 }
 
-export function zoomByWheel(
-  stage: Stage,
-  pixels: number,
-  at: { readonly x: number; readonly y: number },
-): void {
-  const isFine = Math.abs(pixels) < FINE_WHEEL_PIXELS;
-  const turned = Math.max(-MOST_WHEEL_PIXELS, Math.min(MOST_WHEEL_PIXELS, pixels));
-  const perPixel = isFine ? FINE_ZOOM_PER_PIXEL : COARSE_ZOOM_PER_PIXEL;
-  stage.zoomBy(Math.exp(-turned * perPixel), at.x, at.y, isFine);
-}
-
 export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () => void {
   const { stage } = desk;
   let press: Press | undefined;
@@ -90,7 +75,7 @@ export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () =
       return "desk";
     }
     const isOnControl = target.closest("button, input, textarea, [role='radiogroup']") !== null;
-    if (stage.view.get().isFar) {
+    if (stage.isOverview) {
       return "sheet";
     }
     return target.closest("[data-sheet-handle]") && !isOnControl ? "sheet" : undefined;
@@ -117,22 +102,34 @@ export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () =
       event.preventDefault();
     }
     if (kind === "desk") {
-      stage.hold();
+      stage.grabDesk();
     }
   };
 
-  const startDragging = ({ held, pointerId, sheetUri, startX }: Press): void => {
+  const startDragging = (press: Press, event: PointerEvent): void => {
+    const { held, pointerId, sheetUri, startX, startY } = press;
     viewport.setPointerCapture(pointerId);
-    viewport.dataset["dragging"] = held;
+    if (held !== "sheet") {
+      viewport.dataset["dragging"] = held;
+    }
     if (sheetUri === undefined) {
       return;
     }
-    desk.activateSheet(sheetUri);
     if (held === "edge") {
+      desk.activateSheet(sheetUri);
       stage.startWidening(sheetUri, startX);
-    } else {
-      stage.liftSheet(sheetUri, startX);
+      return;
     }
+    const bounds = (event.target as Element)
+      .closest("[data-strip]")
+      ?.querySelector(`[data-sheet="${CSS.escape(sheetUri)}"]`)
+      ?.getBoundingClientRect();
+    const partOf = (at: number, from = 0, size = 1): number =>
+      Math.max(0, Math.min(1, (at - from) / size));
+    pickUpSheet(desk, sheetUri, event, {
+      x: partOf(startX, bounds?.left, bounds?.width),
+      y: partOf(startY, bounds?.top, bounds?.height),
+    });
   };
 
   const onPointerMove = (event: PointerEvent): void => {
@@ -145,7 +142,7 @@ export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () =
     }
     if (!press.isDragging) {
       press.isDragging = true;
-      startDragging(press);
+      startDragging(press, event);
     }
     if (press.held === "edge") {
       stage.widenTo(event.clientX);
@@ -153,7 +150,7 @@ export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () =
       const seconds = (event.timeStamp - press.lastAt) / 1_000;
       stage.dragDesk(event.clientX - press.lastX, event.clientY - press.lastY, seconds);
     } else {
-      stage.carrySheet(event.clientX);
+      carrySheet(desk, event);
     }
     press.lastX = event.clientX;
     press.lastY = event.clientY;
@@ -169,11 +166,15 @@ export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () =
     delete viewport.dataset["dragging"];
     justDragged = isDragging;
     if (held === "desk") {
-      stage.letGo(isDragging && event.timeStamp - lastAt < STILL_BEFORE_LETTING_GO_MS);
+      stage.releaseDesk(isDragging && event.timeStamp - lastAt < STILL_BEFORE_LETTING_GO_MS);
     } else if (isDragging && held === "edge") {
       stage.stopWidening();
     } else if (isDragging) {
-      stage.dropSheet();
+      if (event.type === "pointercancel") {
+        stage.putBack();
+      } else {
+        desk.drop();
+      }
     }
   };
 
@@ -189,7 +190,7 @@ export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () =
     if (uri === undefined || target.closest("button") !== null) {
       return;
     }
-    if (stage.view.get().isFar) {
+    if (stage.isOverview) {
       desk.activateSheet(uri);
       stage.showUpClose(uri, event.clientX, event.clientY);
       desk.focusText(uri);
@@ -208,11 +209,11 @@ export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () =
     const across = event.deltaX * unit;
     if (event.ctrlKey || event.metaKey) {
       event.preventDefault();
-      zoomByWheel(stage, down || across, { x: event.clientX, y: event.clientY });
+      desk.pinch(down || across, event.timeStamp, sheetUriAt(target));
       return;
     }
     const isAcross = event.shiftKey || Math.abs(across) > Math.abs(down);
-    const isOverPage = !stage.view.get().isFar && target.closest("[data-pane]");
+    const isOverPage = !stage.isOverview && target.closest("[data-pane]");
     if (isOverPage && !isAcross) {
       return;
     }

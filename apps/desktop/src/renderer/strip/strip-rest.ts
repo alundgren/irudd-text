@@ -1,4 +1,4 @@
-import { SHEET_GAP, SIDE_ROOM } from "./strip-layout.ts";
+import { SHEET_GAP, SIDE_ROOM, type Spot } from "./strip-layout.ts";
 
 const SPARE_IN_GROUP = 60;
 const SLIVER = 8;
@@ -6,13 +6,8 @@ const REACH_AHEAD = 80;
 const REACH_BEHIND = 36;
 const FULL_REACH_WIDTH = 400;
 
-export interface PlacedSheet {
-  readonly left: number;
-  readonly width: number;
-}
-
 export interface PlacedStrip {
-  readonly sheets: readonly PlacedSheet[];
+  readonly places: readonly Spot[];
   readonly left: number;
   readonly right: number;
 }
@@ -28,7 +23,6 @@ export interface StripRests {
   readonly smallest: number;
   readonly largest: number;
   readonly places: readonly RestingPlace[];
-  readonly groups: readonly RestingPlace[];
 }
 
 export interface Approach {
@@ -44,23 +38,23 @@ export function placeStrip(
   const before = widths.slice(0, held.index).reduce((sum, width) => sum + width + SHEET_GAP, 0);
   let left = held.left - before;
   const start = left;
-  const sheets = widths.map((width) => {
+  const places = widths.map((width) => {
     const placed = { left, width };
     left += width + SHEET_GAP;
     return placed;
   });
-  return { sheets, left: start, right: Math.max(start, left - SHEET_GAP) };
+  return { places, left: start, right: Math.max(start, left - SHEET_GAP) };
 }
 
-function rightOf(sheet: PlacedSheet): number {
+function rightOf(sheet: Spot): number {
   return sheet.left + sheet.width;
 }
 
 function groupsFillingWindow(strip: PlacedStrip, windowWidth: number): readonly RestingPlace[] {
   const full = windowWidth - 2 * SIDE_ROOM;
-  return strip.sheets
+  return strip.places
     .flatMap((start, first) =>
-      strip.sheets.slice(first).map((end, more) => {
+      strip.places.slice(first).map((end, more) => {
         const total = rightOf(end) - start.left;
         const shift = (windowWidth - total) / 2 - start.left;
         return { shift, first, last: first + more, total, misfit: Math.abs(total - full) };
@@ -74,11 +68,11 @@ export function whereStripRests(strip: PlacedStrip, windowWidth: number): StripR
   const total = strip.right - strip.left;
   if (total <= windowWidth - 2 * SLIVER) {
     const shift = (windowWidth - total) / 2 - strip.left;
-    const whole = { shift, first: 0, last: strip.sheets.length - 1, misfit: 0 };
-    return { smallest: shift, largest: shift, places: [whole], groups: [whole] };
+    const whole = { shift, first: 0, last: strip.places.length - 1, misfit: 0 };
+    return { smallest: shift, largest: shift, places: [whole] };
   }
   const groups = groupsFillingWindow(strip, windowWidth);
-  const edges = strip.sheets.map((sheet, index) => {
+  const edges = strip.places.map((sheet, index) => {
     const alone = { first: index, last: index, misfit: Infinity };
     return {
       start: groups.find(({ first }) => first === index) ?? {
@@ -96,7 +90,7 @@ export function whereStripRests(strip: PlacedStrip, windowWidth: number): StripR
   const places = edges
     .flatMap(({ start, end }) => [start, end])
     .map((place) => ({ ...place, shift: within({ smallest, largest }, place.shift) }));
-  return { smallest, largest, places, groups };
+  return { smallest, largest, places };
 }
 
 export function within(
@@ -118,7 +112,7 @@ export function restNear(
   const reachable = whereStripRests(strip, windowWidth).places.filter(({ shift, first, last }) => {
     const step = shift - from;
     const pull = Math.sign(step) === direction ? REACH_AHEAD : REACH_BEHIND;
-    const width = Math.max(strip.sheets[first]?.width ?? 0, strip.sheets[last]?.width ?? 0);
+    const width = Math.max(strip.places[first]?.width ?? 0, strip.places[last]?.width ?? 0);
     return Math.abs(step) <= Math.min(reach, pull) * Math.min(1, width / FULL_REACH_WIDTH);
   });
   return nearest(
@@ -127,30 +121,9 @@ export function restNear(
   );
 }
 
-export function restAround(strip: PlacedStrip, windowWidth: number, index: number): number {
-  const rests = whereStripRests(strip, windowWidth);
-  const around = rests.groups.filter(({ first, last }) => first <= index && last >= index);
-  const best = around[0]?.misfit ?? 0;
-  const together = nearest(
-    around.filter(({ misfit }) => misfit < best + 1).map(({ shift }) => shift),
-    0,
-  );
-  if (together !== undefined) {
-    return within(rests, together);
-  }
-  const sheet = strip.sheets[index];
-  if (!sheet) {
-    return within(rests, 0);
-  }
-  const toLeft = SIDE_ROOM - sheet.left;
-  const toRight = windowWidth - SIDE_ROOM - rightOf(sheet);
-  const overflows = sheet.width >= windowWidth - 2 * SIDE_ROOM;
-  return within(rests, overflows || Math.abs(toLeft) <= Math.abs(toRight) ? toLeft : toRight);
-}
-
 export function shiftToShow(strip: PlacedStrip, windowWidth: number, index: number): number {
   const rests = whereStripRests(strip, windowWidth);
-  const sheet = strip.sheets[index];
+  const sheet = strip.places[index];
   if (!sheet) {
     return within(rests, 0);
   }
@@ -158,13 +131,4 @@ export function shiftToShow(strip: PlacedStrip, windowWidth: number, index: numb
   const shift = Math.max(SIDE_ROOM, Math.min(furthest, sheet.left)) - sheet.left;
   const settled = shift === 0 ? 0 : restNear(strip, windowWidth, { from: shift, reach: SIDE_ROOM });
   return within(rests, settled ?? shift);
-}
-
-export function indexAtDrop(
-  strip: PlacedStrip,
-  draggedIndex: number,
-  draggedCentre: number,
-): number {
-  const others = strip.sheets.filter((_, index) => index !== draggedIndex);
-  return others.filter((sheet) => sheet.left + sheet.width / 2 < draggedCentre).length;
 }

@@ -153,15 +153,15 @@
 .notes {
   position: absolute;
   top: 0;
-  left: 100%;
-  width: var(--notes-width);
+  left: calc(100% + var(--beyond-paper) - var(--notes-now));
+  width: var(--notes-now);
 }
 
 .note {
   position: absolute;
   top: 0;
   left: 18px;
-  width: calc(var(--notes-width) - 30px);
+  width: calc(100% - 30px);
   padding: 12px 15px 13px;
   border-radius: 12px;
   background: var(--glass);

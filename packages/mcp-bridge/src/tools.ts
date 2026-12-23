@@ -110,7 +110,7 @@ const BufferSaveTool = Tool.make("buffer_save", {
 
 const EditorStateTool = Tool.make("editor_state", {
   description:
-    "Inspect open folders, open buffers, active buffer URI, the user's strip (the files laid side by side in their window, in order), and the attached window viewport snapshot (what the human currently sees on screen).",
+    "Inspect open folders, open buffers, active buffer URI, the user's strip (the files laid side by side in their window, in order; a sheet with shareWithNext fills the window together with the one after it), and the attached window viewport snapshot (what the human currently sees on screen).",
   parameters: Tool.EmptyParams,
   success: Schema.Struct({
     folders: Schema.Array(FolderRecordSchema),

@@ -144,7 +144,7 @@ export function Notes({ uri }: { readonly uri: DocumentUri }): ReactNode {
     const markSeen = (): void => {
       seenTimer = undefined;
       const viewport = document.querySelector("[data-strip]")?.getBoundingClientRect();
-      if (!viewport || desk.stage.view.get().isFar || document.hidden) {
+      if (!viewport || desk.stage.isOverview || document.hidden) {
         return;
       }
       const seen = notes.flatMap(({ key, answerId }) => {
@@ -160,7 +160,7 @@ export function Notes({ uri }: { readonly uri: DocumentUri }): ReactNode {
       desk.glass.answersSeen(seen);
     };
     const place = (): void => {
-      const sheetWidth = column.current?.parentElement?.offsetWidth ?? 0;
+      const sheetWidth = column.current?.offsetLeft ?? 0;
       const placed = notes.flatMap((note) => {
         const found = findPlace(desk.panes, uri, note);
         const height = elements.current.get(note.key)?.offsetHeight ?? 0;

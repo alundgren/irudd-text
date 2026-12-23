@@ -129,9 +129,7 @@ export const AgentPresenceSchema = Schema.Struct({
 
 export const SheetViewSchema = Schema.Literals(["text", "both", "preview"]);
 
-export const NamedWidthSchema = Schema.Literals(["third", "half", "twoThirds", "window", "fit"]);
-
-export const SheetWidthSchema = Schema.Union([NamedWidthSchema, Schema.Number]);
+export const SheetWidthSchema = Schema.Union([Schema.Literals(["half", "window"]), Schema.Number]);
 
 export const StripSchema = Schema.Struct({
   folderId: Schema.NullOr(Schema.String),
@@ -141,10 +139,10 @@ export const StripSchema = Schema.Struct({
       view: SheetViewSchema,
       loose: Schema.Boolean,
       width: Schema.optional(SheetWidthSchema),
+      shareWithNext: Schema.optional(Schema.Number),
     }),
   ),
   activeUri: Schema.optional(DocumentUriSchema),
-  zoom: Schema.Number,
   drafts: Schema.Array(MarkSchema),
 });
 
@@ -176,7 +174,6 @@ export type NewScene = typeof NewSceneSchema.Type;
 export type Scene = typeof SceneSchema.Type;
 export type AgentPresence = typeof AgentPresenceSchema.Type;
 export type SheetView = typeof SheetViewSchema.Type;
-export type NamedWidth = typeof NamedWidthSchema.Type;
 export type SheetWidth = typeof SheetWidthSchema.Type;
 export type Strip = typeof StripSchema.Type;
 export type WindowSettings = typeof WindowSettingsSchema.Type;

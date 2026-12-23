@@ -8,9 +8,10 @@ import {
   treeFromPaths,
   type TreeItemData,
 } from "@ui-sdk/react/tree";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useDesk, useDeskState, useStrip } from "../app/desk-context.ts";
+import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useDesk, useDeskState, useStage, useStrip } from "../app/desk-context.ts";
 import { Icon } from "../shared/Icon.tsx";
+import { dragFromList } from "../strip/hand-gestures.ts";
 import { FilesEdge, STARTING_FILES_WIDTH } from "./FilesEdge.tsx";
 import { pathInFolder, uriInFolder } from "./file-names.ts";
 
@@ -100,8 +101,16 @@ function FileTree({ files }: { readonly files: readonly string[] }): ReactNode {
     return undefined;
   }, [activePath, files]);
 
+  const startDrag = (event: PointerEvent<HTMLDivElement>): void => {
+    const row = (event.target as Element).closest<HTMLElement>("[data-path]");
+    const path = row?.dataset["path"];
+    if (event.button === 0 && rootUri !== undefined && path !== undefined && files.includes(path)) {
+      dragFromList(desk, uriInFolder(rootUri, path), event.nativeEvent);
+    }
+  };
+
   return (
-    <div ref={panel} className="tree-scroller">
+    <div ref={panel} className="tree-scroller" onPointerDown={startDrag}>
       <Tree
         aria-label="Files in this folder"
         items={items}
@@ -133,6 +142,8 @@ export function FilesPanel(): ReactNode {
   const files = useDeskState((state) => state.files);
   const width = useDeskState((state) => state.settings.filesWidth ?? STARTING_FILES_WIDTH);
   const panel = useRef<HTMLElement>(null);
+  const takesFile = useStage(({ heldUri, isHeldNew }) => heldUri !== undefined && !isHeldNew);
+  const isOverIt = useStage(({ dropping }) => dropping === "off");
   return (
     <aside ref={panel} className="files-panel" aria-label="Files" style={{ width }}>
       {folder ? (
@@ -144,6 +155,11 @@ export function FilesPanel(): ReactNode {
             Open folder
           </Button>
         </div>
+      )}
+      {takesFile && (
+        <p className="take-off" data-hit={isOverIt || undefined}>
+          Drop here to take it off the strip
+        </p>
       )}
       <FilesEdge panel={panel} width={width} />
     </aside>

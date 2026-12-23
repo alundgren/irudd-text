@@ -50,7 +50,7 @@ function sendToRenderer<EventName extends ShellEventName>(
 async function openFolderFromEnvironment(host: AuthorityHost, folderPath: string): Promise<void> {
   const { folderId } = await host.client.call("openFolder", { path: folderPath });
   const strip = await host.client.call("loadStrip", { folderId });
-  await host.client.call("saveStrip", strip ?? { folderId, sheets: [], zoom: 1, drafts: [] });
+  await host.client.call("saveStrip", strip ?? { folderId, sheets: [], drafts: [] });
 }
 
 async function openFromEnvironment(host: AuthorityHost): Promise<void> {

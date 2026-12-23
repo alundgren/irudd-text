@@ -7,11 +7,11 @@ export interface SpringFeel {
   readonly drag: number;
 }
 
-export const SETTLING: SpringFeel = { pull: 520, drag: 34 };
 export const SLIDING: SpringFeel = { pull: 190, drag: 19 };
 export const PULLING_BACK: SpringFeel = { pull: 150, drag: 24 };
 export const THROW_FRICTION = 4.2;
 const EASING_RATE = 13;
+export const HAND_RATE = 34;
 
 export interface Moving {
   value: number;
@@ -26,8 +26,8 @@ export function frameSeconds(milliseconds: number): number {
   return Math.min(LONGEST_FRAME_SECONDS, Math.max(0, milliseconds / 1_000));
 }
 
-export function easedPart(seconds: number): number {
-  return 1 - Math.exp(-EASING_RATE * seconds);
+export function easedPart(seconds: number, rate = EASING_RATE): number {
+  return 1 - Math.exp(-rate * seconds);
 }
 
 export function easeTowards(value: number, goal: number, part: number, near: number): number {

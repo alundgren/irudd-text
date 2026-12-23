@@ -22,10 +22,8 @@ export type MenuAction =
   | "toggleDrawer"
   | "sendMarks"
   | "markSelection"
-  | "showAll"
-  | "normalSize"
-  | "zoomIn"
-  | "zoomOut"
+  | "overview"
+  | "normalView"
   | "nextSheet"
   | "previousSheet";
 
@@ -45,10 +43,8 @@ export const MENU_ACTION_ACCELERATORS = {
   toggleDrawer: ["CmdOrCtrl+,"],
   sendMarks: ["CmdOrCtrl+Enter"],
   markSelection: ["CmdOrCtrl+Shift+M"],
-  showAll: ["CmdOrCtrl+9"],
-  normalSize: ["CmdOrCtrl+0"],
-  zoomIn: ["CmdOrCtrl+Plus", "CmdOrCtrl+="],
-  zoomOut: ["CmdOrCtrl+-"],
+  overview: ["CmdOrCtrl+9", "CmdOrCtrl+-"],
+  normalView: ["CmdOrCtrl+0", "CmdOrCtrl+Plus", "CmdOrCtrl+="],
   nextSheet: ["CmdOrCtrl+PageDown"],
   previousSheet: ["CmdOrCtrl+PageUp"],
 } as const satisfies Record<MenuAction, readonly [string, ...string[]]>;

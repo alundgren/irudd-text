@@ -90,31 +90,22 @@ function MarkTools(): ReactNode {
   );
 }
 
-function ZoomKeys(): ReactNode {
-  const { stage } = useDesk();
-  const showsAll = useStage((view) => view.showsAll);
-  const isNormalSize = useStage((view) => view.isNormalSize);
+function OverviewKey(): ReactNode {
+  const desk = useDesk();
+  const isOverview = useStage((view) => view.isOverview);
   const hasSheets = useStrip((strip) => strip.sheets.length > 0);
-  if (!hasSheets) {
+  if (!hasSheets && !isOverview) {
     return null;
   }
   return (
-    <>
-      {!showsAll && (
-        <Button className="key" title={shortcutText("showAll")} onClick={() => stage.showAll()}>
-          Show all
-        </Button>
-      )}
-      {!isNormalSize && (
-        <Button
-          className="key"
-          title={shortcutText("normalSize")}
-          onClick={() => stage.showNormalSize()}
-        >
-          Normal size
-        </Button>
-      )}
-    </>
+    <Button
+      className="key"
+      aria-pressed={isOverview}
+      title={shortcutText(isOverview ? "normalView" : "overview")}
+      onClick={() => (isOverview ? desk.leaveOverview() : desk.showOverview())}
+    >
+      Overview
+    </Button>
   );
 }
 
@@ -178,7 +169,7 @@ export function TopBar(): ReactNode {
       </div>
       <div className="bar-group bar-middle">
         <MarkTools />
-        <ZoomKeys />
+        <OverviewKey />
       </div>
       <div className="bar-group bar-end">
         <AgentButton />

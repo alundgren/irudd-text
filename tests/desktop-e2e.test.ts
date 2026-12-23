@@ -64,6 +64,10 @@ function sheetOf(page: Page, name: string): Locator {
   return page.getByRole("region", { name, exact: true });
 }
 
+function sharing(page: Page): Locator {
+  return page.getByRole("separator", { name: "Between plan.md and two.ts" });
+}
+
 async function expectOnlyTheDrawnCaretIsVisible(sheet: Locator): Promise<void> {
   const carets = await sheet.locator(".text-host").evaluate((host) => ({
     browserCaretColor: getComputedStyle(host.querySelector('[role="textbox"]')!).caretColor,
@@ -152,9 +156,12 @@ describe("Electron 46 desktop shell E2E", () => {
         return snap?.content === "HELLO \nalpha\nbeta\ngamma\n";
       });
 
+      await waitForCondition(async () => {
+        const { viewport } = await agentClient.call("getEditorState", {});
+        return viewport?.visibleLines[0]?.text === "HELLO ";
+      });
       const state = await agentClient.call("getEditorState", {});
       expect(state.windowAttached).toBe(true);
-      expect(state.viewport?.visibleLines[0]?.text).toBe("HELLO ");
       const activeUri = state.activeUri!;
 
       const activeBuffer = state.buffers[0]!;
@@ -329,23 +336,34 @@ describe("Electron 46 desktop shell E2E", () => {
       await page.getByRole("treeitem", { name: longName }).click();
       const longSheet = sheetOf(page, longName);
       await longSheet.waitFor();
-      const showAll = page.getByRole("button", { name: "Show all" });
-      await showAll.click();
-      await showAll.waitFor({ state: "detached" });
+      await page.getByRole("button", { name: "Overview" }).click();
+      await page.getByRole("button", { name: "Overview", pressed: true }).waitFor();
       await longSheet.getByRole("heading", { name: longName }).click();
-      await showAll.waitFor();
-      expect(await page.getByRole("button", { name: "Normal size" }).count()).toBe(0);
+      await page.getByRole("button", { name: "Overview", pressed: false }).waitFor();
 
       await page.getByRole("treeitem", { name: "one.ts" }).click();
       await longSheet.waitFor({ state: "detached" });
       await sheetOf(page, "one.ts").getByRole("button", { name: "Close one.ts" }).click();
 
-      await plan.getByRole("button", { name: "Width of plan.md: Normal" }).click();
-      await page.getByRole("menuitemradio", { name: "Half" }).click();
-      await plan.getByRole("button", { name: "Width of plan.md: Half" }).waitFor();
+      await page.getByRole("treeitem", { name: "two.ts" }).click();
+      await page.waitForTimeout(600);
+      const twoBox = (await sheetOf(page, "two.ts").boundingBox())!;
+      const planBox = (await plan.boundingBox())!;
+      await page.mouse.move(twoBox.x + twoBox.width - 90, twoBox.y + 20);
+      await page.mouse.down();
+      await page.mouse.move(twoBox.x + twoBox.width - 110, twoBox.y + 40, { steps: 4 });
+      await page.getByRole("button", { name: "Overview", pressed: true }).waitFor();
+      await waitForCondition(
+        async () => ((await plan.boundingBox())?.width ?? Infinity) < planBox.width / 2,
+      );
+      await page.waitForTimeout(400);
+      const target = (await plan.boundingBox())!;
+      await page.mouse.move(target.x + target.width * 0.75, target.y + 80, { steps: 5 });
+      await page.mouse.up();
+      await sharing(page).waitFor();
       await waitForCondition(async () => {
         const { strip } = await first.agentClient.call("getEditorState", {});
-        return strip?.sheets.length === 2;
+        return strip?.sheets[0]?.shareWithNext === 0.5;
       });
       await page.waitForTimeout(600);
     } finally {
@@ -361,7 +379,7 @@ describe("Electron 46 desktop shell E2E", () => {
       await plan.getByRole("heading", { name: "The plan for today" }).waitFor();
       await plan.getByText("Unsaved").waitFor();
       await sheetOf(page, "two.ts").waitFor();
-      await plan.getByRole("button", { name: "Width of plan.md: Half" }).waitFor();
+      await sharing(page).waitFor();
     } finally {
       second.agentClient.close();
       await second.app.close();

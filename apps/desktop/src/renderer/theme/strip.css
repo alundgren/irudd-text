@@ -14,8 +14,8 @@
   user-select: none;
 }
 
-.strip[data-dragging]:not([data-dragging="edge"]),
-.strip[data-dragging]:not([data-dragging="edge"]) * {
+.strip:is([data-dragging="desk"], [data-dropping]),
+.strip:is([data-dragging="desk"], [data-dropping]) * {
   cursor: grabbing !important;
 }
 
@@ -29,7 +29,7 @@
   position: absolute;
   top: 0;
   left: 0;
-  transform-origin: 50% 0;
+  transform-origin: 0 0;
 }
 
 .world[data-lifted] .sheet,
@@ -78,7 +78,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(100% + var(--notes-now) - 3px);
+  left: calc(100% + var(--beyond-paper) - 3px);
   width: 24px;
   cursor: ew-resize;
 }
@@ -93,25 +93,39 @@
   content: "";
 }
 
-.sheet-edge:hover::after,
+.sheet-edge[data-middle] {
+  left: calc(100% + var(--beyond-paper) - 5px);
+}
+
+.sheet-edge[data-middle]::after {
+  inset-block: calc(50% - 34px);
+  opacity: 0.45;
+}
+
+.sheet-edge:is(:hover, :focus-visible)::after,
 .strip[data-dragging="edge"] .sheet[data-active] .sheet-edge::after {
   opacity: 0.85;
 }
 
-.strip[data-far] .sheet-edge {
+.strip[data-caught] .sheet[data-active] .sheet-edge::after {
+  background: var(--gold);
+  opacity: 1;
+}
+
+.sheet-edge:focus-visible {
+  outline: none;
+}
+
+.strip[data-overview] :is(.sheet-actions, .sheet-folder) {
   display: none;
 }
 
-.strip[data-far] :is(.sheet-actions, .sheet-folder) {
-  display: none;
-}
-
-.strip[data-far] .sheet {
+.strip[data-overview] .sheet {
   cursor: pointer;
 }
 
-.strip[data-far] .paper > :not(.sheet-top),
-.strip[data-far] .notes {
+.strip[data-overview] .paper > :not(.sheet-top),
+.strip[data-overview] .notes {
   pointer-events: none;
 }
 
@@ -207,17 +221,6 @@
   padding: 0 9px;
 }
 
-.width-key[data-quiet] {
-  background: none;
-  box-shadow: none;
-  opacity: 0.4;
-}
-
-.sheet header:hover .width-key[data-quiet],
-.width-key[data-quiet]:is(:focus-visible, [data-open]) {
-  opacity: 0.9;
-}
-
 @container (width < 520px) {
   .sheet-folder {
     display: none;
@@ -234,10 +237,6 @@
     padding: 0 5px;
     font-size: 12px;
   }
-
-  .sheet-actions .width-key {
-    padding: 0 6px;
-  }
 }
 
 @container (width < 250px) {
@@ -249,55 +248,6 @@
   .sheet header > :not(h2) {
     display: none;
   }
-}
-
-.width-picture {
-  --part: 1;
-  position: relative;
-  display: block;
-  width: 27px;
-  height: 18px;
-  overflow: hidden;
-  border: 1.8px solid currentColor;
-  border-radius: 4px;
-}
-
-.width-picture::after {
-  position: absolute;
-  inset: 1.5px auto 1.5px 1.5px;
-  width: calc((100% - 3px) * var(--part));
-  border-radius: 1px;
-  background: currentColor;
-  opacity: 0.8;
-  content: "";
-}
-
-.width-picture[data-width="third"] {
-  --part: 0.33;
-}
-
-.width-picture[data-width="half"] {
-  --part: 0.5;
-}
-
-.width-picture[data-width="twoThirds"] {
-  --part: 0.67;
-}
-
-.width-picture[data-width="window"] {
-  --part: 1;
-}
-
-.width-picture[data-width="fit"]::after {
-  inset: 3px 3px 2px;
-  width: auto;
-  border-radius: 0;
-  background: repeating-linear-gradient(currentColor 0 1.5px, transparent 1.5px 4px);
-}
-
-.width-picture[data-width="normal"]::after {
-  inset: 1.5px 6.5px;
-  width: auto;
 }
 
 .sheet-question {
@@ -357,7 +307,7 @@
 
 .caught-width {
   position: absolute;
-  top: 22px;
+  top: 62px;
   margin-left: -14px;
   padding: 5px 11px;
   translate: -100%;
@@ -368,6 +318,64 @@
   font-weight: 620;
   pointer-events: none;
   z-index: 5;
+}
+
+.pair-frame,
+.drop-home,
+.drop-mark,
+.sheet-at-hand {
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.pair-frame,
+.drop-home,
+.drop-mark {
+  position: absolute;
+}
+
+.pair-frame {
+  border-radius: 12px;
+  background: rgb(0 0 0 / 0.17);
+  box-shadow:
+    inset 0 1px 3px rgb(0 0 0 / 0.3),
+    0 1px 0 rgb(255 255 255 / 0.12);
+}
+
+.drop-home {
+  border: 2px dashed color-mix(in srgb, var(--on-bar) 55%, transparent);
+  border-radius: 5px;
+}
+
+.drop-mark {
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--gold) 38%, transparent);
+  box-shadow: inset 0 0 0 2px var(--gold);
+}
+
+.strip[data-dropping="between"] .drop-mark {
+  background: var(--gold);
+  box-shadow: none;
+}
+
+.sheet-at-hand {
+  position: fixed;
+  max-width: 260px;
+  margin: 12px 0 0 14px;
+  padding: 9px 15px 10px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: linear-gradient(170deg, color-mix(in srgb, var(--sheet) 90%, #fff), var(--sheet));
+  box-shadow: var(--floating);
+  font-weight: 640;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  z-index: 40;
+}
+
+.strip[data-dropping="off"] .sheet[data-held] {
+  visibility: hidden;
 }
 
 .empty-desk {

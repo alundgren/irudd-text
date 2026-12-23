@@ -18,7 +18,7 @@ import { useStore } from "../shared/store.ts";
 import { scrollTogether } from "./scroll-together.ts";
 import type { Sheet } from "./strip-model.ts";
 import { TextPane } from "./TextPane.tsx";
-import { WidthMenu } from "./WidthMenu.tsx";
+import { SheetEdge } from "./SheetEdge.tsx";
 
 function useFileStatus(uri: DocumentUri): {
   readonly isUnsaved: boolean;
@@ -68,7 +68,6 @@ function SheetHeader({ sheet }: { readonly sheet: Sheet }): ReactNode {
             <SegmentedControlItem value="preview">Preview</SegmentedControlItem>
           </SegmentedControl>
         )}
-        <WidthMenu sheet={sheet} />
         <IconButton
           icon="close"
           name={`Close ${name}`}
@@ -220,7 +219,7 @@ export function SheetCard({ sheet }: { readonly sheet: Sheet }): ReactNode {
       data-held={isHeld || undefined}
       aria-label={fileNameOf(uri)}
       onPointerDownCapture={() => {
-        if (!desk.stage.view.get().isFar) {
+        if (!desk.stage.isOverview) {
           desk.activateSheet(uri);
         }
       }}
@@ -239,12 +238,7 @@ export function SheetCard({ sheet }: { readonly sheet: Sheet }): ReactNode {
         </div>
       </div>
       <Notes uri={uri} />
-      <div
-        className="sheet-edge"
-        data-sheet-edge
-        title="Drag to change the width"
-        onDoubleClick={() => desk.chooseWidth(uri, "fit")}
-      />
+      <SheetEdge uri={uri} />
     </section>
   );
 }

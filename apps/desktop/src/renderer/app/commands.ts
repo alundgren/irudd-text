@@ -3,7 +3,6 @@ import { previewKindOf } from "../files/file-names.ts";
 import { neighbourOf, sheetAt } from "../strip/strip-model.ts";
 import type { DeskWindow } from "./desk-window.ts";
 
-const ZOOM_STEP = 1.15;
 const FIELD_ACTIONS: ReadonlySet<MenuAction> = new Set(["undo", "redo", "selectAll"]);
 
 function belongsToField(action: MenuAction): boolean {
@@ -23,7 +22,7 @@ function find(desk: DeskWindow): void {
   if (sheet.view === "preview" && previewKindOf(sheet.uri) !== undefined) {
     desk.changeView(sheet.uri, "text");
   }
-  if (desk.stage.view.get().isFar) {
+  if (desk.stage.isOverview) {
     desk.stage.show(sheet.uri);
   }
   desk.find.open(sheet.uri);
@@ -43,8 +42,12 @@ const COMMANDS: Readonly<Record<MenuAction, (desk: DeskWindow) => void>> = {
   openFolder: (desk) => void desk.openFolderDialog(),
   save: (desk) => void desk.save(),
   close: (desk) => desk.requestClose(),
-  undo: (desk) => void desk.session.undo(),
-  redo: (desk) => void desk.session.redo(),
+  undo: (desk) => void (desk.stage.isOverview ? desk.undoArranging() : desk.session.undo()),
+  redo: (desk) => {
+    if (!desk.stage.isOverview) {
+      void desk.session.redo();
+    }
+  },
   selectAll: (desk) => desk.session.selectAll(),
   find,
   findInFolder: (desk) => desk.state.patch({ finderPage: "text" }),
@@ -54,10 +57,8 @@ const COMMANDS: Readonly<Record<MenuAction, (desk: DeskWindow) => void>> = {
     desk.state.patch({ drawerPage: desk.state.get().drawerPage ? undefined : "settings" }),
   sendMarks: (desk) => void desk.glass.send(),
   markSelection: (desk) => desk.markSelection(),
-  showAll: (desk) => desk.stage.showAll(),
-  normalSize: (desk) => desk.stage.showNormalSize(),
-  zoomIn: (desk) => desk.stage.zoomStep(ZOOM_STEP),
-  zoomOut: (desk) => desk.stage.zoomStep(1 / ZOOM_STEP),
+  overview: (desk) => desk.showOverview(),
+  normalView: (desk) => desk.leaveOverview(),
   nextSheet: (desk) => goToNeighbour(desk, 1),
   previousSheet: (desk) => goToNeighbour(desk, -1),
 };
@@ -71,6 +72,9 @@ export function runCommand(desk: DeskWindow, action: MenuAction): void {
 }
 
 export function stepBack(desk: DeskWindow): boolean {
+  if (desk.stage.putBack() || desk.stage.stopWidening(true)) {
+    return true;
+  }
   const { closingUri, openReplyId } = desk.state.get();
   if (closingUri !== undefined || openReplyId !== undefined) {
     desk.state.patch({ closingUri: undefined, openReplyId: undefined });
@@ -78,6 +82,10 @@ export function stepBack(desk: DeskWindow): boolean {
   }
   if (desk.glass.state.get().tool !== "cursor") {
     desk.glass.choose("cursor");
+    return true;
+  }
+  if (desk.stage.isOverview) {
+    desk.leaveOverview();
     return true;
   }
   return false;

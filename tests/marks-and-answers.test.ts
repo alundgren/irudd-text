@@ -274,7 +274,6 @@ describe("an agent showing files", () => {
       folderId: null,
       sheets: [{ uri, view: "text", loose: false }],
       activeUri: uri,
-      zoom: 1,
       drafts: [],
     } as const;
     await human.call("saveStrip", strip);

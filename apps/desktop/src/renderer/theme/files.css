@@ -100,3 +100,23 @@
   gap: 12px;
   padding: 18px;
 }
+
+.take-off {
+  position: absolute;
+  inset: auto 8px 8px;
+  display: grid;
+  place-items: center;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--list) 80%, #000);
+  font-weight: 620;
+  text-align: center;
+  pointer-events: none;
+}
+
+.take-off[data-hit] {
+  inset: 0;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--gold) 45%, var(--list));
+  font-size: 15px;
+}

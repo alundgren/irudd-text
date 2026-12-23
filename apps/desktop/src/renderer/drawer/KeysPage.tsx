@@ -19,10 +19,8 @@ const KEYS: readonly (readonly [string, readonly (readonly [string, string])[]])
   [
     "Looking",
     [
-      ["Show all", "showAll"],
-      ["Normal size", "normalSize"],
-      ["Closer", "zoomIn"],
-      ["Further away", "zoomOut"],
+      ["Overview", "overview"],
+      ["Back to the files", "normalView"],
     ],
   ],
   [
@@ -36,9 +34,12 @@ const KEYS: readonly (readonly [string, readonly (readonly [string, string])[]])
 
 const MOUSE: readonly (readonly [string, string])[] = [
   ["Move along the strip", "Shift + wheel, or drag the desk"],
-  ["Look closer or further away", `Pinch, or ${IS_MAC ? "⌘" : "Ctrl"} + wheel`],
-  ["Move a file", "Drag its top edge, or any part from further away"],
-  ["Change how wide a file is", "Drag its right edge. Double-click the edge to fit the text"],
+  ["Overview and back", `Pinch, or ${IS_MAC ? "⌘" : "Ctrl"} + wheel`],
+  ["Move a file", "Drag its top edge, or any part of it in the overview"],
+  ["Let two files share the window", "Drag one onto the left or right half of the other"],
+  ["Change how wide a file is", "Drag its right edge, or the middle between two that share"],
+  ["Add or take away a file", "Drag it from the file list, or back to it"],
+  ["Undo a move", `${IS_MAC ? "⌘" : "Ctrl"} + Z in the overview`],
   ["Keep a file on the strip", "Double-click its top edge"],
   ["Mark without choosing a tool", `${IS_MAC ? "⌥" : "Alt"} + drag`],
 ];

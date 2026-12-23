@@ -17,8 +17,6 @@ const SHAPES = {
   wipe: "M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11",
   next: "M8 4l6 6-6 6",
   previous: "M12 4l-6 6 6 6",
-  setByHand:
-    "M2.500 4v12M17.500 4v12M6 10h8M8.500 7.500L6 10l2.500 2.500M11.500 7.500L14 10l-2.500 2.500",
   check: "M4 10.500l4 4L16 6",
 } as const;
 

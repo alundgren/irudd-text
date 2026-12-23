@@ -7,12 +7,13 @@ import {
 } from "@irudd-text/editor-view";
 import { fileNameOf } from "../files/file-names.ts";
 import type { TextGrid } from "../glass/mark-geometry.ts";
-import { FAR_ZOOM, columnsToFit } from "../strip/strip-layout.ts";
+import { columnsToFit } from "../strip/strip-layout.ts";
 import type { MountSurfaceOptions, MountedEditorSurface } from "./open-file.ts";
 
 const LINE_HEIGHT_PER_TEXT_SIZE = 1.57;
 const SPACE_BELOW_TEXT = 160;
 const MAX_LINES_MEASURED = 4_000;
+const PICTURE_RESOLUTION = 0.5;
 
 export interface TextSurface {
   readonly host: HTMLElement;
@@ -62,13 +63,6 @@ export class TextSurfaces {
     return uri === undefined ? undefined : this.surfaces.get(uri);
   }
 
-  measure(uri: DocumentUri): void {
-    const surface = this.at(uri);
-    if (surface) {
-      this.surfaces.set(uri, { ...surface, ...measureLines(surface.grid().text) });
-    }
-  }
-
   setTextSize(textSize: number): void {
     this.textSize = textSize;
     this.measuredColumnWidth = undefined;
@@ -79,7 +73,7 @@ export class TextSurfaces {
   }
 
   setPictured(uri: DocumentUri, isPictured: boolean): void {
-    const resolution = isPictured ? FAR_ZOOM * devicePixelRatio : undefined;
+    const resolution = isPictured ? PICTURE_RESOLUTION * devicePixelRatio : undefined;
     this.surfaces.get(uri)?.surface.setPictured(resolution);
   }
 
