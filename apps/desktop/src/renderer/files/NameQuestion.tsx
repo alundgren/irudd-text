@@ -9,7 +9,7 @@ import {
 import { useState, type ReactNode } from "react";
 import { useDesk, useDeskState } from "../app/desk-context.ts";
 import type { Naming } from "../app/desk-window.ts";
-import { lastNameIn } from "./file-names.ts";
+import { lastNameIn } from "../shared/file-names.ts";
 
 const WORDS = {
   file: { title: "New file", action: "Create" },

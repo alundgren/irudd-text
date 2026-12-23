@@ -28,5 +28,6 @@ export { TOKEN_KINDS, type Language, type Token, type TokenKind } from "./syntax
 export { gutterColumnsFor } from "./viewport/gutter.ts";
 export type { FoundText, TextSpan } from "./viewport/highlights.ts";
 export { computeRevealScrollLeft } from "./viewport/horizontal-reveal.ts";
+export { drawnScaleOf } from "./viewport/text-geometry.ts";
 export { PooledLineRenderer } from "./viewport/line-pool.ts";
 export { computeVisibleLineRange, type VisibleLineRange } from "./viewport/visible-range.ts";

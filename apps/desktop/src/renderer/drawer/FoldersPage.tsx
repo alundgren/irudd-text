@@ -1,5 +1,6 @@
 import { Button } from "@ui-sdk/react/button";
 import type { ReactNode } from "react";
+import { lastNameIn } from "../shared/file-names.ts";
 import { useDesk, useDeskState } from "../app/desk-context.ts";
 
 export function FoldersPage(): ReactNode {
@@ -22,7 +23,7 @@ export function FoldersPage(): ReactNode {
                   void desk.openFolder(folder);
                 }}
               >
-                <b>{folder.rootPath.split(/[\\/]/).at(-1)}</b>
+                <b>{lastNameIn(folder.rootPath)}</b>
                 <span>{folder.rootPath}</span>
               </button>
             </li>

@@ -3,11 +3,12 @@ import type { DocumentUri } from "@irudd-text/core";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { stepBack } from "../app/commands.ts";
 import { useDesk, useGlass } from "../app/desk-context.ts";
-import { fileNameOf } from "../files/file-names.ts";
+import { fileNameOf } from "../shared/file-names.ts";
 import { bindDrawing, type AboutDrawing } from "../glass/drawing.ts";
 import { MarkLayer } from "../glass/MarkLayer.tsx";
 import type { PlacedMark } from "../glass/mark-geometry.ts";
-import { drawnScaleOf, type Pane } from "../glass/panes.ts";
+import { type Pane } from "../glass/panes.ts";
+import { drawnScaleOf } from "@irudd-text/editor-view";
 import { usePreviewUrl } from "./use-preview-url.ts";
 
 const DESCRIBE_WITHIN_MS = 250;

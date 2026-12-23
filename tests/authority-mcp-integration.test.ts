@@ -72,7 +72,6 @@ describe("authority persistence, disk sync, and folder discovery", () => {
       edits: [{ kind: "match", oldText: "beta", newText: "BETA_UNSAVED" }],
     });
     expect(edited.applied).toBe(true);
-    expect(edited.saved).toBe(false);
     await firstAuthority.close();
 
     const recoveredAuthority = new AuthorityService({ stateDir, enableDiskWatcher: false });
@@ -376,7 +375,6 @@ describe("MCP stdio bridge lifecycle", () => {
         };
         expect(disjointEdit).toMatchObject({
           applied: true,
-          saved: false,
           rebased: true,
           dirty: true,
         });

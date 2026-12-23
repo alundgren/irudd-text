@@ -1,6 +1,6 @@
 import type { WindowAction, WindowOutcome, WindowRequest } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
-import { fileNameOf, hasNoText } from "../files/file-names.ts";
+import { fileNameOf, hasNoText } from "../shared/file-names.ts";
 import { boxAround, type TextGrid } from "../glass/mark-geometry.ts";
 import { indexOfPlace, placesOf, sheetAt, type DropTarget } from "../strip/strip-model.ts";
 import type { DeskWindow } from "./desk-window.ts";

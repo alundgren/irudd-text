@@ -6,7 +6,7 @@ import {
   SegmentedControlItem,
 } from "@ui-sdk/react/segmented-control";
 import type { ReactNode } from "react";
-import { lastNameIn } from "../files/file-names.ts";
+import { lastNameIn } from "../shared/file-names.ts";
 import { describeAgents } from "../glass/agent-status.ts";
 import type { Tool } from "../glass/glass.ts";
 import { Icon, type IconName } from "../shared/Icon.tsx";

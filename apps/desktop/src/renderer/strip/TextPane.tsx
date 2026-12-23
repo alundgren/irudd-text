@@ -1,10 +1,10 @@
-import type { DocumentUri } from "@irudd-text/core";
+import { linesOfAnchor, type DocumentUri } from "@irudd-text/core";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useDesk } from "../app/desk-context.ts";
 import { bindDrawing } from "../glass/drawing.ts";
 import { MarkLayer } from "../glass/MarkLayer.tsx";
-import { lineOfAnchor, placeShape, pointsToDraw } from "../glass/mark-geometry.ts";
+import { placeShape, pointsToDraw } from "../glass/mark-geometry.ts";
 import type { Pane } from "../glass/panes.ts";
 import type { TextSurface } from "../session/text-surfaces.ts";
 
@@ -26,7 +26,7 @@ function paneOfText(uri: DocumentUri, text: TextSurface): Pane {
     place: (mark) => placeShape(mark.kind, pointsToDraw(mark, grid())),
     topOfOffset: (offset) => {
       const { text: content, lineHeight } = grid();
-      return (lineOfAnchor(content, { from: offset, to: offset }) - 1) * lineHeight;
+      return (linesOfAnchor(content, { from: offset, to: offset }).startLine - 1) * lineHeight;
     },
     lineAtTop: () => host.scrollTop / grid().lineHeight + 1,
     topOfLine: (line) => (line - 1) * grid().lineHeight,

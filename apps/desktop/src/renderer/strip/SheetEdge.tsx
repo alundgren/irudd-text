@@ -1,7 +1,7 @@
 import type { DocumentUri } from "@irudd-text/core";
 import type { KeyboardEvent, ReactNode } from "react";
 import { useDesk, useStage, useStrip } from "../app/desk-context.ts";
-import { fileNameOf } from "../files/file-names.ts";
+import { fileNameOf } from "../shared/file-names.ts";
 import { mateOf, sheetAt } from "./strip-model.ts";
 
 const KEY_DIRECTIONS: Readonly<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1 };

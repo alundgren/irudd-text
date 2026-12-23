@@ -1,8 +1,8 @@
 import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator } from "@ui-sdk/react/menu";
 import { useState, type ReactNode } from "react";
 import { useDesk, useDeskState } from "../app/desk-context.ts";
-import type { TreePlace } from "../file-tree/file-tree-view.ts";
-import { parentPathOf, relativePathOf } from "./file-names.ts";
+import type { TreePlace } from "./file-tree-view.ts";
+import { parentPathOf, relativePathOf } from "../shared/file-names.ts";
 
 export function FileMenu({
   placeAt,

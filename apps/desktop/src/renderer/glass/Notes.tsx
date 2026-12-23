@@ -10,7 +10,8 @@ import { sheetAt } from "../strip/strip-model.ts";
 import { AnswerPicture } from "./AnswerPicture.tsx";
 import { markAnswered, sheetOfAnswer } from "./glass.ts";
 import { stackNotes } from "./mark-geometry.ts";
-import { drawnScaleOf, toPanePoint, type Pane, type Panes } from "./panes.ts";
+import { toPanePoint, type Pane, type Panes } from "./panes.ts";
+import { drawnScaleOf } from "@irudd-text/editor-view";
 
 const NOTE_GAP = 12;
 const NOTE_LIFT = 14;

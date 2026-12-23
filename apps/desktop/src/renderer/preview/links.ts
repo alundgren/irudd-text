@@ -1,3 +1,4 @@
+import { decoded } from "../shared/file-names.ts";
 import type { DocumentUri } from "@irudd-text/core";
 
 const WEB_ADDRESS = /^(?:https?|mailto):/i;
@@ -7,14 +8,6 @@ export interface LinkTarget {
   readonly heading?: string;
   readonly address?: string;
   readonly fileUri?: DocumentUri;
-}
-
-function decoded(text: string): string {
-  try {
-    return decodeURIComponent(text);
-  } catch {
-    return text;
-  }
 }
 
 export function isLinkToFile(href: string): boolean {

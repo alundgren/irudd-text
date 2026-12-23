@@ -1,9 +1,8 @@
 import type { Mark } from "../packages/authority/src/index.ts";
-import { RopeText, createChangeSet } from "../packages/core/src/index.ts";
+import { RopeText, createChangeSet, followText, moveMark } from "../packages/core/src/index.ts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   isLargeEnough,
-  markFollowing,
   placeShape,
   pointsToDraw,
   stackNotes,
@@ -52,13 +51,13 @@ describe("marks on text", () => {
       { from: 7, to: 7, insert: "\nnew" },
     ]);
 
-    const moved = markFollowing(mark, "file:///a.ts", added);
+    const moved = moveMark(mark, followText("file:///a.ts", added));
 
     expect(pointsToDraw(moved, gridOf("zero\none\ntwo\nnew\nthree\nfour\nfive\n"))).toEqual([
       { x: 60, y: 40 },
       { x: 160, y: 100 },
     ]);
-    expect(markFollowing(mark, "file:///other.ts", added)).toBe(mark);
+    expect(moveMark(mark, followText("file:///other.ts", added))).toBe(mark);
   });
 
   it("keeps its columns when the text size changes", () => {

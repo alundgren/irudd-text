@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { useDesk, useDeskState, useStrip } from "../app/desk-context.ts";
-import { FileTreeView } from "../file-tree/file-tree-view.ts";
+import { FileTreeView } from "./file-tree-view.ts";
 import { FileMenu } from "./FileMenu.tsx";
 import { dragFromList } from "../strip/hand-gestures.ts";
 

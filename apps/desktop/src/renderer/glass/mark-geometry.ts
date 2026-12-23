@@ -1,5 +1,5 @@
 import type { Anchor, Mark, Point } from "@irudd-text/authority";
-import { uriAfterMove, type ChangeSet, type FileMove, type Text } from "@irudd-text/core";
+import { anchorForLines, linesOfAnchor, type Text } from "@irudd-text/core";
 
 export type MarkTool = "box" | "line" | "arrow" | "text";
 
@@ -26,22 +26,9 @@ export interface PlacedMark {
   readonly start: Point;
 }
 
-export function lineOfAnchor(text: Text, anchor: Anchor): number {
-  return text.lineAt(Math.max(0, Math.min(text.length, anchor.from))).number;
-}
-
-export function lastLineOfAnchor(text: Text, anchor: Anchor): number {
-  return text.lineAt(Math.max(0, Math.min(text.length, anchor.to))).number;
-}
-
-function linesAsAnchor(text: Text, first: number, last: number): Anchor {
-  const clamp = (line: number): number => Math.max(1, Math.min(text.lines, line));
-  return { from: text.line(clamp(first)).from, to: text.line(clamp(last)).to };
-}
-
 export function anchorAt(grid: TextGrid, y: number): Anchor {
   const line = Math.floor(y / grid.lineHeight) + 1;
-  return linesAsAnchor(grid.text, line, line);
+  return anchorForLines(grid.text, line, line);
 }
 
 function boundsOf(points: readonly Point[]): Omit<PlacedMark, "path"> {
@@ -85,8 +72,8 @@ export function toTextPoints(
   const lowest = tool === "arrow" || tool === "text" ? highest : bottom;
   const firstLine = Math.max(1, Math.floor(highest / grid.lineHeight) + 1);
   const lastLine = Math.max(firstLine, Math.floor(lowest / grid.lineHeight) + 1);
-  const anchor = linesAsAnchor(grid.text, firstLine, lastLine);
-  const anchorTop = (lineOfAnchor(grid.text, anchor) - 1) * grid.lineHeight;
+  const anchor = anchorForLines(grid.text, firstLine, lastLine);
+  const anchorTop = (linesOfAnchor(grid.text, anchor).startLine - 1) * grid.lineHeight;
   return {
     anchor,
     points: points.map((point) => ({
@@ -108,13 +95,12 @@ export function pointsToDraw(mark: Mark, grid: TextGrid | undefined): readonly P
     return mark.points;
   }
   const { text, lineHeight } = grid;
-  const firstLine = lineOfAnchor(text, mark.anchor);
+  const { startLine: firstLine, endLine: lastLine } = linesOfAnchor(text, mark.anchor);
   const points = mark.points.map((point) => fromTextPoint(grid, firstLine, point));
   if (mark.kind !== "box") {
     return points;
   }
   const { left, right } = boundsOf(points);
-  const lastLine = Math.max(firstLine, lastLineOfAnchor(text, mark.anchor));
   return [
     { x: left, y: (firstLine - 1) * lineHeight },
     { x: right, y: lastLine * lineHeight },
@@ -153,35 +139,6 @@ export function placeShape(kind: MarkTool, points: readonly Point[]): PlacedMark
     text: () => "",
   };
   return { ...bounds, path: paths[kind]() };
-}
-
-export function followText(anchor: Anchor, change: ChangeSet): Anchor {
-  const clamp = (offset: number): number => Math.max(0, Math.min(change.baseLength, offset));
-  const from = change.mapPos(clamp(anchor.from), 1);
-  return { from, to: Math.max(from, change.mapPos(clamp(anchor.to), -1)) };
-}
-
-export function markFollowing(mark: Mark, uri: string, change: ChangeSet): Mark {
-  const movesHead = mark.head?.uri === uri;
-  const movesMark = mark.uri === uri && mark.anchor !== undefined;
-  if (!movesHead && !movesMark) {
-    return mark;
-  }
-  return {
-    ...mark,
-    ...(movesMark && mark.anchor ? { anchor: followText(mark.anchor, change) } : {}),
-    ...(movesHead && mark.head
-      ? { head: { ...mark.head, anchor: followText(mark.head.anchor, change) } }
-      : {}),
-  };
-}
-
-export function markAfterMove(mark: Mark, move: FileMove): Mark {
-  return {
-    ...mark,
-    uri: uriAfterMove(mark.uri, move),
-    ...(mark.head ? { head: { ...mark.head, uri: uriAfterMove(mark.head.uri, move) } } : {}),
-  };
 }
 
 export interface NoteToPlace {

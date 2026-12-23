@@ -145,7 +145,6 @@ const BufferEditTool = Tool.make("buffer_edit", {
   }),
   success: Schema.Struct({
     applied: Schema.Literal(true),
-    saved: Schema.Literal(false),
     rebased: Schema.Boolean,
     loadId: Schema.String,
     rev: Schema.Number,
@@ -282,7 +281,6 @@ function handleBufferEdit(
     }
     return {
       applied: true as const,
-      saved: false as const,
       rebased: outcome.rebased,
       loadId: outcome.loadId ?? params.loadId,
       rev: outcome.rev,

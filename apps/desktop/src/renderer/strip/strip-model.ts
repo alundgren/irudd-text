@@ -1,5 +1,5 @@
 import type { SheetView, SheetWidth } from "@irudd-text/authority";
-import { uriAfterMove, type DocumentUri, type FileMove } from "@irudd-text/core";
+import type { DocumentUri } from "@irudd-text/core";
 
 const EVEN_SHARE = 0.5;
 
@@ -245,13 +245,6 @@ export function closeSheet(strip: StripState, uri: DocumentUri): StripState {
   return {
     sheets,
     activeUri: strip.activeUri === uri ? neighbour?.uri : strip.activeUri,
-  };
-}
-
-export function stripAfterMove(strip: StripState, move: FileMove): StripState {
-  return {
-    sheets: strip.sheets.map((sheet) => ({ ...sheet, uri: uriAfterMove(sheet.uri, move) })),
-    activeUri: strip.activeUri && uriAfterMove(strip.activeUri, move),
   };
 }
 

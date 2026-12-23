@@ -6,7 +6,7 @@ import {
   type FoundText,
   type TextDescription,
 } from "@irudd-text/editor-view";
-import { fileNameOf } from "../files/file-names.ts";
+import { fileNameOf } from "../shared/file-names.ts";
 import type { TextGrid } from "../glass/mark-geometry.ts";
 import { columnsToFit } from "../strip/strip-layout.ts";
 import type { MountSurfaceOptions, MountedEditorSurface } from "./open-file.ts";

@@ -1,8 +1,9 @@
+import { linesOfAnchor } from "@irudd-text/core";
 import type { Mark, Place, Point } from "@irudd-text/authority";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import type { DeskWindow } from "../app/desk-window.ts";
 import { useDesk, useDeskState, useGlass } from "../app/desk-context.ts";
-import { arrowPath, lineOfAnchor, type TextGrid } from "./mark-geometry.ts";
+import { arrowPath, type TextGrid } from "./mark-geometry.ts";
 import { keepInside, toClientPoint, type Pane } from "./panes.ts";
 
 const LONGEST_REACH_COLUMNS = 70;
@@ -38,8 +39,8 @@ function endsOfMark(desk: DeskWindow, mark: Mark): readonly [Point, Point] | und
       }),
     );
   return [
-    toClient(from, lineOfAnchor(from[1].text, anchor), start),
-    toClient(to, lineOfAnchor(to[1].text, head.anchor), end),
+    toClient(from, linesOfAnchor(from[1].text, anchor).startLine, start),
+    toClient(to, linesOfAnchor(to[1].text, head.anchor).startLine, end),
   ];
 }
 
@@ -56,7 +57,7 @@ function endsOfPlaces(
   const goesRight =
     start[0].element.getBoundingClientRect().left <= end[0].element.getBoundingClientRect().left;
   const edgeOf = ([pane, grid]: [Pane, TextGrid], place: Place, isRight: boolean): Point => {
-    const line = grid.text.line(lineOfAnchor(grid.text, place.anchor));
+    const line = grid.text.line(linesOfAnchor(grid.text, place.anchor).startLine);
     const columns = isRight
       ? Math.min(LONGEST_REACH_COLUMNS, line.text.trimEnd().length) + 1
       : Math.max(0, line.text.search(/\S/)) - 1;

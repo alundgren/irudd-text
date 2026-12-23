@@ -12,6 +12,20 @@ export type {
   TextChange,
 } from "./text/types.ts";
 export { isInFolder, uriAfterMove, type FileMove } from "./text/file-move.ts";
+export {
+  anchorForLines,
+  followFile,
+  followText,
+  linesOfAnchor,
+  moveMark,
+  moveQuestion,
+  moveScene,
+  sceneTouches,
+  stripAfterMove,
+  type Anchor,
+  type MovePlace,
+  type Place,
+} from "./text/places.ts";
 export { createChangeSet } from "./text/change-set.ts";
 export { RopeText } from "./text/rope-text.ts";
 export {
@@ -79,7 +93,6 @@ export {
   hasPendingReplicaEdits,
   queueReplicaBarrier,
   reconcileCommit,
-  resyncReplica,
   setReplicaSelection,
   takeOutboundReplicaEdit,
   takeReplicaBarrier,

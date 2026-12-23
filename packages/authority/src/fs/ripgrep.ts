@@ -7,7 +7,6 @@ const RIPGREP_FAILED_EXIT_CODE = 2;
 export interface RipgrepRun {
   readonly args: readonly string[];
   readonly cwd: string;
-  readonly input?: string | undefined;
   readonly onLine: (line: string) => "continue" | "stop";
 }
 
@@ -59,7 +58,7 @@ export function runRipgrep(run: RipgrepRun): Effect.Effect<void, AuthorityError>
       );
     });
     child.stdin.on("error", () => undefined);
-    child.stdin.end(run.input ?? "");
+    child.stdin.end();
 
     return Effect.sync(() => {
       stopped = true;

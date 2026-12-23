@@ -72,17 +72,12 @@ export const readDiskFile = Effect.fnUntraced(function* (
 export function serializeForDisk(
   normalizedContent: string,
   options: {
-    readonly lineEnding: LineEnding;
-    readonly preferredSaveLineEnding?: "lf" | "crlf" | undefined;
+    readonly lineEnding: SaveLineEnding;
     readonly hasBom: boolean;
   },
 ): string {
-  const targetEnding =
-    options.lineEnding === "mixed" || options.lineEnding === "cr"
-      ? (options.preferredSaveLineEnding ?? "lf")
-      : options.lineEnding;
   const withLineEndings =
-    targetEnding === "crlf" ? normalizedContent.replace(/\n/g, "\r\n") : normalizedContent;
+    options.lineEnding === "crlf" ? normalizedContent.replace(/\n/g, "\r\n") : normalizedContent;
   return options.hasBom ? `${UTF8_BOM_CHAR}${withLineEndings}` : withLineEndings;
 }
 
@@ -180,8 +175,7 @@ export function writeDiskFileAtomic(
   filePath: string,
   normalizedContent: string,
   options: {
-    readonly lineEnding: LineEnding;
-    readonly preferredSaveLineEnding?: "lf" | "crlf" | undefined;
+    readonly lineEnding: SaveLineEnding;
     readonly hasBom: boolean;
   },
   diskFiles: DiskFiles = nodeDiskFiles,

@@ -4,8 +4,8 @@ import type { DocumentUri } from "@irudd-text/core";
 import {
   FileTreeModel,
   type DirectoryReaderBridge,
-} from "../apps/desktop/src/renderer/file-tree/file-tree-model.ts";
-import type { FileTreeRow } from "../apps/desktop/src/renderer/file-tree/tree-rows.ts";
+} from "../apps/desktop/src/renderer/files/file-tree-model.ts";
+import type { FileTreeRow } from "../apps/desktop/src/renderer/files/tree-rows.ts";
 
 type Listing = readonly string[] | { readonly linkTo: string };
 

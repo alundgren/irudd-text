@@ -3,7 +3,7 @@ import { Button } from "@ui-sdk/react/button";
 import { useEffect, useState, type ReactNode } from "react";
 import type { AgentSetup } from "../../ipc.contract.ts";
 import { useDesk, useDeskState, useGlass } from "../app/desk-context.ts";
-import { fileNameOf } from "../files/file-names.ts";
+import { fileNameOf } from "../shared/file-names.ts";
 
 const OUTCOME_SHOWS_MS = 1_600;
 const HIDDEN_PICTURE_NOTE = "See the picture";

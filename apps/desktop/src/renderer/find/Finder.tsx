@@ -11,8 +11,8 @@ import {
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useDesk, useDeskState, useStrip } from "../app/desk-context.ts";
-import { pathInFolder } from "../files/file-names.ts";
-import { findByName, type NameFound } from "../files/find-by-name.ts";
+import { pathInFolder } from "../shared/file-names.ts";
+import { findByName, type NameFound } from "./find-by-name.ts";
 
 const MOST_NAMES_SHOWN = 60;
 const MOST_LINES_SHOWN = 300;

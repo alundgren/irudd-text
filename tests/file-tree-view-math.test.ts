@@ -2,22 +2,22 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   splitFileName,
   splitJoinedDirectories,
-} from "../apps/desktop/src/renderer/file-tree/row-label.ts";
+} from "../apps/desktop/src/renderer/files/row-label.ts";
 import {
   EDGE_ZONE_PX,
   MAX_NATIVE_HEIGHT_PX,
   ScrollSpace,
-} from "../apps/desktop/src/renderer/file-tree/scroll-space.ts";
-import { scrollTopThatShowsRow } from "../apps/desktop/src/renderer/file-tree/scroll-target.ts";
+} from "../apps/desktop/src/renderer/files/scroll-space.ts";
+import { scrollTopThatShowsRow } from "../apps/desktop/src/renderer/files/scroll-target.ts";
 import {
   findStickyHeaders,
   maxStickyHeaders,
-} from "../apps/desktop/src/renderer/file-tree/sticky-headers.ts";
+} from "../apps/desktop/src/renderer/files/sticky-headers.ts";
 import type {
   EntryRow,
   OpenBranch,
   RowWithAncestors,
-} from "../apps/desktop/src/renderer/file-tree/tree-rows.ts";
+} from "../apps/desktop/src/renderer/files/tree-rows.ts";
 
 const ROW_HEIGHT = 24;
 const VIEWPORT_HEIGHT = 480;

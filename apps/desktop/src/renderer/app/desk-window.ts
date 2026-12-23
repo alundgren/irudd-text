@@ -15,7 +15,12 @@ import type {
   WindowSettings,
 } from "@irudd-text/authority";
 import {
+  followFile,
+  followText,
   isInFolder,
+  moveScene,
+  sceneTouches,
+  stripAfterMove,
   uriAfterMove,
   type ChangeSet,
   type DocumentUri,
@@ -23,14 +28,13 @@ import {
 } from "@irudd-text/core";
 import { flushSync } from "react-dom";
 import type { DesktopBridge } from "../../ipc.contract.ts";
-import { FolderTree } from "../file-tree/folder-tree.ts";
-import { fileNameOf, firstViewOf, hasNoText, uriInFolder } from "../files/file-names.ts";
+import { FolderTree } from "../files/folder-tree.ts";
+import { fileNameOf, firstViewOf, hasNoText, uriInFolder } from "../shared/file-names.ts";
 import { withinFilesWidth } from "../files/files-width.ts";
 import { FindInSheet } from "../find/find-in-sheet.ts";
 import { Glass, markAnswered, sheetOfAnswer } from "../glass/glass.ts";
 import { boxAround } from "../glass/mark-geometry.ts";
 import { Panes } from "../glass/panes.ts";
-import { sceneAfterMove, sceneFollowing, sceneTouches } from "../glass/scenes.ts";
 import { DesktopSession } from "../session/desktop-session.ts";
 import type { FileStatus, JumpTarget } from "../session/open-file.ts";
 import { TextSurfaces } from "../session/text-surfaces.ts";
@@ -54,7 +58,6 @@ import {
   sheetAt,
   showLoose,
   stepSheet,
-  stripAfterMove,
   type DropTarget,
   type Sheet,
   type StripState,
@@ -62,7 +65,6 @@ import {
 import { areasOfMarks } from "./mark-areas.ts";
 
 const SAVE_STRIP_AFTER_MS = 400;
-const MOST_SCENES_KEPT = 10;
 const MOST_STEPS_BACK = 50;
 const EVEN_SHARE = 0.5;
 const FIRST_SETTINGS: WindowSettings = { textSize: 14, calmMotion: false, filesOpen: true };
@@ -590,10 +592,8 @@ export class DeskWindow {
     }
   }
 
-  selectedLine(): string {
-    const { text } = this.surfaces.at(this.strip.get().activeUri)?.surface.selectedText ?? {
-      text: "",
-    };
+  selectedLine(uri = this.strip.get().activeUri): string {
+    const text = this.surfaces.at(uri)?.surface.selectedText.text ?? "";
     return text.includes("\n") ? "" : text;
   }
 
@@ -978,7 +978,7 @@ export class DeskWindow {
         return;
       case "scene_shown":
         this.state.patch({
-          scenes: [...this.state.get().scenes, event.scene].slice(-MOST_SCENES_KEPT),
+          scenes: [...this.state.get().scenes, event.scene],
         });
         this.lookAtScene(event.scene);
         return;
@@ -996,8 +996,8 @@ export class DeskWindow {
     const isTyping = document.activeElement?.closest("[data-sheet]") !== null;
     const movedFolders = new Map(folders.map((folder) => [folder.folderId, folder]));
     this.state.patch({
-      scenes: scenes.map((scene) => sceneAfterMove(scene, move)),
-      shownScene: shownScene && sceneAfterMove(shownScene, move),
+      scenes: scenes.map((scene) => moveScene(scene, followFile(move))),
+      shownScene: shownScene && moveScene(shownScene, followFile(move)),
       closingUri: closingUri && uriAfterMove(closingUri, move),
       recentFolders: recentFolders.map((folder) => movedFolders.get(folder.folderId) ?? folder),
     });
@@ -1042,9 +1042,10 @@ export class DeskWindow {
   private scenesFollow(uri: DocumentUri, change: ChangeSet | undefined): void {
     const { scenes, shownScene } = this.state.get();
     if (change && scenes.some((scene) => sceneTouches(scene, uri))) {
+      const follow = followText(uri, change);
       this.state.patch({
-        scenes: scenes.map((scene) => sceneFollowing(scene, uri, change)),
-        shownScene: shownScene && sceneFollowing(shownScene, uri, change),
+        scenes: scenes.map((scene) => moveScene(scene, follow)),
+        shownScene: shownScene && moveScene(shownScene, follow),
       });
     }
   }

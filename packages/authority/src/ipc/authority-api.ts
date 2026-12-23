@@ -131,7 +131,6 @@ export const BufferReadResultSchema = Schema.Struct({
 
 const BufferEditOutcomeSchema = Schema.Struct({
   applied: Schema.Boolean,
-  saved: Schema.Boolean,
   conflict: Schema.Boolean,
   reloaded: Schema.optional(Schema.Boolean),
   rebased: Schema.Boolean,

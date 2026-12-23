@@ -1,9 +1,19 @@
 import crypto from "node:crypto";
 import {
+  anchorForLines,
+  createChangeSet,
+  followFile,
+  followText,
   isInFolder,
-  uriAfterMove,
+  linesOfAnchor,
+  moveMark,
+  moveQuestion,
+  moveScene,
+  sceneTouches,
+  stripAfterMove,
   type DocumentUri,
   type FileMove,
+  type MovePlace,
   type Text,
   type TextChange,
 } from "@irudd-text/core";
@@ -13,17 +23,7 @@ import { documentUriToFilePath, filePathToDocumentUri } from "../fs/uri.ts";
 import type { PersistedFolderRecord } from "../ipc/authority-api.ts";
 import type { DeskStore } from "../persistence/desk-store.ts";
 import { AgentsListening } from "./agents-listening.ts";
-import {
-  anchorForLines,
-  findAgainIn,
-  followChanges,
-  followFile,
-  linesOfAnchor,
-  moveMark,
-  moveQuestion,
-  moveScene,
-  quoteAt,
-} from "./anchors.ts";
+import { findAgainIn, quoteAt } from "./quotes.ts";
 import type {
   AgentPresence,
   AnswerFromAgent,
@@ -62,8 +62,6 @@ export interface DeskState {
   readonly presence: AgentPresence;
 }
 
-type MovePlace = (place: Place) => Place;
-
 function urisOf(question: Question): readonly DocumentUri[] {
   return [
     ...question.marks.flatMap((mark) => (mark.head ? [mark.uri, mark.head.uri] : [mark.uri])),
@@ -73,19 +71,6 @@ function urisOf(question: Question): readonly DocumentUri[] {
 
 function touches(question: Question, uri: DocumentUri): boolean {
   return urisOf(question).includes(uri);
-}
-
-function stripAfterMove(strip: Strip, move: FileMove): Strip {
-  return {
-    ...strip,
-    sheets: strip.sheets.map((sheet) => ({ ...sheet, uri: uriAfterMove(sheet.uri, move) })),
-    activeUri: strip.activeUri && uriAfterMove(strip.activeUri, move),
-    drafts: strip.drafts.map((mark) => moveMark(mark, followFile(move))),
-  };
-}
-
-function sceneTouches(scene: Scene, uri: DocumentUri): boolean {
-  return scene.sheets.some((sheet) => sheet.place.uri === uri);
 }
 
 export class Desk {
@@ -295,8 +280,11 @@ export class Desk {
       sheets: [...sheets, ...pointedAt],
       pointers,
     };
-    this.scenes = [...this.scenes, scene].slice(-MAX_SCENES_KEPT);
+    this.scenes = [...this.scenes, scene];
     this.options.emit({ kind: "scene_shown", scene });
+    for (const { sceneId } of this.scenes.slice(0, -MAX_SCENES_KEPT)) {
+      this.removeScene(sceneId);
+    }
     return scene.sceneId;
   }
 
@@ -329,7 +317,7 @@ export class Desk {
   }
 
   fileChanged(uri: DocumentUri, baseLength: number, changes: readonly TextChange[]): void {
-    this.movePlaces(uri, followChanges(uri, baseLength, changes));
+    this.movePlaces(uri, followText(uri, createChangeSet(baseLength, changes)));
   }
 
   fileLoaded(uri: DocumentUri, text: Text): void {
@@ -349,9 +337,10 @@ export class Desk {
     }
     this.scenes = this.scenes.map((scene) => moveScene(scene, follow));
     for (const strip of this.options.store.listStrips()) {
-      this.options.store.saveStrip(stripAfterMove(strip, move));
+      const drafts = strip.drafts.map((mark) => moveMark(mark, follow));
+      this.options.store.saveStrip({ ...stripAfterMove(strip, move), drafts });
     }
-    this.strip = this.strip && stripAfterMove(this.strip, move);
+    this.strip = this.strip && (this.options.store.loadStrip(this.strip.folderId) ?? this.strip);
   }
 
   saveMovedPlaces(uri: DocumentUri): void {

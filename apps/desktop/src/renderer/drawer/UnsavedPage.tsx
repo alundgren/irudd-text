@@ -3,7 +3,7 @@ import type { DocumentUri } from "@irudd-text/core";
 import { Button } from "@ui-sdk/react/button";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useDesk } from "../app/desk-context.ts";
-import { fileNameOf, folderPathOf } from "../files/file-names.ts";
+import { fileNameOf, folderPathOf } from "../shared/file-names.ts";
 import { useStore } from "../shared/store.ts";
 
 export function UnsavedPage(): ReactNode {

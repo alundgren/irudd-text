@@ -172,7 +172,6 @@ describe("Electron 46 desktop shell E2E", () => {
         edits: [{ kind: "match", oldText: "gamma", newText: "GAMMA_LIVE" }],
       });
       expect(agentEdit.applied).toBe(true);
-      expect(agentEdit.saved).toBe(false);
 
       await waitForCondition(async () => {
         const lines = await sheet.locator(".irudd-editor-line-text").allTextContents();

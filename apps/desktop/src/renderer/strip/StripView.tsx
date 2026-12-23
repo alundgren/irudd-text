@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import { useDesk, useGlass, useStage, useStrip } from "../app/desk-context.ts";
-import { fileNameOf } from "../files/file-names.ts";
+import { fileNameOf } from "../shared/file-names.ts";
 import { Pointers } from "../glass/Pointers.tsx";
 import { SheetCard } from "./SheetCard.tsx";
 import type { Box } from "./stage.ts";

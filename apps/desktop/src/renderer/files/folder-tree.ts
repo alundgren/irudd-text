@@ -1,7 +1,7 @@
 import type { PersistedFolderRecord } from "@irudd-text/authority";
 import { isInFolder, uriAfterMove, type DocumentUri, type FileMove } from "@irudd-text/core";
 import type { DesktopBridge } from "../../ipc.contract.ts";
-import { pathInFolder } from "../files/file-names.ts";
+import { pathInFolder } from "../shared/file-names.ts";
 import { createDirectoryBridge } from "./directory-bridge.ts";
 import { ExpandedFolders } from "./expanded-folders.ts";
 import { FileTreeModel } from "./file-tree-model.ts";

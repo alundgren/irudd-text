@@ -8,7 +8,6 @@ import {
   normalizeSelection,
   queueReplicaBarrier,
   reconcileCommit,
-  resyncReplica,
   setReplicaSelection,
   takeOutboundReplicaEdit,
   takeReplicaBarrier,
@@ -188,7 +187,7 @@ export class EditorController {
       const commitsAfterResync = this.queuedCommits.filter((commit) => commit.rev > target.rev);
       this.pendingResync = undefined;
       this.queuedCommits = [];
-      this.replica = resyncReplica(
+      this.replica = createOptimisticReplica(
         target.content,
         target.rev,
         target.selection ?? this.replica.selection,
@@ -339,7 +338,7 @@ export class EditorController {
     }
     this.queuedCommits = [];
     this.pendingResync = undefined;
-    this.replica = resyncReplica(content, rev, selection ?? this.replica.selection);
+    this.replica = createOptimisticReplica(content, rev, selection ?? this.replica.selection);
     this.onTextChange(undefined);
     this.dropQueuedActions();
     this.notifySettledIfIdle();

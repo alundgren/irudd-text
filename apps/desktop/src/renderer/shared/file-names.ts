@@ -10,7 +10,7 @@ const PREVIEW_KINDS: readonly (readonly [RegExp, PreviewKind])[] = [
 ];
 const PICTURE_WITHOUT_TEXT = /\.(?:png|jpe?g|gif|webp|avif|ico)$/i;
 
-function decoded(part: string): string {
+export function decoded(part: string): string {
   try {
     return decodeURIComponent(part);
   } catch {

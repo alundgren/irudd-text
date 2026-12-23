@@ -1,5 +1,6 @@
+import { drawnScaleOf } from "@irudd-text/editor-view";
 import type { Mark, Point } from "@irudd-text/authority";
-import type { DocumentUri } from "@irudd-text/core";
+import { linesOfAnchor, type DocumentUri } from "@irudd-text/core";
 import {
   useDeferredValue,
   useEffect,
@@ -10,10 +11,10 @@ import {
   type ReactNode,
 } from "react";
 import { useDesk, useDeskState, useText } from "../app/desk-context.ts";
-import { fileNameOf, previewKindOf } from "../files/file-names.ts";
+import { fileNameOf, previewKindOf } from "../shared/file-names.ts";
 import { bindDrawing, type AboutDrawing } from "../glass/drawing.ts";
 import { MarkLayer } from "../glass/MarkLayer.tsx";
-import { lineOfAnchor, placeShape, type PlacedMark } from "../glass/mark-geometry.ts";
+import { placeShape, type PlacedMark } from "../glass/mark-geometry.ts";
 import type { Pane } from "../glass/panes.ts";
 import { PAGE_WIDTH } from "../strip/strip-layout.ts";
 import { FramePage } from "./FramePage.tsx";
@@ -31,8 +32,8 @@ function blockElements(content: HTMLElement): readonly HTMLElement[] {
 }
 
 function topInside(content: HTMLElement, element: HTMLElement): number {
-  const scale = content.getBoundingClientRect().width / Math.max(1, content.offsetWidth);
-  return (element.getBoundingClientRect().top - content.getBoundingClientRect().top) / scale;
+  const distance = element.getBoundingClientRect().top - content.getBoundingClientRect().top;
+  return distance / drawnScaleOf(content);
 }
 
 function blockAtLine(content: HTMLElement, line: number): HTMLElement | undefined {
@@ -106,7 +107,7 @@ function useMarkdownPane(uri: DocumentUri): {
   const pane = useMemo((): Omit<Pane, "element"> => {
     const topOfOffset = (offset: number): number | undefined => {
       const text = desk.surfaces.at(uri)?.grid().text;
-      const line = text && lineOfAnchor(text, { from: offset, to: offset });
+      const line = text && linesOfAnchor(text, { from: offset, to: offset }).startLine;
       const block = content.current && line ? blockAtLine(content.current, line) : undefined;
       return block && content.current ? topInside(content.current, block) : undefined;
     };

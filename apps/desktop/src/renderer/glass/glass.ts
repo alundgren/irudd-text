@@ -1,17 +1,17 @@
 import type { Answer, Mark, Point, Question } from "@irudd-text/authority";
-import type { ChangeSet, DocumentUri, FileMove } from "@irudd-text/core";
+import {
+  followFile,
+  followText,
+  moveMark,
+  moveQuestion,
+  type ChangeSet,
+  type DocumentUri,
+  type FileMove,
+} from "@irudd-text/core";
 import type { DesktopBridge, PictureArea } from "../../ipc.contract.ts";
 import { Store } from "../shared/store.ts";
 import { PAGE_WIDTH } from "../strip/strip-layout.ts";
-import {
-  anchorAt,
-  followText,
-  markAfterMove,
-  markFollowing,
-  toTextPoints,
-  type MarkTool,
-  type TextGrid,
-} from "./mark-geometry.ts";
+import { anchorAt, toTextPoints, type MarkTool, type TextGrid } from "./mark-geometry.ts";
 
 export type Tool = "cursor" | MarkTool;
 
@@ -279,23 +279,11 @@ export class Glass {
     if (!change || !isTouched) {
       return;
     }
-    const followAnswer = (answer: Answer): Answer =>
-      answer.place?.uri === uri
-        ? {
-            ...answer,
-            place: { ...answer.place, anchor: followText(answer.place.anchor, change) },
-          }
-        : answer;
+    const follow = followText(uri, change);
     this.state.patch({
-      drafts: drafts.map((mark) => markFollowing(mark, uri, change)),
+      drafts: drafts.map((mark) => moveMark(mark, follow)),
       questions: questions.map((question) =>
-        questionTouches(question, uri)
-          ? {
-              ...question,
-              marks: question.marks.map((mark) => markFollowing(mark, uri, change)),
-              answers: question.answers.map(followAnswer),
-            }
-          : question,
+        questionTouches(question, uri) ? moveQuestion(question, follow) : question,
       ),
     });
     if (drafts.some((mark) => touchesFile(mark, uri))) {
@@ -305,7 +293,7 @@ export class Glass {
 
   entryMoved(move: FileMove): void {
     this.state.patch({
-      drafts: this.state.get().drafts.map((mark) => markAfterMove(mark, move)),
+      drafts: this.state.get().drafts.map((mark) => moveMark(mark, followFile(move))),
     });
   }
 

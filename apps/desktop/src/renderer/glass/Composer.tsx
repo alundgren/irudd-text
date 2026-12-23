@@ -2,7 +2,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
 import type { KeyboardEvent, ReactNode } from "react";
 import { useDesk, useDeskState, useGlass } from "../app/desk-context.ts";
-import { fileNameOf } from "../files/file-names.ts";
+import { fileNameOf } from "../shared/file-names.ts";
 import { Icon } from "../shared/Icon.tsx";
 import { shortcutText } from "../shared/shortcut-text.ts";
 

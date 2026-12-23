@@ -1,4 +1,4 @@
-import type { DocumentUri } from "../packages/core/src/index.ts";
+import { stripAfterMove, type DocumentUri } from "../packages/core/src/index.ts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   EMPTY_STRIP,
@@ -6,7 +6,6 @@ import {
   addSheet,
   closeSheet,
   keep,
-  stripAfterMove,
   setWidth,
   sheetAt,
   showLoose,

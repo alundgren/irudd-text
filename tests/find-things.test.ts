@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { RopeText } from "@irudd-text/core";
-import { findByName } from "../apps/desktop/src/renderer/files/find-by-name.ts";
+import { findByName } from "../apps/desktop/src/renderer/find/find-by-name.ts";
 import { findInText, indexAfter } from "../apps/desktop/src/renderer/find/find-in-text.ts";
 
 const PATHS = [

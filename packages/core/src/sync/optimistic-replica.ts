@@ -26,14 +26,8 @@ export interface OptimisticReplica {
   readonly baseText: Text;
   readonly displayText: Text;
   readonly inFlight: InFlightLocalEdit | undefined;
-  readonly buffered: ChangeSet | undefined;
   readonly pending: readonly PendingReplicaItem[];
   readonly selection: SelectionRange;
-}
-
-function firstBufferedEdit(pending: readonly PendingReplicaItem[]): ChangeSet | undefined {
-  const first = pending[0];
-  return first?.kind === "edit" ? first.changeSet : undefined;
 }
 
 function applyPendingEdits(text: Text, pending: readonly PendingReplicaItem[]): Text {
@@ -57,7 +51,6 @@ export function createOptimisticReplica(
     baseText: text,
     displayText: text,
     inFlight: undefined,
-    buffered: undefined,
     pending: [],
     selection: clampSelection(selection, text.length),
   };
@@ -98,7 +91,6 @@ export function applyLocalReplicaEdit(
     replica: {
       ...replica,
       displayText: nextDisplay,
-      buffered: firstBufferedEdit(nextPending),
       pending: nextPending,
       selection: nextSelection,
     },
@@ -112,7 +104,6 @@ export function queueReplicaBarrier(
   const nextPending: PendingReplicaItem[] = [...replica.pending, { kind: "barrier", barrierId }];
   return {
     ...replica,
-    buffered: firstBufferedEdit(nextPending),
     pending: nextPending,
   };
 }
@@ -138,7 +129,6 @@ export function takeOutboundReplicaEdit(
     replica: {
       ...replica,
       inFlight,
-      buffered: firstBufferedEdit(remaining),
       pending: remaining,
     },
     outbound: {
@@ -161,7 +151,6 @@ export function takeReplicaBarrier(replica: OptimisticReplica): {
   return {
     replica: {
       ...replica,
-      buffered: firstBufferedEdit(remaining),
       pending: remaining,
     },
     barrierId: first.barrierId,
@@ -203,7 +192,6 @@ export function reconcileCommit(
         baseText: nextBaseText,
         displayText: nextDisplay,
         inFlight: undefined,
-        buffered: firstBufferedEdit(replica.pending),
         pending: replica.pending,
         selection: clampSelection(replica.selection, nextDisplay.length),
       },
@@ -245,20 +233,11 @@ export function reconcileCommit(
       baseText: nextBaseText,
       displayText: nextDisplay,
       inFlight: nextInFlight,
-      buffered: firstBufferedEdit(nextPending),
       pending: nextPending,
       selection: mapSelection(replica.selection, incoming),
     },
     displayChange: incoming,
   };
-}
-
-export function resyncReplica(
-  content: string,
-  rev: number,
-  selection: SelectionRange = createSelection(0, 0),
-): OptimisticReplica {
-  return createOptimisticReplica(content, rev, selection);
 }
 
 export function setReplicaSelection(

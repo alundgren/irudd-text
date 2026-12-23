@@ -12,9 +12,9 @@ import {
 } from "@irudd-text/authority";
 import { CANCELLED_IPC_RESULT_TAG } from "../apps/desktop/src/ipc.contract.ts";
 import { CancellableCalls } from "../apps/desktop/src/main/cancellable-calls.ts";
-import { createDirectoryBridge } from "../apps/desktop/src/renderer/file-tree/directory-bridge.ts";
-import { ExpandedFolders } from "../apps/desktop/src/renderer/file-tree/expanded-folders.ts";
-import { FileTreeModel } from "../apps/desktop/src/renderer/file-tree/file-tree-model.ts";
+import { createDirectoryBridge } from "../apps/desktop/src/renderer/files/directory-bridge.ts";
+import { ExpandedFolders } from "../apps/desktop/src/renderer/files/expanded-folders.ts";
+import { FileTreeModel } from "../apps/desktop/src/renderer/files/file-tree-model.ts";
 
 let root: string;
 let folder: string;

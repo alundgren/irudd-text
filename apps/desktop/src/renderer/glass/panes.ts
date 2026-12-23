@@ -1,3 +1,4 @@
+import { drawnScaleOf } from "@irudd-text/editor-view";
 import type { Mark, Point } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
 import type { PlacedMark, TextGrid } from "./mark-geometry.ts";
@@ -57,10 +58,6 @@ export class Panes {
       listener();
     }
   };
-}
-
-export function drawnScaleOf(element: HTMLElement): number {
-  return element.offsetWidth > 0 ? element.getBoundingClientRect().width / element.offsetWidth : 1;
 }
 
 export function toPanePoint(pane: Pane, clientX: number, clientY: number): Point {

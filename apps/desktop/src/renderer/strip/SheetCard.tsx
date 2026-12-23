@@ -9,7 +9,7 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useDesk, useDeskState, useStage, useStrip } from "../app/desk-context.ts";
-import { fileNameOf, folderPathOf, hasNoText, previewKindOf } from "../files/file-names.ts";
+import { fileNameOf, folderPathOf, hasNoText, previewKindOf } from "../shared/file-names.ts";
 import { FindBar } from "../find/FindBar.tsx";
 import { Notes, SceneNote } from "../glass/Notes.tsx";
 import { PagePane } from "../preview/PagePane.tsx";
@@ -135,7 +135,7 @@ function SheetQuestions({ uri }: { readonly uri: DocumentUri }): ReactNode {
         <Button className="key go" autoFocus onClick={() => desk.saveAndClose(uri)}>
           Save and close
         </Button>
-        <Button className="key" data-agent-confirm onClick={() => desk.throwAway(uri)}>
+        <Button className="key" onClick={() => desk.throwAway(uri)}>
           Throw them away
         </Button>
         <Button className="key" onClick={() => desk.stayOpen()}>
@@ -156,7 +156,6 @@ function SheetQuestions({ uri }: { readonly uri: DocumentUri }): ReactNode {
         </Button>
         <Button
           className="key"
-          data-agent-confirm
           onClick={() => desk.session.fileAt(uri)?.resolveDiskConflict("reload_disk")}
         >
           Take the one on disk

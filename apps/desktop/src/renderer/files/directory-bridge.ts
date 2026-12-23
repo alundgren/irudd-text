@@ -7,8 +7,6 @@ import {
 } from "../../ipc.contract.ts";
 import type { DirectoryReaderBridge } from "./file-tree-model.ts";
 
-const IPC_ERROR_PREFIX = /^Error invoking remote method '[^']*': (?:\w+: )?/;
-
 interface DirectoryCalls {
   readonly readDirectory: (
     params: Parameters<DesktopBridge["readDirectory"]>[0],
@@ -17,11 +15,6 @@ interface DirectoryCalls {
   readonly watchDirectory: DirectoryReaderBridge["watchDirectory"];
   readonly unwatchDirectory: DirectoryReaderBridge["unwatchDirectory"];
   readonly cancelAuthorityCall: DesktopBridge["cancelAuthorityCall"];
-}
-
-function withoutIpcPrefix(error: unknown): Error {
-  const message = error instanceof Error ? error.message : String(error);
-  return new Error(message.replace(IPC_ERROR_PREFIX, ""), { cause: error });
 }
 
 function isCancelledIpcResult(value: unknown): value is CancelledIpcResult {
@@ -51,11 +44,6 @@ export function createDirectoryBridge(calls: DirectoryCalls): DirectoryReaderBri
           throw new DOMException("Request cancelled.", "AbortError");
         }
         return result;
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") {
-          throw error;
-        }
-        throw withoutIpcPrefix(error);
       } finally {
         signal?.removeEventListener("abort", cancel);
       }

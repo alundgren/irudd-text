@@ -367,11 +367,7 @@ describe("optimistic replica convergence fuzz", () => {
       }
     }
 
-    while (
-      queueToAuthority.length > 0 ||
-      queueToReplica.length > 0 ||
-      replica.buffered !== undefined
-    ) {
+    while (queueToAuthority.length > 0 || queueToReplica.length > 0 || replica.pending.length > 0) {
       flushToAuthority();
       while (queueToAuthority.length > 0) {
         const sent = queueToAuthority.shift()!;
@@ -398,7 +394,7 @@ describe("optimistic replica convergence fuzz", () => {
     }
 
     expect(replica.inFlight).toBeUndefined();
-    expect(replica.buffered).toBeUndefined();
+    expect(replica.pending).toEqual([]);
     expect(replica.baseRev).toBe(authority.rev);
     expect(replica.displayText.toString()).toBe(authority.text.toString());
     expect(replica.baseText.toString()).toBe(authority.text.toString());
