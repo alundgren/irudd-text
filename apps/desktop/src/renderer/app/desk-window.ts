@@ -32,7 +32,7 @@ import { FolderTree } from "../files/folder-tree.ts";
 import { fileNameOf, firstViewOf, hasNoText, uriInFolder } from "../shared/file-names.ts";
 import { withinFilesWidth } from "../files/files-width.ts";
 import { FindInSheet } from "../find/find-in-sheet.ts";
-import { Glass, markAnswered, sheetOfAnswer } from "../glass/glass.ts";
+import { Glass, markAnswered, sheetOfAnswer, type Tool } from "../glass/glass.ts";
 import { boxAround } from "../glass/mark-geometry.ts";
 import { Panes } from "../glass/panes.ts";
 import { DesktopSession } from "../session/desktop-session.ts";
@@ -351,8 +351,16 @@ export class DeskWindow {
     }
   }
 
+  chooseTool(tool: Tool): void {
+    if (tool !== "cursor") {
+      this.leaveOverview();
+    }
+    this.glass.choose(tool);
+  }
+
   showOverview(): void {
     this.stopTyping();
+    this.glass.choose("cursor");
     this.stage.showOverview();
   }
 

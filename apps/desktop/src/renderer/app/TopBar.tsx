@@ -62,12 +62,10 @@ function FolderMenu(): ReactNode {
 }
 
 function MarkTools(): ReactNode {
-  const { glass } = useDesk();
+  const desk = useDesk();
   const tool = useGlass((state) => state.tool);
-  const hasMarks = useGlass((state) => state.drafts.length + state.questions.length > 0);
-  const hasAgent = useDeskState((state) => state.presence.agents.length > 0);
   const hasSheets = useStrip((strip) => strip.sheets.length > 0);
-  if (!hasSheets || (!hasAgent && !hasMarks && tool === "cursor")) {
+  if (!hasSheets) {
     return null;
   }
   return (
@@ -75,7 +73,7 @@ function MarkTools(): ReactNode {
       className="choice tools"
       aria-label="Tool"
       value={tool}
-      onValueChange={(next) => glass.choose(next as Tool)}
+      onValueChange={(next) => desk.chooseTool(next as Tool)}
     >
       <SegmentedControlIndicator className="choice-indicator" />
       {TOOLS.map(([value, icon, name]) => (

@@ -110,7 +110,6 @@ describe("the menu on a right-click", () => {
     isEditable: true,
     selectionText: "",
     isInField: false,
-    isAgentConnected: true,
   };
 
   function labelsFor(clicked: Partial<ClickedText>, onAction: (action: MenuAction) => void) {
@@ -119,15 +118,15 @@ describe("the menu on a right-click", () => {
       .map((item) => item.label ?? item.role);
   }
 
-  it("offers marking only while an agent is connected", () => {
+  it("offers marking in a file", () => {
     const ignore = (): void => undefined;
 
-    expect(labelsFor({}, ignore)).toContain("Mark This for the Agent");
-    expect(labelsFor({ isAgentConnected: false }, ignore)).toEqual([
+    expect(labelsFor({}, ignore)).toEqual([
       "cut",
       "copy",
       "paste",
       "Select All",
+      "Mark This for the Agent",
     ]);
   });
 

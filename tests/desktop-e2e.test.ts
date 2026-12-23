@@ -60,6 +60,38 @@ async function launchDesktopE2e(
   return { app, agentClient, endpoint };
 }
 
+async function startAgent(endpoint: Parameters<typeof createInMemoryStdioMcpClient>[0]) {
+  const mcp = await createInMemoryStdioMcpClient(endpoint);
+  return {
+    connect: async (): Promise<void> => {
+      await mcp.request("initialize", {
+        protocolVersion: "2025-11-25",
+        capabilities: {},
+        clientInfo: { name: "helper", version: "1" },
+      });
+      await mcp.notify("notifications/initialized");
+    },
+    callTool: async (name: string, args: Readonly<Record<string, unknown>>) => {
+      const reply = await mcp.request("tools/call", { name, arguments: args });
+      return reply.result?.["structuredContent"] as Record<string, unknown>;
+    },
+    close: () => mcp.close(),
+  };
+}
+
+async function markFirstLine(page: Page, sheet: Locator, words: string): Promise<void> {
+  const line = sheet.locator(".irudd-editor-line-text").first();
+  await line.hover();
+  const row = (await line.boundingBox())!;
+  await page.getByRole("radio", { name: "Mark a box" }).click();
+  await page.mouse.move(row.x, row.y + 2);
+  await page.mouse.down();
+  await page.mouse.move(row.x + 150, row.y + row.height - 2, { steps: 4 });
+  await page.mouse.up();
+  await page.getByRole("textbox", { name: "Words for mark 1" }).fill(words);
+  await page.keyboard.press("Enter");
+}
+
 function sheetOf(page: Page, name: string): Locator {
   return page.getByRole("region", { name, exact: true });
 }
@@ -392,33 +424,16 @@ describe("Electron 46 desktop shell E2E", () => {
     const { app, agentClient, endpoint } = await launchDesktopE2e(path.join(root, "state"), {
       openFilePath: filePath,
     });
-    const mcp = await createInMemoryStdioMcpClient(endpoint);
-    const callTool = async (name: string, args: Readonly<Record<string, unknown>>) => {
-      const reply = await mcp.request("tools/call", { name, arguments: args });
-      return reply.result?.["structuredContent"] as Record<string, unknown>;
-    };
+    const agent = await startAgent(endpoint);
+    const { callTool } = agent;
     try {
       const page = await app.firstWindow();
       await page.waitForSelector(READY_WINDOW_SELECTOR);
-      await mcp.request("initialize", {
-        protocolVersion: "2025-11-25",
-        capabilities: {},
-        clientInfo: { name: "helper", version: "1" },
-      });
-      await mcp.notify("notifications/initialized");
+      await agent.connect();
       const asked = callTool("marks_wait", { waitSeconds: 20 });
       await page.getByRole("button", { name: "helper is ready" }).waitFor();
 
-      const sheet = sheetOf(page, "sum.ts");
-      await sheet.locator(".irudd-editor-line-text").first().hover();
-      const row = (await sheet.locator(".irudd-editor-line-text").first().boundingBox())!;
-      await page.getByRole("radio", { name: "Mark a box" }).click();
-      await page.mouse.move(row.x, row.y + 2);
-      await page.mouse.down();
-      await page.mouse.move(row.x + 150, row.y + row.height - 2, { steps: 4 });
-      await page.mouse.up();
-      await page.getByRole("textbox", { name: "Words for mark 1" }).fill("Why one?");
-      await page.keyboard.press("Enter");
+      await markFirstLine(page, sheetOf(page, "sum.ts"), "Why one?");
       await page.getByRole("textbox", { name: "Message to the agent" }).fill("Quick look");
       await page.getByRole("button", { name: "Send" }).click();
 
@@ -486,7 +501,41 @@ describe("Electron 46 desktop shell E2E", () => {
       expect(await sheetOf(page, "sum.ts").count()).toBe(1);
       await sheetOf(page, "fresh.txt").waitFor({ state: "detached" });
     } finally {
-      await mcp.close();
+      await agent.close();
+      agentClient.close();
+      await app.close();
+    }
+  });
+
+  it.concurrent("marks without an agent, and hands the marks to the one that connects later", async () => {
+    const root = await makeTempDir("irudd-desktop-early-marks-");
+    const filePath = path.join(root, "sum.ts");
+    await fs.writeFile(filePath, "export const sum = 1;\nexport const rest = 2;\n");
+    const { app, agentClient, endpoint } = await launchDesktopE2e(path.join(root, "state"), {
+      openFilePath: filePath,
+    });
+    const agent = await startAgent(endpoint);
+    try {
+      const page = await app.firstWindow();
+      await page.waitForSelector(READY_WINDOW_SELECTOR);
+      await sheetOf(page, "sum.ts").waitFor();
+      const overview = page.getByRole("button", { name: "Overview" });
+      await overview.click();
+      await page.getByRole("radio", { name: "Mark a box" }).click();
+      await page.waitForSelector("[data-strip]:not([data-overview])");
+      await page.waitForTimeout(600);
+
+      await markFirstLine(page, sheetOf(page, "sum.ts"), "Why one?");
+      await page.getByRole("button", { name: "Send" }).click();
+      await page.getByRole("button", { name: "Waiting for an agent" }).waitFor();
+
+      await agent.connect();
+      expect(await agent.callTool("marks_wait", { waitSeconds: 5 })).toMatchObject({
+        question: { marks: [{ words: "Why one?", markedText: "export const sum = 1;" }] },
+      });
+      await page.getByRole("button", { name: "helper is looking" }).waitFor();
+    } finally {
+      await agent.close();
       agentClient.close();
       await app.close();
     }

@@ -20,7 +20,7 @@ import {
 } from "./no-network.ts";
 import { PreviewFiles, registerPreviewScheme } from "./preview-protocol.ts";
 import { runShortcutsPressedInPreviews } from "./preview-shortcuts.ts";
-import { TextMenu } from "./text-menu.ts";
+import { installTextMenu } from "./text-menu.ts";
 import {
   createLockedMainWindow,
   createShellSenderGuard,
@@ -84,13 +84,11 @@ async function boot(): Promise<void> {
   const sendMenuAction = (action: MenuAction): void => {
     sendToRenderer("menuAction", action);
   };
-  const textMenu = new TextMenu(sendMenuAction);
   const host = await startAuthorityHost({
     daemonEntryPath: DAEMON_ENTRY,
     env: process.env,
     moveToTrash: (entryPath) => shell.trashItem(entryPath),
     onEvent: (event) => {
-      textMenu.follow(event);
       sendToRenderer("authorityEvent", event);
     },
     onUnexpectedExit: (code) => {
@@ -124,7 +122,7 @@ async function boot(): Promise<void> {
       mainWindow = undefined;
     },
   });
-  textMenu.install(mainWindow);
+  installTextMenu(mainWindow, sendMenuAction);
   runShortcutsPressedInPreviews(mainWindow, sendMenuAction);
   keepCallsOffTheNetwork(mainWindow.webContents);
   await mainWindow.loadURL(SHELL_URL);

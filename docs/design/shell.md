@@ -84,8 +84,12 @@ always editable. There is no separate mode for viewing.
 - **Answers land beside the mark.** The view never moves by itself. An answer
   is announced, and opens when you ask for it. It takes its room from its own
   sheet, not from the others. In a narrow sheet it lies over the text.
-- **Without an agent it is a text editor.** The marking tools stay away until
-  an agent connects or something is marked. The window says where to connect
+- **Always at hand.** The marking tools stand in the top bar whenever a file is
+  open, with or without an agent. What you send before one is connected waits
+  for the first that is.
+- **Marking happens in Normal.** Choosing a marking tool in the Overview goes
+  back to the file.
+- **Without an agent it is a text editor.** The window says where to connect
   one, and nothing else asks for it.
 - **An agent uses the window as you do.** What it opens, opens. To explain
   something across files it can also lay out a strip of its own, with pointers
