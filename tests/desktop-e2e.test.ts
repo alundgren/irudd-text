@@ -274,6 +274,8 @@ describe("Electron 46 desktop shell E2E", () => {
     await fs.writeFile(path.join(folder, "notes", "plan.md"), "# The plan\n\nFirst *this*.\n");
     await fs.writeFile(path.join(folder, "one.ts"), "export const one = 1;\n");
     await fs.writeFile(path.join(folder, "two.ts"), "export const two = 2;\n");
+    const longName = "a-file-name-too-long-for-one-line-when-seen-from-far-away.test.ts";
+    await fs.writeFile(path.join(folder, longName), "export const three = 3;\n");
     const stateDir = path.join(root, "state");
     const open = { openFolderPath: folder };
 
@@ -314,6 +316,18 @@ describe("Electron 46 desktop shell E2E", () => {
       await page.keyboard.press(`${MOD_KEY}+w`);
       const question = page.getByRole("alertdialog", { name: "Close plan.md" });
       await question.getByRole("button", { name: "Stay" }).click();
+
+      await page.getByRole("treeitem", { name: longName }).click();
+      const longSheet = sheetOf(page, longName);
+      await longSheet.waitFor();
+      await page.getByRole("radio", { name: "All", exact: true }).click();
+      const farName = await longSheet.getByRole("button", { name: longName }).boundingBox();
+      const farLines = await longSheet.locator(".line-picture").boundingBox();
+      expect(farLines!.y).toBeGreaterThanOrEqual(farName!.y + farName!.height);
+      await page.getByRole("radio", { name: "Strip", exact: true }).click();
+      await page.getByRole("treeitem", { name: "one.ts" }).click();
+      await longSheet.waitFor({ state: "detached" });
+      await sheetOf(page, "one.ts").getByRole("button", { name: "Close one.ts" }).click();
 
       for (const distance of ["All", "Outline", "Read", "Strip"]) {
         await page.getByRole("radio", { name: distance, exact: true }).click();

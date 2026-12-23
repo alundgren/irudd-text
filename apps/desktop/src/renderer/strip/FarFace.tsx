@@ -79,7 +79,7 @@ function SheetFromAfar({ uri, hasLivePage }: FarFaceProps): ReactNode {
   };
   return (
     <div className="far-face" data-live-page={hasLivePage || undefined}>
-      <div className="far-text" style={{ transform: `scale(${scale})`, width: `${100 / scale}%` }}>
+      <div className="far-text" style={{ zoom: scale }}>
         <button
           type="button"
           className="far-name"
@@ -88,7 +88,7 @@ function SheetFromAfar({ uri, hasLivePage }: FarFaceProps): ReactNode {
             desk.stage.showUpClose(uri);
           }}
         >
-          {name}
+          <span className="far-title">{name}</span>
           {markCount > 0 && <span className="far-count">{describeMarks(markCount)}</span>}
         </button>
         {distance === "outline" && !hasLivePage && (

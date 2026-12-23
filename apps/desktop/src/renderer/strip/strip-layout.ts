@@ -21,7 +21,7 @@ const ROOM_AROUND_SHEET = 28;
 const TEXT_EDGE_COLUMNS = 9;
 const LARGEST_READING_ZOOM = 2.6;
 const SIDE_ROOM = 14;
-const OVERVIEW_HEADING_HEIGHT = 700;
+const OVERVIEW_HEADING_HEIGHT = 800;
 export const OVERVIEW_LINE_HEIGHT = 4;
 
 export type Distance = "text" | "outline" | "overview";

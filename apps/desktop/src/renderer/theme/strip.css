@@ -188,8 +188,7 @@
 }
 
 .far-text {
-  padding: 22px 20px;
-  transform-origin: 0 0;
+  padding: 22px 20px 0;
 }
 
 .far-name {
@@ -203,7 +202,14 @@
   font-stretch: 80%;
   line-height: 1.1;
   text-align: left;
+}
+
+.far-title {
+  display: -webkit-box;
+  overflow: hidden;
   overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .far-count {
@@ -240,10 +246,9 @@
 }
 
 .line-picture {
-  position: absolute;
-  inset: 250px 40px auto;
   display: block;
   width: calc(100% - 80px);
+  margin: 20px 40px 0;
 }
 
 .strip:not([data-distance="text"]) .sheet:not([data-live-page]) :is(.sheet-top, .sheet-body),
@@ -258,6 +263,10 @@
 
 .far-face[data-live-page] .far-text {
   padding: 14px 16px;
+}
+
+.far-face[data-live-page] .far-title {
+  display: inline;
 }
 
 .far-face[data-live-page] .far-name {
