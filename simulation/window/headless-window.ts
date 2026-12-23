@@ -33,6 +33,7 @@ export const SHELL_CALLS_THAT_CHOOSE_NOTHING: ShellCalls = {
   getPreviewUrl: () => Promise.resolve(null),
   openLink: () => Promise.resolve(),
   getAgentSetup: () => Promise.resolve({ claudeCommand: "", codexCommand: "", otherClients: "" }),
+  cancelAuthorityCall: () => Promise.resolve(),
 };
 
 export class HeadlessWindow {

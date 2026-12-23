@@ -158,10 +158,9 @@ describe("authority persistence, disk sync, and folder discovery", () => {
       const firstOpen = await authority.openFolder(workspaceDir);
       const secondOpen = await authority.openFolder(workspaceDir);
       expect(firstOpen.folderId).toBe(secondOpen.folderId);
-      expect(firstOpen.isGitRepo).toBe(false);
 
-      const files = await authority.listFolderFiles(workspaceDir);
-      expect([...files].sort()).toEqual(["a.txt", "b.md"]);
+      const listing = await authority.readDirectory(workspaceDir);
+      expect(listing.entries.map((entry) => entry.name)).toEqual(["a.txt", "b.md"]);
     } finally {
       await authority.close();
     }
@@ -236,6 +235,29 @@ describe("local IPC security", () => {
   });
 });
 
+async function expectDirectoryReadInPages(
+  mcp: Awaited<ReturnType<typeof createInMemoryStdioMcpClient>>,
+  workspaceDir: string,
+): Promise<void> {
+  await fs.writeFile(path.join(workspaceDir, "second.md"), "", "utf8");
+  const firstPage = (await callTool(mcp, "directory_read", { path: workspaceDir, limit: 1 }))
+    .result?.["structuredContent"] as {
+    readonly entries: readonly { readonly name: string }[];
+    readonly totalEntries: number;
+    readonly nextCursor: string;
+  };
+  expect(firstPage).toMatchObject({ entries: [{ name: "notes.md" }], totalEntries: 2 });
+  const lastPage = await callTool(mcp, "directory_read", {
+    path: workspaceDir,
+    cursor: firstPage.nextCursor,
+  });
+  expect(lastPage.result?.["structuredContent"]).toMatchObject({
+    entries: [{ name: "second.md" }],
+    truncated: false,
+  });
+  expect(lastPage.result?.["structuredContent"]).not.toHaveProperty("nextCursor");
+}
+
 describe("MCP stdio bridge lifecycle", () => {
   it("stays alive before authority starts, handles buffer-only MCP edits/conflicts, and reconnects after restart", async () => {
     const root = await makeTempDir("irudd-mcp-e2e-");
@@ -262,6 +284,7 @@ describe("MCP stdio bridge lifecycle", () => {
         "buffer_edit",
         "buffer_read",
         "buffer_save",
+        "directory_read",
         "editor_open",
         "editor_state",
         "folder_search",
@@ -320,6 +343,8 @@ describe("MCP stdio bridge lifecycle", () => {
           matches: [{ uri, line: 1, column: 1, text: "LINE_ONE" }],
           truncated: false,
         });
+
+        await expectDirectoryReadInPages(mcp, workspaceDir);
 
         const disjointEdit = (
           await callTool(mcp, "buffer_edit", {

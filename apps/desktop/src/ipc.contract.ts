@@ -1,6 +1,8 @@
 import type {
   AuthorityCalls,
   AuthorityEvent,
+  AuthorityParams,
+  AuthorityResult,
   OpenFileResult,
   PersistedFolderRecord,
 } from "@irudd-text/authority";
@@ -53,6 +55,11 @@ export const FORWARDED_AUTHORITY_METHODS = [
   "getEditorState",
   "openFolder",
   "listFolderFiles",
+  "readDirectory",
+  "watchDirectory",
+  "unwatchDirectory",
+  "getExpandedPaths",
+  "saveExpandedPaths",
   "searchFolder",
   "openFile",
   "createUntitled",
@@ -84,7 +91,22 @@ export const FORWARDED_AUTHORITY_CHANNEL_PREFIX = "irudd:authority:";
 
 export type ForwardedAuthorityMethod = (typeof FORWARDED_AUTHORITY_METHODS)[number];
 
-export type ForwardedAuthorityCalls = Pick<AuthorityCalls, ForwardedAuthorityMethod>;
+export const CANCELLED_IPC_RESULT_TAG = "__iruddCancelled" as const;
+
+export interface CancelledIpcResult {
+  readonly [CANCELLED_IPC_RESULT_TAG]: true;
+}
+
+export interface ForwardedCallOptions {
+  readonly cancellationId?: string | undefined;
+}
+
+export type ForwardedAuthorityCalls = {
+  readonly [Method in ForwardedAuthorityMethod]: (
+    params: AuthorityParams<Method>,
+    options?: ForwardedCallOptions,
+  ) => Promise<AuthorityResult<Method>>;
+};
 
 export const PREVIEW_SCHEME = "irudd-preview";
 
@@ -113,6 +135,7 @@ export interface ShellCalls {
   readonly getPreviewUrl: (params: { readonly uri: DocumentUri }) => Promise<string | null>;
   readonly openLink: (params: { readonly url: string }) => Promise<void>;
   readonly getAgentSetup: () => Promise<AgentSetup>;
+  readonly cancelAuthorityCall: (cancellationId: string) => Promise<void>;
 }
 
 export const SHELL_CALL_CHANNELS = {
@@ -123,6 +146,7 @@ export const SHELL_CALL_CHANNELS = {
   getPreviewUrl: "irudd:shell:getPreviewUrl",
   openLink: "irudd:shell:openLink",
   getAgentSetup: "irudd:shell:getAgentSetup",
+  cancelAuthorityCall: "irudd:shell:cancelAuthorityCall",
 } as const satisfies Record<keyof ShellCalls, string>;
 
 export interface ShellEventPayloads {

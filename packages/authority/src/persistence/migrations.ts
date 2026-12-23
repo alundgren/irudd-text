@@ -4,9 +4,8 @@ export const MIGRATIONS: readonly string[] = [
     folder_id TEXT PRIMARY KEY,
     root_uri TEXT NOT NULL UNIQUE,
     root_path TEXT NOT NULL,
-    is_git_repo INTEGER NOT NULL,
-    is_worktree INTEGER NOT NULL,
-    opened_at_ms INTEGER NOT NULL
+    opened_at_ms INTEGER NOT NULL,
+    expanded_paths TEXT NOT NULL DEFAULT '[]'
   );
 
   CREATE TABLE IF NOT EXISTS recovery_buffers (

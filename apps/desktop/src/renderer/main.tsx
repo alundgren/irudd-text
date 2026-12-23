@@ -31,8 +31,11 @@ async function start(): Promise<void> {
       event.preventDefault();
     }
   });
-  window.addEventListener("pagehide", () => void desk.saveStripNow());
-  window.addEventListener("focus", () => void desk.listFiles());
+  window.addEventListener("pagehide", () => {
+    desk.tree.saveNow();
+    void desk.saveStripNow();
+  });
+  window.addEventListener("focus", () => desk.tree.refresh());
   createRoot(root).render(
     <DeskContext value={desk}>
       <App />

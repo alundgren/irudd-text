@@ -37,7 +37,8 @@ function NameWithLetters({ path, letters }: NameFound): ReactNode {
 
 function FileNames({ onDone }: { readonly onDone: () => void }): ReactNode {
   const desk = useDesk();
-  const files = useDeskState((state) => state.files);
+  const folderFiles = useDeskState((state) => state.folderFiles);
+  const hasFolder = useDeskState((state) => state.folder !== undefined);
   const rootUri = useDeskState((state) => state.folder?.rootUri);
   const sheets = useStrip((strip) => strip.sheets);
   const [wanted, setWanted] = useState("");
@@ -46,9 +47,23 @@ function FileNames({ onDone }: { readonly onDone: () => void }): ReactNode {
     [rootUri, sheets],
   );
   const found = useMemo(
-    () => findByName([...new Set([...uriByPath.keys(), ...files])], wanted, MOST_NAMES_SHOWN),
-    [files, uriByPath, wanted],
+    () =>
+      findByName(
+        [...new Set([...uriByPath.keys(), ...(folderFiles?.paths ?? [])])],
+        wanted,
+        MOST_NAMES_SHOWN,
+      ),
+    [folderFiles, uriByPath, wanted],
   );
+  useEffect(() => {
+    void desk.attempt(() => desk.listFolderFiles());
+  }, [desk]);
+  const emptyText = (): string => {
+    if (!hasFolder) {
+      return "Open a folder to find its files.";
+    }
+    return folderFiles ? "No file with that name." : "Looking through the folder";
+  };
   return (
     <Command
       filter={false}
@@ -67,9 +82,7 @@ function FileNames({ onDone }: { readonly onDone: () => void }): ReactNode {
       }}
     >
       <CommandInput autoFocus aria-label="File name" placeholder="Go to a file" />
-      <CommandEmpty className="found-empty">
-        {files.length === 0 ? "Open a folder to find its files." : "No file with that name."}
-      </CommandEmpty>
+      <CommandEmpty className="found-empty">{emptyText()}</CommandEmpty>
       <CommandList className="found-list">
         {found.map((name) => (
           <CommandItem key={name.path} value={name.path} label={name.path} className="found">
@@ -77,6 +90,11 @@ function FileNames({ onDone }: { readonly onDone: () => void }): ReactNode {
           </CommandItem>
         ))}
       </CommandList>
+      {folderFiles?.truncated && (
+        <p className="found-more">
+          This folder has more files than fit here. Files deep inside it may be missing.
+        </p>
+      )}
     </Command>
   );
 }

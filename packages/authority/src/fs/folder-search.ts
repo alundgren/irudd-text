@@ -1,6 +1,6 @@
-import { existsSync } from "node:fs";
+import fs from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import * as Effect from "effect/Effect";
 import type { DocumentUri, Text } from "@irudd-text/core";
 import { AuthorityError } from "../authority-error.ts";
@@ -9,20 +9,31 @@ import type {
   FolderSearchParams,
   FolderSearchResult,
 } from "../ipc/authority-api.ts";
+import { inspectFolder } from "./directory-reader.ts";
 import { TEMPORARY_FILE_PREFIX } from "./file-io.ts";
-import { inspectFolder } from "./folder-discovery.ts";
+import { walkFilesNearestFirst } from "./folder-files.ts";
 import { runRipgrep } from "./ripgrep.ts";
+import {
+  buildLineMatcher,
+  formatLinePreview,
+  searchRawTextLines,
+  searchRopeLines,
+  type LineMatcher,
+} from "./text-search.ts";
 
 const DEFAULT_MAX_MATCHES = 500;
 const MAX_ALLOWED_MATCHES = 5_000;
-const MAX_LINE_PREVIEW_LENGTH = 400;
-const PREVIEW_LENGTH_BEFORE_MATCH = 100;
-const UNSAVED_FILES_SEARCHED_AT_ONCE = 8;
-const VISIBLE_FILE_ARGS = ["--hidden", "--glob", "!.git", "--glob", `!${TEMPORARY_FILE_PREFIX}*`];
+const BINARY_CHECK_BYTES = 8_192;
+const FALLBACK_SEARCH_CONCURRENCY = 16;
+const VISIBLE_FILE_ARGS = ["--no-ignore", "--hidden", "--glob", `!${TEMPORARY_FILE_PREFIX}*`];
 
 export interface UnsavedText {
   readonly uri: DocumentUri;
   readonly text: Text;
+}
+
+export interface FolderSearchOptions {
+  readonly disableRipgrep?: boolean | undefined;
 }
 
 type RipgrepText = { readonly text: string } | { readonly bytes: string };
@@ -50,15 +61,11 @@ function toSearchMatch(uri: DocumentUri, match: RipgrepMatch["data"]): FolderSea
   const lineBytes = toBytes(match.lines);
   const lineText = lineBytes.toString("utf8").replace(/\r?\n$/, "");
   const matchIndex = lineBytes.subarray(0, match.submatches[0]?.start ?? 0).toString("utf8").length;
-  const previewStart =
-    lineText.length > MAX_LINE_PREVIEW_LENGTH
-      ? Math.max(0, matchIndex - PREVIEW_LENGTH_BEFORE_MATCH)
-      : 0;
   return {
     uri,
     line: match.line_number,
     column: matchIndex + 1,
-    text: lineText.slice(previewStart, previewStart + MAX_LINE_PREVIEW_LENGTH),
+    text: formatLinePreview(lineText, matchIndex),
   };
 }
 
@@ -91,26 +98,100 @@ function compareMatches(left: FolderSearchMatch, right: FolderSearchMatch): numb
   return left.line - right.line;
 }
 
+function isUriInsideFolder(uri: DocumentUri, folderPrefix: string): boolean {
+  if (process.platform === "win32") {
+    return uri.toLowerCase().startsWith(folderPrefix.toLowerCase());
+  }
+  return uri.startsWith(folderPrefix);
+}
+
+function looksBinary(buffer: Buffer): boolean {
+  return buffer.subarray(0, BINARY_CHECK_BYTES).includes(0);
+}
+
+async function searchSingleFileInNode(
+  filePath: string,
+  uri: DocumentUri,
+  matchLine: LineMatcher,
+  collect: (match: FolderSearchMatch) => "continue" | "stop",
+): Promise<"continue" | "stop"> {
+  let rawBytes: Buffer;
+  try {
+    rawBytes = await fs.readFile(filePath);
+  } catch {
+    return "continue";
+  }
+  if (looksBinary(rawBytes)) {
+    return "continue";
+  }
+  const text = rawBytes.toString("utf8");
+  return searchRawTextLines(uri, text, matchLine, collect);
+}
+
+function searchDiskWithNode(
+  rootPath: string,
+  matchLine: LineMatcher,
+  unsavedUris: ReadonlySet<string>,
+  collect: (match: FolderSearchMatch) => "continue" | "stop",
+): Effect.Effect<void, AuthorityError> {
+  return Effect.promise(async () => {
+    const files = await Array.fromAsync(walkFilesNearestFirst(rootPath));
+    let stopped = false;
+    let nextIndex = 0;
+
+    const worker = async (): Promise<void> => {
+      while (!stopped) {
+        const index = nextIndex++;
+        if (index >= files.length) {
+          return;
+        }
+        const filePath = files[index]!;
+        const uri = pathToFileURL(filePath).href as DocumentUri;
+        if (unsavedUris.has(uri)) {
+          continue;
+        }
+        const status = await searchSingleFileInNode(filePath, uri, matchLine, collect);
+        if (status === "stop") {
+          stopped = true;
+          return;
+        }
+      }
+    };
+
+    const workerCount = Math.min(FALLBACK_SEARCH_CONCURRENCY, files.length);
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  });
+}
+
 export const searchFolder = Effect.fnUntraced(function* (
   params: FolderSearchParams,
   listUnsavedTexts: () => readonly UnsavedText[],
+  options?: FolderSearchOptions,
 ): Effect.fn.Return<FolderSearchResult, AuthorityError> {
   const problem = validateSearch(params);
   if (problem) {
     return yield* new AuthorityError({ code: "invalid_search", message: problem });
   }
+  const matchLine = yield* Effect.try({
+    try: () => buildLineMatcher(params),
+    catch: (error) =>
+      error instanceof AuthorityError
+        ? error
+        : new AuthorityError({ code: "invalid_search", message: String(error) }),
+  });
+
   const { rootPath, rootUri } = yield* inspectFolder(params.path);
   const limit = params.limit ?? DEFAULT_MAX_MATCHES;
   const folderPrefix = rootUri.endsWith("/") ? rootUri : `${rootUri}/`;
-  const unsaved = listUnsavedTexts().filter(({ uri }) => uri.startsWith(folderPrefix));
-  const unsavedUris = new Set(unsaved.map(({ uri }) => uri));
+  const unsaved = listUnsavedTexts().filter(({ uri }) => isUriInsideFolder(uri, folderPrefix));
+  const unsavedUris = new Set<string>(unsaved.map(({ uri }) => uri));
   const uriOf = (relativePath: string): DocumentUri =>
     pathToFileURL(path.join(rootPath, relativePath)).href as DocumentUri;
 
   const matches: FolderSearchMatch[] = [];
   let truncated = false;
   const collect = (match: FolderSearchMatch): "continue" | "stop" => {
-    if (matches.length === limit) {
+    if (matches.length >= limit) {
       truncated = true;
       return "stop";
     }
@@ -118,53 +199,36 @@ export const searchFolder = Effect.fnUntraced(function* (
     return "continue";
   };
 
-  const unsavedNotIgnored = new Set(
-    [...unsavedUris].filter((uri) => !existsSync(fileURLToPath(uri))),
-  );
-  if (unsaved.length > 0) {
-    yield* runRipgrep({
-      args: ["--files", ...VISIBLE_FILE_ARGS],
-      cwd: rootPath,
-      onLine: (relativePath) => {
-        const uri = uriOf(relativePath);
-        if (unsavedUris.has(uri)) {
-          unsavedNotIgnored.add(uri);
-        }
-        return unsavedNotIgnored.size === unsavedUris.size ? "stop" : "continue";
-      },
-    });
+  for (const { uri, text } of unsaved) {
+    if (truncated) {
+      break;
+    }
+    searchRopeLines(uri, text, matchLine, collect);
   }
-  yield* Effect.forEach(
-    unsaved.filter(({ uri }) => unsavedNotIgnored.has(uri)),
-    ({ uri, text }) =>
-      Effect.suspend(() =>
-        truncated
-          ? Effect.void
-          : runRipgrep({
-              args: [...buildSearchArgs(params), "-"],
-              cwd: rootPath,
-              input: text.toString(),
-              onLine: (outputLine) => {
-                const match = parseMatch(outputLine);
-                return match ? collect(toSearchMatch(uri, match)) : "continue";
-              },
-            }),
-      ),
-    { concurrency: UNSAVED_FILES_SEARCHED_AT_ONCE, discard: true },
-  );
+
   if (!truncated) {
-    yield* runRipgrep({
-      args: [...buildSearchArgs(params), ...VISIBLE_FILE_ARGS, "."],
-      cwd: rootPath,
-      onLine: (outputLine) => {
-        const match = parseMatch(outputLine);
-        if (!match) {
-          return "continue";
-        }
-        const uri = uriOf(toBytes(match.path).toString("utf8"));
-        return unsavedUris.has(uri) ? "continue" : collect(toSearchMatch(uri, match));
-      },
-    });
+    if (options?.disableRipgrep) {
+      yield* searchDiskWithNode(rootPath, matchLine, unsavedUris, collect);
+    } else {
+      yield* runRipgrep({
+        args: [...buildSearchArgs(params), ...VISIBLE_FILE_ARGS, "."],
+        cwd: rootPath,
+        onLine: (outputLine) => {
+          const match = parseMatch(outputLine);
+          if (!match) {
+            return "continue";
+          }
+          const uri = uriOf(toBytes(match.path).toString("utf8"));
+          return unsavedUris.has(uri) ? "continue" : collect(toSearchMatch(uri, match));
+        },
+      }).pipe(
+        Effect.catchIf(
+          (error) => error.code === "missing_tool",
+          () => searchDiskWithNode(rootPath, matchLine, unsavedUris, collect),
+        ),
+      );
+    }
   }
+
   return { matches: matches.sort(compareMatches), truncated };
 });

@@ -4,6 +4,7 @@ import { dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } f
 import type { AuthorityHost } from "./authority-host.ts";
 import type { MarkPictures } from "./mark-pictures.ts";
 import type { PreviewFiles } from "./preview-protocol.ts";
+import { CancellableCalls } from "./cancellable-calls.ts";
 import {
   FORWARDED_AUTHORITY_CHANNEL_PREFIX,
   FORWARDED_AUTHORITY_METHODS,
@@ -53,9 +54,12 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
     });
   };
 
+  const cancellableCalls = new CancellableCalls();
   for (const method of FORWARDED_AUTHORITY_METHODS) {
-    handleFromShell(`${FORWARDED_AUTHORITY_CHANNEL_PREFIX}${method}`, ([params]) =>
-      host.client.call(method, params as AuthorityParams<typeof method>),
+    handleFromShell(`${FORWARDED_AUTHORITY_CHANNEL_PREFIX}${method}`, ([params, callOptions]) =>
+      cancellableCalls.run(callOptions, (signal) =>
+        host.client.call(method, params as AuthorityParams<typeof method>, { signal }),
+      ),
     );
   }
 
@@ -87,6 +91,9 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
       }
     },
     getAgentSetup: () => Promise.resolve(agentSetup),
+    cancelAuthorityCall: async (cancellationId) => {
+      cancellableCalls.cancel(cancellationId);
+    },
   };
   for (const [method, channel] of Object.entries(SHELL_CALL_CHANNELS)) {
     handleFromShell(channel, (args): unknown =>

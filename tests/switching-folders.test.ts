@@ -13,8 +13,6 @@ function folder(name: string): PersistedFolderRecord {
     folderId: name,
     rootPath: `/${name}`,
     rootUri: `file:///${name}`,
-    isGitRepo: false,
-    isWorktree: false,
     openedAtMs: 0,
   };
 }
@@ -57,7 +55,17 @@ async function startWindowInFolderA() {
         windowAttached: true,
         viewport: undefined,
       }),
-    listFolderFiles: () => Promise.resolve([]),
+    getExpandedPaths: () => Promise.resolve([]),
+    watchDirectory: ({ path }) => Promise.resolve({ path }),
+    unwatchDirectory: () => Promise.resolve(),
+    readDirectory: ({ path }) =>
+      Promise.resolve({
+        path,
+        uri: `file://${path}`,
+        entries: [],
+        totalEntries: 0,
+        truncated: false,
+      }),
     openFolder: ({ path }) => Promise.resolve(folder(path.slice(1))),
     loadStrip: ({ folderId }) => Promise.resolve(STRIPS[folderId ?? ""] ?? null),
     saveStrip: ({ folderId, sheets }) => {

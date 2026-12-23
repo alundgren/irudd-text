@@ -5,16 +5,22 @@ export const AuthorityErrorCodeSchema = Schema.Literals([
   "buffer_still_open",
   "file_not_found",
   "file_access_failed",
+  "invalid_cursor",
   "invalid_search",
   "invalid_target",
   "missing_tool",
   "question_not_found",
+  "request_cancelled",
 ]);
 
 export class AuthorityError extends Schema.TaggedError<AuthorityError>()("AuthorityError", {
   code: AuthorityErrorCodeSchema,
   message: Schema.String,
 }) {}
+
+export function requestCancelled(): AuthorityError {
+  return new AuthorityError({ code: "request_cancelled", message: "The request was cancelled." });
+}
 
 function hasErrorCode(error: unknown, code: string): boolean {
   return (

@@ -22,6 +22,7 @@ export interface AuthorityCall<Params, Result> {
     authority: AuthorityService,
     params: Params,
     actorId: ActorId,
+    signal?: AbortSignal,
   ) => Result | Promise<Result>;
 }
 
@@ -30,6 +31,8 @@ function defineCall<Params, Result>(
 ): AuthorityCall<Params, Result> {
   return call;
 }
+
+const MAX_SAVED_EXPANDED_PATHS = 5_000;
 
 const SelectionRangeSchema = Schema.Struct({
   anchor: Schema.Number,
@@ -56,9 +59,29 @@ export const FolderRecordSchema = Schema.Struct({
   folderId: Schema.String,
   rootUri: DocumentUriSchema,
   rootPath: Schema.String,
-  isGitRepo: Schema.Boolean,
-  isWorktree: Schema.Boolean,
   openedAtMs: Schema.Number,
+});
+
+export const DirectoryEntrySchema = Schema.Struct({
+  name: Schema.String,
+  path: Schema.String,
+  uri: DocumentUriSchema,
+  kind: Schema.Literals(["directory", "file", "other"]),
+  isSymlink: Schema.Boolean,
+});
+
+export const ReadDirectoryResultSchema = Schema.Struct({
+  path: Schema.String,
+  uri: DocumentUriSchema,
+  entries: Schema.Array(DirectoryEntrySchema),
+  totalEntries: Schema.Number,
+  truncated: Schema.Boolean,
+  nextCursor: Schema.optionalKey(Schema.String),
+});
+
+const FolderFilesSchema = Schema.Struct({
+  paths: Schema.Array(Schema.String),
+  truncated: Schema.Boolean,
 });
 
 export const OpenBufferSummarySchema = Schema.Struct({
@@ -195,6 +218,9 @@ export const FolderSearchResultSchema = Schema.Struct({
 const BufferParamsSchema = Schema.Struct({ uri: DocumentUriSchema });
 
 export type PersistedFolderRecord = typeof FolderRecordSchema.Type;
+export type FolderFiles = typeof FolderFilesSchema.Type;
+export type DirectoryEntry = typeof DirectoryEntrySchema.Type;
+export type ReadDirectoryResult = typeof ReadDirectoryResultSchema.Type;
 export type OpenBufferSummary = typeof OpenBufferSummarySchema.Type;
 export type OpenFileResult = typeof OpenFileResultSchema.Type;
 export type BufferSnapshot = typeof BufferSnapshotSchema.Type;
@@ -216,11 +242,54 @@ const AUTHORITY_CALLS = {
     result: FolderRecordSchema,
     run: (authority, { path }) => authority.openFolder(path),
   }),
+  readDirectory: defineCall({
+    params: Schema.Struct({
+      path: Schema.String,
+      limit: Schema.optional(Schema.Number),
+      cursor: Schema.optional(Schema.String),
+    }),
+    result: ReadDirectoryResultSchema,
+    safeToRepeat: true,
+    run: (authority, { path, ...options }, _actorId, signal) =>
+      authority.readDirectory(path, options, signal),
+  }),
   listFolderFiles: defineCall({
     params: Schema.Struct({ path: Schema.String, limit: Schema.optional(Schema.Number) }),
-    result: Schema.Array(Schema.String),
+    result: FolderFilesSchema,
     safeToRepeat: true,
     run: (authority, { path, limit }) => authority.listFolderFiles(path, limit),
+  }),
+  getExpandedPaths: defineCall({
+    params: Schema.Struct({ folderId: Schema.String }),
+    result: Schema.Array(Schema.String),
+    safeToRepeat: true,
+    run: (authority, { folderId }) => authority.getExpandedPaths(folderId),
+  }),
+  saveExpandedPaths: defineCall({
+    params: Schema.Struct({
+      folderId: Schema.String,
+      expandedPaths: Schema.Array(Schema.String).check(
+        Schema.isMaxLength(MAX_SAVED_EXPANDED_PATHS),
+      ),
+    }),
+    result: Schema.Void,
+    run: (authority, { folderId, expandedPaths }) =>
+      authority.saveExpandedPaths(folderId, expandedPaths),
+  }),
+  watchDirectory: defineCall({
+    params: Schema.Struct({
+      path: Schema.String,
+      rootPath: Schema.optional(Schema.String),
+    }),
+    result: Schema.Struct({ path: Schema.String }),
+    safeToRepeat: true,
+    run: (authority, { path, rootPath }) => authority.watchDirectory(path, rootPath),
+  }),
+  unwatchDirectory: defineCall({
+    params: Schema.Struct({ path: Schema.String }),
+    result: Schema.Void,
+    safeToRepeat: true,
+    run: (authority, { path }) => authority.unwatchDirectory(path),
   }),
   searchFolder: defineCall({
     params: FolderSearchParamsSchema,

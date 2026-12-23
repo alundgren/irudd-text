@@ -5,9 +5,12 @@ import type { OpenBufferSummary, PersistedFolderRecord } from "../ipc/authority-
 
 export type {
   BufferEditOutcome,
+  DirectoryEntry,
   EditorStateSnapshot,
+  FolderFiles,
   OpenBufferSummary,
   OpenFileResult,
+  ReadDirectoryResult,
   SaveBufferResult,
 } from "../ipc/authority-api.ts";
 
@@ -17,6 +20,10 @@ export type AuthorityEvent =
       readonly buffer: OpenBufferSummary;
       readonly content: string;
       readonly selection: SelectionRange;
+    }
+  | {
+      readonly kind: "buffer_closed";
+      readonly uri: DocumentUri;
     }
   | {
       readonly kind: "buffer_committed";
@@ -53,12 +60,16 @@ export type AuthorityEvent =
       readonly folder: PersistedFolderRecord;
     }
   | {
+      readonly kind: "directory_changed";
+      readonly path: string;
+      readonly uri: DocumentUri;
+    }
+  | {
       readonly kind: "active_buffer_changed";
       readonly uri: DocumentUri;
       readonly line?: number | undefined;
       readonly column?: number | undefined;
     }
-  | { readonly kind: "buffer_closed"; readonly uri: DocumentUri }
   | { readonly kind: "file_offered"; readonly file: FileOfferedByAgent }
   | { readonly kind: "agent_presence"; readonly presence: AgentPresence }
   | { readonly kind: "question_changed"; readonly question: Question }

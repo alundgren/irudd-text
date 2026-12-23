@@ -19,7 +19,12 @@ import {
   type AuthorityParams,
   type AuthorityResult,
 } from "./authority-api.ts";
-import { HelloFrameSchema, IPC_PROTOCOL_VERSION, RequestFrameSchema } from "./protocol.ts";
+import {
+  CancelFrameSchema,
+  HelloFrameSchema,
+  IPC_PROTOCOL_VERSION,
+  RequestFrameSchema,
+} from "./protocol.ts";
 
 const MAX_HELLO_BYTES = 4 * 1024;
 const MAX_FRAME_BYTES = 16 * 1024 * 1024;
@@ -29,7 +34,10 @@ interface ConnectionContext {
   readonly actorId: ActorId;
   readonly role: "agent" | "renderer";
   readonly socket: net.Socket;
+  readonly runningRequests: Map<string, AbortController>;
 }
+
+const isCancelFrame = Schema.is(CancelFrameSchema);
 
 function sendJsonLine(socket: net.Socket, payload: unknown): void {
   if (!socket.destroyed && socket.writable) {
@@ -53,11 +61,12 @@ function runAuthorityCall<Method extends AuthorityMethod>(
   actorId: ActorId,
   method: Method,
   params: unknown,
+  signal: AbortSignal | undefined,
 ): unknown {
   const call: AuthorityCall<AuthorityParams<Method>, AuthorityResult<Method>> = AUTHORITY_API[
     method
   ];
-  return call.run(authority, decodePayload(call.params, params), actorId);
+  return call.run(authority, decodePayload(call.params, params), actorId, signal);
 }
 
 export async function dispatchAuthorityMethod(
@@ -65,11 +74,12 @@ export async function dispatchAuthorityMethod(
   actorId: ActorId,
   method: string,
   params: unknown,
+  signal?: AbortSignal,
 ): Promise<unknown> {
   if (!isAuthorityMethod(method)) {
     throw new Error(`Unknown authority method: ${method}`);
   }
-  return runAuthorityCall(authority, actorId, method, params);
+  return runAuthorityCall(authority, actorId, method, params, signal);
 }
 
 export interface AuthorityIpcServer {
@@ -87,6 +97,10 @@ function handleAuthenticatedLine(
   context: ConnectionContext,
   parsedJson: unknown,
 ): void {
+  if (isCancelFrame(parsedJson)) {
+    context.runningRequests.get(parsedJson.id)?.abort();
+    return;
+  }
   let request;
   try {
     request = decodePayload(RequestFrameSchema, parsedJson);
@@ -100,7 +114,15 @@ function handleAuthenticatedLine(
     return;
   }
 
-  void dispatchAuthorityMethod(authority, context.actorId, request.method, request.params)
+  const controller = new AbortController();
+  context.runningRequests.set(request.id, controller);
+  void dispatchAuthorityMethod(
+    authority,
+    context.actorId,
+    request.method,
+    request.params,
+    controller.signal,
+  )
     .then((result) => {
       sendJsonLine(context.socket, {
         kind: "response",
@@ -119,6 +141,11 @@ function handleAuthenticatedLine(
           message: formatErrorMessage(error),
         },
       });
+    })
+    .finally(() => {
+      if (context.runningRequests.get(request.id) === controller) {
+        context.runningRequests.delete(request.id);
+      }
     });
 }
 
@@ -143,6 +170,7 @@ function attachSocketConnection(options: {
   sockets.add(socket);
   let buffer = "";
   let context: ConnectionContext | undefined;
+  const runningRequests = new Map<string, AbortController>();
 
   const handshakeTimer = setTimeout(() => {
     if (!context) {
@@ -185,7 +213,7 @@ function attachSocketConnection(options: {
       hello.role === "renderer"
         ? HUMAN_ACTOR_ID
         : `agent:${sanitizeClientLabel(hello.clientName)}:${allocateConnectionId()}`;
-    context = { actorId, role: hello.role, socket };
+    context = { actorId, role: hello.role, socket, runningRequests };
     if (hello.role === "renderer") {
       rendererSockets.add(socket);
     } else {
@@ -249,6 +277,9 @@ function attachSocketConnection(options: {
   socket.on("close", () => {
     clearTimeout(handshakeTimer);
     sockets.delete(socket);
+    for (const controller of runningRequests.values()) {
+      controller.abort();
+    }
     const cleanup = eventCleanups.get(socket);
     if (cleanup) {
       cleanup();

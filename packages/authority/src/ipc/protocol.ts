@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-export const IPC_PROTOCOL_VERSION = 1;
+export const IPC_PROTOCOL_VERSION = 2;
 
 export const HelloFrameSchema = Schema.Struct({
   kind: Schema.Literal("hello"),
@@ -16,6 +16,11 @@ export const RequestFrameSchema = Schema.Struct({
   id: Schema.String,
   method: Schema.String,
   params: Schema.Unknown,
+});
+
+export const CancelFrameSchema = Schema.Struct({
+  kind: Schema.Literal("cancel"),
+  id: Schema.String,
 });
 
 export type HelloFrame = typeof HelloFrameSchema.Type;

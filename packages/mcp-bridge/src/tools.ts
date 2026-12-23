@@ -10,6 +10,7 @@ import {
   FolderSearchResultSchema,
   OpenBufferSummarySchema,
   OpenFileResultSchema,
+  ReadDirectoryResultSchema,
   StripSchema,
   ViewportSnapshotSchema,
   type AuthorityIpcClient,
@@ -17,9 +18,11 @@ import {
 import { DESK_TOOLS, createDeskHandlers, introduceAgent } from "./desk-tools.ts";
 import { McpToolFailureSchema, toToolFailure } from "./tool-failure.ts";
 
+const DEFAULT_DIRECTORY_READ_LIMIT = 500;
+
 const EditorOpenTool = Tool.make("editor_open", {
   description:
-    "Open a local folder (or git worktree) and/or a file in irudd-text using absolute paths, optionally at a 1-based line and column. Opening a folder shows it in the window. Opening a file never moves what the user is looking at: the window tells them you opened it, and they go there when they want.",
+    "Open a local folder and/or a file in irudd-text using absolute paths, optionally at a 1-based line and column. Opening a folder shows it in the window. Opening a file never moves what the user is looking at: the window tells them you opened it, and they go there when they want.",
   parameters: Schema.Struct({
     folderPath: Schema.optionalKey(Schema.String),
     filePath: Schema.optionalKey(Schema.String),
@@ -33,9 +36,21 @@ const EditorOpenTool = Tool.make("editor_open", {
   failure: McpToolFailureSchema,
 });
 
+const DirectoryReadTool = Tool.make("directory_read", {
+  description:
+    "Read the direct entries of a single local directory from the filesystem (directories first, sorted naturally, including dotfiles and empty directories). Never scans recursively. Returns one page of up to limit entries (500 by default). When nextCursor is present there are more entries: pass it back as cursor with the same path to read the next page. totalEntries counts the whole directory.",
+  parameters: Schema.Struct({
+    path: Schema.String,
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+    cursor: Schema.optionalKey(Schema.String),
+  }),
+  success: ReadDirectoryResultSchema,
+  failure: McpToolFailureSchema,
+}).annotate(Tool.Readonly, true);
+
 const FolderSearchTool = Tool.make("folder_search", {
   description:
-    "Search text in a folder, given as an absolute path, including the user's unsaved edits, which a search on disk misses. Skips ignored and binary files. The query is a single line of plain text and ignores case unless regex or caseSensitive is true. Returns the first match on each line with a 1-based line and column; very long lines are shortened around the match. truncated means there are more matches than limit (500 by default, 5000 at most). Pass a returned uri as filePath to editor_open to open it.",
+    "Search text across files in a folder, given as an absolute path, including the user's unsaved edits in open files. Searches all text files on disk (including dotfiles) and skips binary files. The query is a single line of plain text and ignores case unless regex or caseSensitive is true. Returns the first match on each line with a 1-based line and column; very long lines are shortened around the match. truncated means there are more matches than limit (500 by default, 5000 at most). Pass a returned uri as filePath to editor_open to open it.",
   parameters: Schema.Struct({
     folderPath: Schema.String,
     query: Schema.String,
@@ -125,6 +140,7 @@ const EditorStateTool = Tool.make("editor_state", {
 
 export const EditorMcpToolkit = Toolkit.make(
   EditorOpenTool,
+  DirectoryReadTool,
   FolderSearchTool,
   BufferReadTool,
   BufferEditTool,
@@ -239,6 +255,12 @@ export function createEditorMcpRegistrations(
 
     editor_open: (params) =>
       introduceAgent(client).pipe(Effect.andThen(handleEditorOpen(client, params))),
+
+    directory_read: ({ path, limit = DEFAULT_DIRECTORY_READ_LIMIT, cursor }) =>
+      Effect.tryPromise({
+        try: (signal) => client.call("readDirectory", { path, limit, cursor }, { signal }),
+        catch: toToolFailure,
+      }),
 
     folder_search: ({ folderPath, ...search }) =>
       Effect.tryPromise({

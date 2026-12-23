@@ -3,9 +3,12 @@ export {
   type AuthorityEvent,
   type AuthorityOptions,
   type BufferEditOutcome,
+  type DirectoryEntry,
   type EditorStateSnapshot,
+  type FolderFiles,
   type OpenBufferSummary,
   type OpenFileResult,
+  type ReadDirectoryResult,
   type SaveBufferResult,
 } from "./authority/authority-service.ts";
 export { AuthorityError, AuthorityErrorCodeSchema, toFileError } from "./authority-error.ts";
@@ -14,6 +17,14 @@ export {
   translateStructuredEdits,
   type EditTranslationResult,
 } from "./authority/edit-translation.ts";
+export {
+  DirectoryReader,
+  inspectFolder,
+  type DirectoryEntryKind,
+  type InspectedFolder,
+  type ReadDirectoryOptions,
+} from "./fs/directory-reader.ts";
+export { DirectoryWatcher } from "./fs/directory-watcher.ts";
 export { DiskWatcher } from "./fs/disk-watcher.ts";
 export {
   nodeDiskFiles,
@@ -24,7 +35,7 @@ export {
   type DiskFiles,
   type WatchFile,
 } from "./fs/file-io.ts";
-export { inspectFolder, listFolderFiles, type InspectedFolder } from "./fs/folder-discovery.ts";
+export { type FolderSearchOptions } from "./fs/folder-search.ts";
 export {
   canonicalizeFilePath,
   documentUriToFilePath,
@@ -47,15 +58,20 @@ export {
   AUTHORITY_API,
   LONGEST_WAIT_MS,
   BufferReadResultSchema,
+  DirectoryEntrySchema,
   FolderRecordSchema,
   FolderSearchResultSchema,
   OpenBufferSummarySchema,
   OpenFileResultSchema,
+  ReadDirectoryResultSchema,
   ViewportSnapshotSchema,
   type AuthorityCalls,
   type AuthorityParams,
+  type AuthorityResult,
   type BufferReadResult,
   type BufferSnapshot,
+  type FolderSearchMatch,
+  type FolderSearchParams,
   type FolderSearchResult,
   type PersistedFolderRecord,
   type StructuredBufferEdit,
@@ -65,6 +81,7 @@ export { IPC_PROTOCOL_VERSION } from "./ipc/protocol.ts";
 export {
   AuthorityIpcClient,
   AuthorityUnavailableError,
+  type AuthorityCallOptions,
   type AuthorityClientOptions,
 } from "./ipc/rpc-client.ts";
 export {

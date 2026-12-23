@@ -310,7 +310,7 @@ export class DesktopSession {
       this.options.onFileClosed?.(event.uri);
       return;
     }
-    if (!("uri" in event)) {
+    if (!("uri" in event) || event.kind === "directory_changed") {
       this.options.onOtherEvent?.(event);
       return;
     }

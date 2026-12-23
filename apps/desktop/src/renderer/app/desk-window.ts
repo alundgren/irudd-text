@@ -3,6 +3,7 @@ import type {
   Anchor,
   AuthorityEvent,
   FileOfferedByAgent,
+  FolderFiles,
   PersistedFolderRecord,
   Scene,
   SheetView,
@@ -12,6 +13,7 @@ import type {
 import type { ChangeSet, DocumentUri, SelectionRange } from "@irudd-text/core";
 import { flushSync } from "react-dom";
 import type { DesktopBridge, MenuAction } from "../../ipc.contract.ts";
+import { FolderTree } from "../file-tree/folder-tree.ts";
 import { fileNameOf, firstViewOf, hasNoText, uriInFolder } from "../files/file-names.ts";
 import { FindInSheet } from "../find/find-in-sheet.ts";
 import { Glass, markAnswered, sheetOfAnswer } from "../glass/glass.ts";
@@ -49,8 +51,6 @@ import {
 import { areasOfMarks } from "./mark-areas.ts";
 
 const SAVE_STRIP_AFTER_MS = 400;
-const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-const MOST_FILES_LISTED = 20_000;
 const MOST_SCENES_OFFERED = 10;
 const MOST_STEPS_BACK = 50;
 const EVEN_SHARE = 0.5;
@@ -63,7 +63,7 @@ export interface DeskState {
   readonly isReady: boolean;
   readonly folder: PersistedFolderRecord | undefined;
   readonly recentFolders: readonly PersistedFolderRecord[];
-  readonly files: readonly string[];
+  readonly folderFiles: FolderFiles | undefined;
   readonly settings: WindowSettings;
   readonly presence: AgentPresence;
   readonly scenes: readonly Scene[];
@@ -90,7 +90,7 @@ export class DeskWindow {
     isReady: false,
     folder: undefined,
     recentFolders: [],
-    files: [],
+    folderFiles: undefined,
     settings: FIRST_SETTINGS,
     presence: { agents: [] },
     scenes: [],
@@ -113,6 +113,7 @@ export class DeskWindow {
   readonly stage: Stage;
   readonly session: DesktopSession;
   readonly find: FindInSheet;
+  readonly tree: FolderTree;
   private ownStrip: StripState | undefined;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private isSwitchingFolder = false;
@@ -152,6 +153,7 @@ export class DeskWindow {
       reportProblem: this.reportProblem,
     });
     this.find = new FindInSheet(this.surfaces);
+    this.tree = new FolderTree(bridge);
     this.session = new DesktopSession({
       bridge,
       mountSurface: this.surfaces.mount,
@@ -187,6 +189,7 @@ export class DeskWindow {
       scenes: desk.scenes,
       presence: desk.presence,
     });
+    this.tree.openFolder(folder);
     this.glass.load(desk.strip?.drafts ?? [], desk.questions);
     const { activeUri, buffers } = await this.bridge.getEditorState({});
     const unnamed = buffers
@@ -194,7 +197,6 @@ export class DeskWindow {
       .filter((uri) => uri.startsWith("untitled:"));
     await this.restoreStrip(desk.strip, activeUri, unnamed);
     this.state.patch({ isReady: true });
-    await this.listFiles();
   }
 
   openPath(path: string, target: JumpTarget = {}): Promise<void> {
@@ -243,14 +245,12 @@ export class DeskWindow {
     });
   }
 
-  async listFiles(): Promise<void> {
+  async listFolderFiles(): Promise<void> {
     const { folder } = this.state.get();
     if (folder) {
-      const files = await this.bridge
-        .listFolderFiles({ path: folder.rootPath, limit: MOST_FILES_LISTED })
-        .catch(() => undefined);
-      if (files && this.state.get().folder?.folderId === folder.folderId) {
-        this.state.patch({ files: files.toSorted(byName.compare) });
+      const folderFiles = await this.bridge.listFolderFiles({ path: folder.rootPath });
+      if (this.state.get().folder?.folderId === folder.folderId) {
+        this.state.patch({ folderFiles });
       }
     }
   }
@@ -742,13 +742,13 @@ export class DeskWindow {
       this.isSwitchingFolder = false;
     }
     await this.saveStripNow();
-    await this.listFiles();
   }
 
   private async showFolder(folder: PersistedFolderRecord, isFirstFolder: boolean): Promise<void> {
     const left = this.strip.get().sheets.map((sheet) => sheet.uri);
     const saved = await this.bridge.loadStrip({ folderId: folder.folderId });
-    this.state.patch({ folder, files: [], offeredFolder: undefined });
+    this.state.patch({ folder, folderFiles: undefined, offeredFolder: undefined });
+    this.tree.openFolder(folder);
     this.glass.replaceDrafts(saved?.drafts ?? []);
     const unnamed = isFirstFolder ? left.filter((uri) => uri.startsWith("untitled:")) : [];
     await this.restoreStrip(saved, undefined, unnamed);
@@ -835,6 +835,9 @@ export class DeskWindow {
     switch (event.kind) {
       case "folder_opened":
         this.folderOpened(event.folder);
+        return;
+      case "directory_changed":
+        this.tree.directoryChanged(event.path);
         return;
       case "file_offered":
         this.fileOffered(event.file);

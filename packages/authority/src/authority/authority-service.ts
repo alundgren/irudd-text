@@ -25,7 +25,15 @@ import {
   type TextChange,
   type ViewportSnapshot,
 } from "@irudd-text/core";
-import { AuthorityError, toFileError } from "../authority-error.ts";
+import { AuthorityError, requestCancelled, toFileError } from "../authority-error.ts";
+import {
+  DirectoryReader,
+  inspectFolder,
+  type InspectedFolder,
+  type ReadDirectoryOptions,
+  type ReadDirectoryResult,
+} from "../fs/directory-reader.ts";
+import { DirectoryWatcher } from "../fs/directory-watcher.ts";
 import { DiskWatcher } from "../fs/disk-watcher.ts";
 import {
   nodeDiskFiles,
@@ -33,13 +41,14 @@ import {
   type DiskFiles,
   type WatchFile,
 } from "../fs/file-io.ts";
-import { inspectFolder, listFolderFiles, type InspectedFolder } from "../fs/folder-discovery.ts";
+import { listFolderFiles } from "../fs/folder-files.ts";
+import { searchFolder, type FolderSearchOptions } from "../fs/folder-search.ts";
 import {
+  canonicalizeFilePath,
   documentUriToFilePath,
   filePathToDocumentUri,
   normalizeTargetToFilePath,
 } from "../fs/uri.ts";
-import { searchFolder } from "../fs/folder-search.ts";
 import type {
   BufferReadResult,
   BufferSnapshot,
@@ -72,6 +81,7 @@ import type {
   AuthorityOptions,
   BufferEditOutcome,
   EditorStateSnapshot,
+  FolderFiles,
   OpenBufferSummary,
   OpenFileResult,
   SaveBufferResult,
@@ -82,9 +92,12 @@ export type {
   AuthorityEvent,
   AuthorityOptions,
   BufferEditOutcome,
+  DirectoryEntry,
   EditorStateSnapshot,
+  FolderFiles,
   OpenBufferSummary,
   OpenFileResult,
+  ReadDirectoryResult,
   SaveBufferResult,
 } from "./authority-types.ts";
 
@@ -93,6 +106,11 @@ function bufferNotOpen(uri: DocumentUri): AuthorityError {
     code: "buffer_not_open",
     message: `Buffer is not open: ${uri}`,
   });
+}
+
+function normalizeDirectoryKey(directoryPath: string): string {
+  const canonical = canonicalizeFilePath(directoryPath);
+  return process.platform === "win32" ? canonical.toLowerCase() : canonical;
 }
 
 const resolveFileTarget = Effect.fnUntraced(function* (
@@ -152,7 +170,10 @@ export class AuthorityService {
   private readonly folderStore: FolderStore;
   private readonly diskFiles: DiskFiles;
   private readonly watchFile: WatchFile | undefined;
+  private readonly directoryReader = new DirectoryReader();
+  private readonly directoryWatcher: DirectoryWatcher | undefined;
   private readonly watchCleanups = new Map<DocumentUri, () => void>();
+  private readonly directoryWatchCleanups = new Map<string, () => void>();
   private readonly buffers = new Map<DocumentUri, DocumentState>();
   private readonly folders = new Map<string, PersistedFolderRecord>();
   private readonly subscribers = new Set<(event: AuthorityEvent) => void>();
@@ -173,15 +194,25 @@ export class AuthorityService {
       options.enableDiskWatcher === false || options.watchFile
         ? undefined
         : new DiskWatcher({ debounceMs: options.watcherDebounceMs });
+    this.directoryWatcher =
+      options.enableDiskWatcher === false
+        ? undefined
+        : new DirectoryWatcher({ debounceMs: options.watcherDebounceMs });
     this.watchFile =
       options.watchFile ??
       (watcher ? (filePath, onChange) => watcher.watchFile(filePath, onChange) : undefined);
     this.onClose(() => this.database.close());
+    this.onClose(() => this.directoryReader.close());
     this.onClose(() => {
       for (const uri of this.watchCleanups.keys()) {
         this.stopWatchingFile(uri);
       }
+      for (const stop of this.directoryWatchCleanups.values()) {
+        stop();
+      }
+      this.directoryWatchCleanups.clear();
       watcher?.close();
+      this.directoryWatcher?.close();
     });
     this.workScope = Scope.forkUnsafe(this.scope, "parallel");
     this.loadsInProgress = Effect.runSync(
@@ -220,8 +251,6 @@ export class AuthorityService {
       folderId: existing?.folderId ?? crypto.randomUUID(),
       rootUri: inspected.rootUri,
       rootPath: inspected.rootPath,
-      isGitRepo: inspected.isGitRepo,
-      isWorktree: inspected.isWorktree,
       openedAtMs: Date.now(),
     };
     this.folderStore.upsertFolder(record);
@@ -230,13 +259,70 @@ export class AuthorityService {
     return record;
   }
 
-  listFolderFiles(folderPath: string, limit?: number): Promise<readonly string[]> {
-    return this.run(listFolderFiles(folderPath, { limit }));
+  getExpandedPaths(folderId: string): readonly string[] {
+    this.requireFolder(folderId);
+    return this.folderStore.readExpandedPaths(folderId);
   }
 
-  searchFolder(params: FolderSearchParams): Promise<FolderSearchResult> {
+  saveExpandedPaths(folderId: string, expandedPaths: readonly string[]): void {
+    this.requireFolder(folderId);
+    this.folderStore.saveExpandedPaths(folderId, expandedPaths);
+  }
+
+  private requireFolder(folderId: string): void {
+    if (!this.folders.has(folderId)) {
+      throw new AuthorityError({
+        code: "invalid_target",
+        message: `Folder is not open: ${folderId}`,
+      });
+    }
+  }
+
+  readDirectory(
+    directoryPath: string,
+    options?: ReadDirectoryOptions,
+    signal?: AbortSignal,
+  ): Promise<ReadDirectoryResult> {
+    return this.runCancellable(this.directoryReader.readPage(directoryPath, options), signal);
+  }
+
+  listFolderFiles(folderPath: string, limit?: number): Promise<FolderFiles> {
+    return this.run(listFolderFiles(folderPath, limit));
+  }
+
+  watchDirectory(directoryPath: string, rootPath?: string): Promise<{ readonly path: string }> {
     return this.run(
-      searchFolder(params, () => [...this.buffers.values()].filter((state) => isDirty(state))),
+      inspectFolder(directoryPath).pipe(
+        Effect.map((inspected) => {
+          this.startWatchingDirectory(inspected, rootPath);
+          return { path: inspected.rootPath };
+        }),
+      ),
+    );
+  }
+
+  unwatchDirectory(directoryPath: string): void {
+    if (!path.isAbsolute(directoryPath)) {
+      return;
+    }
+    const key = normalizeDirectoryKey(directoryPath);
+    const stop = this.directoryWatchCleanups.get(key);
+    if (stop) {
+      stop();
+      this.directoryWatchCleanups.delete(key);
+    }
+  }
+
+  searchFolder(
+    params: FolderSearchParams,
+    options?: FolderSearchOptions,
+  ): Promise<FolderSearchResult> {
+    return this.run(
+      searchFolder(
+        params,
+        () => [...this.buffers.values()].filter((state) => isDirty(state)),
+        options,
+      ),
     );
   }
 
@@ -610,6 +696,22 @@ export class AuthorityService {
     );
   }
 
+  private async runCancellable<Result>(
+    operation: Effect.Effect<Result, AuthorityError>,
+    signal: AbortSignal | undefined,
+  ): Promise<Result> {
+    const work = Effect.forkIn(operation, this.workScope, { startImmediately: true }).pipe(
+      Effect.flatMap((fiber) =>
+        Fiber.join(fiber).pipe(Effect.onInterrupt(() => Fiber.interrupt(fiber))),
+      ),
+    );
+    try {
+      return await Effect.runPromise(work, { signal });
+    } catch (error) {
+      throw signal?.aborted ? requestCancelled() : error;
+    }
+  }
+
   private inFileTurn<Result>(
     uri: DocumentUri,
     operation: Effect.Effect<Result, AuthorityError>,
@@ -617,6 +719,47 @@ export class AuthorityService {
     const turn = this.fileTurns.get(uri) ?? Semaphore.makeUnsafe(1);
     this.fileTurns.set(uri, turn);
     return Semaphore.withPermit(turn, operation);
+  }
+
+  private startWatchingDirectory(inspected: InspectedFolder, rootPath?: string): void {
+    if (!this.directoryWatcher) {
+      return;
+    }
+    const key = normalizeDirectoryKey(inspected.rootPath);
+    if (this.directoryWatchCleanups.has(key)) {
+      return;
+    }
+    const watchRoot = this.resolveWatchRoot(inspected.rootPath, rootPath);
+    const stop = this.directoryWatcher.watchDirectory(
+      inspected.rootPath,
+      () => {
+        this.emit({
+          kind: "directory_changed",
+          path: inspected.rootPath,
+          uri: inspected.rootUri,
+        });
+      },
+      watchRoot,
+    );
+    this.directoryWatchCleanups.set(key, stop);
+  }
+
+  private resolveWatchRoot(directoryPath: string, explicitRoot?: string): string | undefined {
+    if (explicitRoot !== undefined && path.isAbsolute(explicitRoot)) {
+      return canonicalizeFilePath(explicitRoot);
+    }
+    const targetKey = normalizeDirectoryKey(directoryPath);
+    let bestMatch: string | undefined;
+    for (const folder of this.folders.values()) {
+      const folderKey = normalizeDirectoryKey(folder.rootPath);
+      const prefix = folderKey.endsWith(path.sep) ? folderKey : `${folderKey}${path.sep}`;
+      if (targetKey === folderKey || targetKey.startsWith(prefix)) {
+        if (bestMatch === undefined || folder.rootPath.length > bestMatch.length) {
+          bestMatch = folder.rootPath;
+        }
+      }
+    }
+    return bestMatch;
   }
 
   private restoreDirtyUntitledBuffers(): void {

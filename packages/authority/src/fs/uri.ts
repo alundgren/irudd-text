@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { DocumentScheme, DocumentUri } from "@irudd-text/core";
 import { AuthorityError } from "../authority-error.ts";
 
-const VALID_SCHEMES = new Set<DocumentScheme>(["file", "untitled", "git"]);
+const VALID_SCHEMES = new Set<DocumentScheme>(["file", "untitled"]);
 
 export function canonicalizeFilePath(absolutePath: string): string {
   try {
