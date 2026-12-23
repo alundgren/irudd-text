@@ -85,7 +85,7 @@
 
 .sheet-edge::after {
   position: absolute;
-  inset: 6px auto 6px 10px;
+  inset: 6px auto 6px 6px;
   width: 4px;
   border-radius: 2px;
   background: var(--on-bar);
@@ -99,6 +99,7 @@
 
 .sheet-edge[data-middle]::after {
   inset-block: calc(50% - 34px);
+  left: 10px;
   opacity: 0.45;
 }
 

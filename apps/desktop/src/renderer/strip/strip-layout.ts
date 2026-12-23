@@ -3,13 +3,14 @@ import type { DocumentUri } from "@irudd-text/core";
 
 export const SHEET_GAP = 24;
 export const PAIR_GAP = 14;
-export const SIDE_ROOM = 36;
 export const ROOM_ABOVE = 10;
+export const SIDE_ROOM = ROOM_ABOVE;
 export const PAGE_WIDTH = 780;
 export const HEADER_HEIGHT = 44;
 export const LARGEST_OVERVIEW_ZOOM = 0.4;
 export const OVERVIEW_GAP = 34;
 export const OVERVIEW_ROOM_ABOVE = 34;
+export const OVERVIEW_SIDE_ROOM = 36;
 export const SLIT = 16;
 
 const ROOM_BELOW = 10;
@@ -68,6 +69,10 @@ export type CatchingWidth = "half" | "normal" | "window";
 
 export function fullWidth(windowWidth: number): number {
   return Math.max(NARROWEST_SHEET, windowWidth - 2 * SIDE_ROOM);
+}
+
+export function overviewRoom(windowWidth: number): number {
+  return windowWidth - 2 * OVERVIEW_SIDE_ROOM;
 }
 
 export function catchingWidths(
@@ -164,7 +169,7 @@ export function widthOfPlace(place: MeasuredPlace): number {
 export function overviewZoom(places: readonly MeasuredPlace[], windowWidth: number): number {
   const gaps = Math.max(0, places.length - 1) * OVERVIEW_GAP;
   const sheets = places.reduce((sum, place) => sum + widthOfPlace(place), 0);
-  const fitting = (fullWidth(windowWidth) - gaps) / Math.max(1, sheets);
+  const fitting = (overviewRoom(windowWidth) - gaps) / Math.max(1, sheets);
   return Math.max(SMALLEST_OVERVIEW_ZOOM, Math.min(LARGEST_OVERVIEW_ZOOM, fitting));
 }
 

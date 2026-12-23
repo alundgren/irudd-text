@@ -20,6 +20,7 @@ import { StandingSheet, type LaidOutAt, type Stance } from "./standing-sheet.ts"
 import {
   HEADER_HEIGHT,
   OVERVIEW_GAP,
+  OVERVIEW_SIDE_ROOM,
   OVERVIEW_ROOM_ABOVE,
   PAIR_GAP,
   ROOM_ABOVE,
@@ -31,6 +32,7 @@ import {
   heightInNormal,
   heightInOverview,
   layOut,
+  overviewRoom,
   overviewZoom,
   shareWithin,
   sizeAlone,
@@ -56,6 +58,7 @@ import {
 } from "./strip-model.ts";
 import {
   placeStrip,
+  REACH_BEHIND,
   restNear,
   shiftToShow,
   whereStripRests,
@@ -71,7 +74,8 @@ const SMALLEST_IN_HAND = 90;
 const LARGEST_IN_HAND = 240;
 const CARRY_EDGE = 40;
 const CARRY_SPEED = 500;
-const WIDEN_EDGE = 24;
+const SLIDES_AFTER_SECONDS = 0.5;
+const FULL_SPEED_PAST = 24;
 const WIDEN_SPEED = 700;
 const WIDTH_CATCH = 9;
 const WIDTH_STEP = 24;
@@ -136,6 +140,8 @@ interface WidenedSheet {
   readonly uri: DocumentUri;
   readonly isPair: boolean;
   readonly grabbedAt: number;
+  readonly slidesWithin: number;
+  secondsAtEdge: number;
   pointerX: number;
   size: NewSize | undefined;
 }
@@ -182,7 +188,7 @@ export class Stage {
   private viewport: HTMLElement | undefined;
   private zoom = 0.3;
   private normalLeft = SIDE_ROOM;
-  private overviewLeft = SIDE_ROOM;
+  private overviewLeft = OVERVIEW_SIDE_ROOM;
   private cameFrom: { readonly left: number; readonly sheets: readonly Sheet[] } | undefined;
   private hand: SheetInHand | undefined;
   private arriving: { readonly uri: DocumentUri; readonly stance: Stance } | undefined;
@@ -488,6 +494,8 @@ export class Stage {
       uri,
       isPair: this.places[index]?.length === 2,
       grabbedAt: this.toStripX(clientX) - edge,
+      slidesWithin: Math.min(SIDE_ROOM, this.window.width - this.toStripX(clientX)),
+      secondsAtEdge: 0,
       pointerX: clientX,
       size: undefined,
     };
@@ -619,7 +627,7 @@ export class Stage {
     const left = this.places[first]?.length === 2 ? SIDE_ROOM : before.places[first]?.left;
     if (left !== undefined && !this.widened) {
       this.lookAtPlace(first, left);
-      this.moveToRest(0, SIDE_ROOM);
+      this.moveToRest(0, REACH_BEHIND);
     }
     this.cameFrom = undefined;
     if (this.isOverview) {
@@ -823,28 +831,29 @@ export class Stage {
     const { width, sheets } = this.layoutInOverview();
     const active =
       this.strip.activeUri === undefined ? undefined : sheets.get(this.strip.activeUri);
-    const isTooWide = width > fullWidth(this.window.width);
+    const isTooWide = width > overviewRoom(this.window.width);
     const middle = isTooWide && active ? active.left + active.width / 2 : width / 2;
     this.moveOverviewTo(this.window.width / 2 - middle);
   }
 
   private moveOverviewTo(left: number): void {
-    const atStart = SIDE_ROOM;
-    const atEnd = this.window.width - SIDE_ROOM - this.layoutInOverview().width;
+    const atStart = OVERVIEW_SIDE_ROOM;
+    const atEnd = this.window.width - OVERVIEW_SIDE_ROOM - this.layoutInOverview().width;
     const smallest = Math.min(atStart, atEnd);
     this.overviewLeft = Math.max(smallest, Math.min(Math.max(atStart, atEnd), left));
   }
 
   private settleOverviewAfterDrop(uri: DocumentUri, seenAt: number, isNew: boolean): void {
-    const room = fullWidth(this.window.width);
+    const room = overviewRoom(this.window.width);
     const isOnStrip = sheetAt(this.strip, uri) !== undefined;
     if (isNew || !isOnStrip || this.layoutInOverview().width > room) {
       this.fitOverview();
     }
     const spot = this.layoutInOverview().sheets.get(uri);
     if (spot) {
-      const furthest = Math.max(SIDE_ROOM, this.window.width - SIDE_ROOM - spot.width);
-      this.moveOverviewTo(Math.max(SIDE_ROOM, Math.min(furthest, seenAt)) - spot.left);
+      const start = OVERVIEW_SIDE_ROOM;
+      const furthest = Math.max(start, this.window.width - start - spot.width);
+      this.moveOverviewTo(Math.max(start, Math.min(furthest, seenAt)) - spot.left);
     }
   }
 
@@ -927,15 +936,20 @@ export class Stage {
 
   private widenPastWindow(seconds: number): boolean {
     const { widened } = this;
-    const isAtEdge =
-      widened?.size !== undefined &&
-      !widened.isPair &&
-      this.window.width - this.toStripX(widened.pointerX) < WIDEN_EDGE;
-    if (isAtEdge) {
-      this.normalLeft -= WIDEN_SPEED * seconds;
-      this.followWideningPointer();
+    if (widened?.size === undefined || widened.isPair) {
+      return false;
     }
-    return isAtEdge;
+    const past = widened.slidesWithin - (this.window.width - this.toStripX(widened.pointerX));
+    widened.secondsAtEdge = past > 0 ? widened.secondsAtEdge + seconds : 0;
+    if (past <= 0) {
+      return false;
+    }
+    if (widened.secondsAtEdge < SLIDES_AFTER_SECONDS) {
+      return true;
+    }
+    this.normalLeft -= WIDEN_SPEED * Math.min(1, past / FULL_SPEED_PAST) * seconds;
+    this.followWideningPointer();
+    return true;
   }
 
   private carryTowardsEdge(seconds: number): boolean {
@@ -945,7 +959,7 @@ export class Stage {
     }
     const { x } = hand.point;
     const direction = x < CARRY_EDGE ? 1 : this.window.width - x < CARRY_EDGE ? -1 : 0;
-    const isTooWide = this.layoutInOverview().width > fullWidth(this.window.width);
+    const isTooWide = this.layoutInOverview().width > overviewRoom(this.window.width);
     if (direction === 0 || !isTooWide) {
       return false;
     }

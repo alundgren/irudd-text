@@ -3,7 +3,7 @@ import { SHEET_GAP, SIDE_ROOM, type Spot } from "./strip-layout.ts";
 const SPARE_IN_GROUP = 60;
 const SLIVER = 8;
 const REACH_AHEAD = 80;
-const REACH_BEHIND = 36;
+export const REACH_BEHIND = 36;
 const FULL_REACH_WIDTH = 400;
 
 export interface PlacedStrip {
@@ -129,6 +129,7 @@ export function shiftToShow(strip: PlacedStrip, windowWidth: number, index: numb
   }
   const furthest = windowWidth - SIDE_ROOM - sheet.width;
   const shift = Math.max(SIDE_ROOM, Math.min(furthest, sheet.left)) - sheet.left;
-  const settled = shift === 0 ? 0 : restNear(strip, windowWidth, { from: shift, reach: SIDE_ROOM });
+  const settled =
+    shift === 0 ? 0 : restNear(strip, windowWidth, { from: shift, reach: REACH_BEHIND });
   return within(rests, settled ?? shift);
 }

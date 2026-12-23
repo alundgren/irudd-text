@@ -151,6 +151,38 @@ it.concurrent("widens a sheet by its edge, past the window too, in one drawing l
   });
 });
 
+it.concurrent("leaves as little room beside a full sheet as above it, and holds still when you pull its edge in", async ({
+  expect,
+}) => {
+  await withFolderOpen(async (page) => {
+    const sheet = page.getByRole("region", { name: "looking.txt" });
+    const spaceAround = async (): Promise<{ above: number; left: number; right: number }> => {
+      const desk = (await page.locator("[data-strip]").boundingBox())!;
+      const box = (await sheet.boundingBox())!;
+      return {
+        above: Math.round(box.y - desk.y),
+        left: Math.round(box.x - desk.x),
+        right: Math.round(desk.x + desk.width - box.x - box.width),
+      };
+    };
+    const room = (await page.locator("[data-strip]").boundingBox())!.width;
+    const edge = await grabRightEdge(page, sheet);
+    const { above } = await spaceAround();
+    const toFill = room - 2 * above - (await widthOf(sheet));
+    await page.mouse.move(edge.x + toFill, edge.y, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(spaceAround).toEqual({ above, left: above, right: above });
+
+    const pulledIn = 20;
+    const again = await grabRightEdge(page, sheet);
+    await page.mouse.move(again.x - pulledIn, again.y, { steps: 5 });
+    const longEnoughToSlide = 300;
+    await page.waitForTimeout(longEnoughToSlide);
+    expect(await spaceAround()).toEqual({ above, left: above, right: above + pulledIn });
+    await page.mouse.up();
+  });
+});
+
 it.concurrent("opens a file at its start, draws it as a picture in the overview, and lets you type again close up", async ({
   expect,
 }) => {

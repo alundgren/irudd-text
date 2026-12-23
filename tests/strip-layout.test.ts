@@ -209,10 +209,9 @@ describe("where the strip may rest", () => {
   });
 
   it("reaches further ahead of the movement than behind it, and leaves the rest alone", () => {
-    const strip = stripFrom(-560, 640, 1_400, 640);
-    const step = SIDE_ROOM - strip.places[1]!.left;
+    const step = -68;
+    const strip = stripFrom(SIDE_ROOM - step - SHEET_GAP - 640, 640, 1_400, 640);
 
-    expect(step).toBe(-68);
     expect(restNear(strip, WINDOW, { direction: -1 })).toBe(step);
     expect(restNear(strip, WINDOW, { direction: 1 })).toBeUndefined();
   });
