@@ -1,0 +1,101 @@
+import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import type { Locator, Page } from "@playwright/test";
+import { expect, it } from "vite-plus/test";
+import { READY_WINDOW_SELECTOR, launchHiddenDesktopApp } from "../tools/hidden-desktop-app.ts";
+
+const STEP_TIMEOUT_MS = 8_000;
+const MOST_REQUESTS_PER_FRAME = 4;
+
+async function withFolderOpen(work: (page: Page) => Promise<void>): Promise<void> {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "irudd-sheets-"));
+  const folder = path.join(root, "folder");
+  await fs.mkdir(folder);
+  await fs.writeFile(path.join(folder, "looking.txt"), "one\ntwo\nthree\n");
+  const app = await launchHiddenDesktopApp({
+    profile: `sheets${crypto.randomBytes(4).toString("hex")}`,
+    stateDir: path.join(root, "state"),
+    openFolderPath: folder,
+  });
+  try {
+    app.context().setDefaultTimeout(STEP_TIMEOUT_MS);
+    const page = await app.firstWindow();
+    await page.waitForSelector(READY_WINDOW_SELECTOR);
+    await page.getByRole("treeitem", { name: "looking.txt" }).click();
+    await work(page);
+  } finally {
+    await app.close();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+}
+
+async function widthOf(sheet: Locator): Promise<number> {
+  return sheet.evaluate((element: HTMLElement) => element.offsetWidth);
+}
+
+async function grabRightEdge(page: Page, sheet: Locator): Promise<{ x: number; y: number }> {
+  await sheet.evaluate(async (element) => {
+    let before = -1;
+    while (before !== element.getBoundingClientRect().left) {
+      before = element.getBoundingClientRect().left;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  });
+  const box = (await sheet.boundingBox())!;
+  const edge = { x: box.x + box.width + 4, y: box.y + 200 };
+  await page.mouse.move(edge.x, edge.y);
+  await page.mouse.down();
+  return edge;
+}
+
+function animationRequestsPerFrame(page: Page): Promise<number> {
+  return page.evaluate(async () => {
+    const request = window.requestAnimationFrame.bind(window);
+    let requests = 0;
+    window.requestAnimationFrame = (callback) => {
+      requests++;
+      return request(callback);
+    };
+    const frames = 20;
+    for (let frame = 0; frame < frames; frame++) {
+      await new Promise(request);
+    }
+    window.requestAnimationFrame = request;
+    return requests / frames;
+  });
+}
+
+it.concurrent("adds a new file beside the one you were looking at, and marks the row you are on", async () => {
+  await withFolderOpen(async (page) => {
+    const looking = page.getByRole("region", { name: "looking.txt" });
+    await looking.locator(".irudd-editor-line-text").nth(1).click();
+    expect(await looking.locator(".irudd-editor-row[data-current-line]").allTextContents()).toEqual(
+      ["2two"],
+    );
+
+    await page.getByRole("button", { name: "New file" }).click();
+    await page.getByRole("region", { name: "New file" }).waitFor();
+
+    expect(await looking.count()).toBe(1);
+  });
+});
+
+it.concurrent("widens a sheet by its edge, past the window too, in one drawing loop", async () => {
+  await withFolderOpen(async (page) => {
+    const sheet = page.getByRole("region", { name: "looking.txt" });
+    const before = await widthOf(sheet);
+    const edge = await grabRightEdge(page, sheet);
+    await page.mouse.move(edge.x + 100, edge.y, { steps: 5 });
+    await expect.poll(() => widthOf(sheet)).toBe(before + 100);
+
+    const windowWidth = await page.evaluate(() => window.innerWidth);
+    await page.mouse.move(windowWidth - 2, edge.y);
+    await expect.poll(() => widthOf(sheet), { timeout: 5_000 }).toBeGreaterThan(windowWidth);
+    expect(await animationRequestsPerFrame(page)).toBeLessThan(MOST_REQUESTS_PER_FRAME);
+    await page.mouse.up();
+
+    expect(await sheet.getByRole("button", { name: "Keep", exact: true }).count()).toBe(0);
+  });
+});

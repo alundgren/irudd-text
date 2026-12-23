@@ -14,8 +14,8 @@
   user-select: none;
 }
 
-.strip[data-dragging],
-.strip[data-dragging] * {
+.strip[data-dragging]:not([data-dragging="edge"]),
+.strip[data-dragging]:not([data-dragging="edge"]) * {
   cursor: grabbing !important;
 }
 
@@ -68,6 +68,39 @@
 
 .sheet[data-loose] .paper {
   border-radius: 5px 26px 5px 5px;
+}
+
+.sheet-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(100% - 3px);
+  width: 14px;
+  cursor: ew-resize;
+}
+
+.sheet-edge::after {
+  position: absolute;
+  inset: 0 auto 0 5px;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--on-bar);
+  opacity: 0;
+  content: "";
+}
+
+.sheet-edge:hover::after,
+.strip[data-dragging="edge"] .sheet[data-active] .sheet-edge::after {
+  opacity: 0.85;
+}
+
+.strip:is([data-reading], :not([data-distance="text"])) .sheet-edge {
+  display: none;
+}
+
+.strip[data-dragging="edge"],
+.strip[data-dragging="edge"] * {
+  cursor: ew-resize !important;
 }
 
 .sheet-top {

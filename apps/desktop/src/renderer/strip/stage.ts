@@ -11,6 +11,7 @@ import {
 } from "./motion.ts";
 import {
   OUTLINE_DISTANCE_ZOOM,
+  PAGE_WIDTH,
   ROOM_ABOVE,
   SMALLEST_ZOOM,
   TEXT_DISTANCE_ZOOM,
@@ -18,6 +19,7 @@ import {
   cameraForNotes,
   cameraLimits,
   cameraShowing,
+  chosenTextWidth,
   distanceAt,
   indexAtDrop,
   layOut,
@@ -33,7 +35,14 @@ import {
   type Size,
   type StripLayout,
 } from "./strip-layout.ts";
-import { moveSheet, neighbourOf, sheetAt, type Sheet, type StripState } from "./strip-model.ts";
+import {
+  moveSheet,
+  neighbourOf,
+  setTextWidth,
+  sheetAt,
+  type Sheet,
+  type StripState,
+} from "./strip-model.ts";
 
 const FURTHEST_SETTLE = 26;
 const NEW_SHEET_RISE = 16;
@@ -44,6 +53,7 @@ const LARGEST_TILT_DEGREES = 1.4;
 const TILT_PER_SPEED = 0.0011;
 const CARRY_EDGE = 70;
 const CARRY_EDGE_SPEED = 900;
+const WIDEN_EDGE = 24;
 const GLIDE_PER_NOTCH = 3.4;
 const PULL_PAST_EDGE = 0.35;
 const OUTLINE_ZOOM = (TEXT_DISTANCE_ZOOM + OUTLINE_DISTANCE_ZOOM) / 2 + 0.05;
@@ -78,6 +88,13 @@ interface CarriedSheet {
   pointerX: number;
 }
 
+interface SheetBeingWidened {
+  readonly uri: DocumentUri;
+  readonly edgeWithoutText: number;
+  pointerX: number;
+  textWidth: number;
+}
+
 function farScaleAt(zoom: number): number {
   return Math.ceil(FAR_SCALE_STEPS / zoom) / FAR_SCALE_STEPS;
 }
@@ -102,6 +119,7 @@ export class Stage {
   private viewport: HTMLElement | undefined;
   private zoom = 1;
   private carried: CarriedSheet | undefined;
+  private widened: SheetBeingWidened | undefined;
   private isHeld = false;
   private mayTilt = false;
   private push = 0;
@@ -177,7 +195,7 @@ export class Stage {
     const strip = this.options.strip.get();
     const { window, readingUri } = this.view.get();
     const before = anchorUri === "camera" ? undefined : this.standing.get(anchorUri)?.placed;
-    const contents = strip.sheets.map((sheet) => this.options.contentOf(sheet));
+    const contents = strip.sheets.map((sheet) => this.contentOf(sheet));
     this.layout = layOut(
       strip.sheets.map((sheet, index) =>
         sheet.uri === readingUri
@@ -267,9 +285,7 @@ export class Stage {
     }
     const strip = this.options.strip.get();
     const { width } = this.view.get().window;
-    const resting = layOut(
-      strip.sheets.map((sheet) => restingSize(this.options.contentOf(sheet), width)),
-    );
+    const resting = layOut(strip.sheets.map((sheet) => restingSize(this.contentOf(sheet), width)));
     const zoom = distance === "outline" ? OUTLINE_ZOOM : overviewZoom(resting, width);
     this.travelTo(uri, zoom);
     this.keepCameraWithinLimits();
@@ -403,6 +419,49 @@ export class Stage {
     this.wake();
   }
 
+  startWidening(uri: DocumentUri, clientX: number): void {
+    const placed = this.standing.get(uri)?.placed;
+    const sheet = sheetAt(this.options.strip.get(), uri);
+    if (!placed || !sheet || this.isReading) {
+      return;
+    }
+    const { window } = this.view.get();
+    const content = this.contentOf(sheet);
+    const pageWidth =
+      content.view === "both" ? PAGE_WIDTH * pageScaleFor(content, window.width) : 0;
+    const textWidth = placed.width - pageWidth;
+    this.hold();
+    this.widened = {
+      uri,
+      edgeWithoutText: this.toWorldX(clientX) - textWidth,
+      pointerX: clientX,
+      textWidth,
+    };
+  }
+
+  widenTo(clientX: number): void {
+    if (this.widened) {
+      this.widened.pointerX = clientX;
+      this.followWideningPointer();
+      this.wake();
+    }
+  }
+
+  stopWidening(): void {
+    const { widened } = this;
+    this.widened = undefined;
+    this.isHeld = false;
+    if (widened) {
+      this.setTextWidth(widened.uri, widened.textWidth);
+    }
+  }
+
+  setTextWidth(uri: DocumentUri, textWidth: number): void {
+    const { strip } = this.options;
+    strip.set(setTextWidth(strip.get(), uri, chosenTextWidth(textWidth)));
+    this.relayout("camera");
+  }
+
   toWorldX(clientX: number): number {
     const left = this.viewport?.getBoundingClientRect().left ?? 0;
     const { window } = this.view.get();
@@ -418,6 +477,31 @@ export class Stage {
     const partAt = (x: number): number =>
       Math.max(0, Math.min(1, (x - placed.left) / placed.width));
     return { from: partAt(this.camera.value - half), to: partAt(this.camera.value + half) };
+  }
+
+  private contentOf(sheet: Sheet): SheetContent {
+    const content = this.options.contentOf(sheet);
+    return this.widened?.uri === sheet.uri
+      ? { ...content, textWidth: this.widened.textWidth }
+      : content;
+  }
+
+  private followWideningPointer(): void {
+    if (this.widened) {
+      const { pointerX, edgeWithoutText } = this.widened;
+      this.widened.textWidth = chosenTextWidth(this.toWorldX(pointerX) - edgeWithoutText);
+      this.relayout("camera");
+    }
+  }
+
+  private widenPastWindow(seconds: number): boolean {
+    const bounds = this.viewport?.getBoundingClientRect();
+    if (!this.widened || !bounds || bounds.right - this.widened.pointerX >= WIDEN_EDGE) {
+      return false;
+    }
+    this.camera.value += (CARRY_EDGE_SPEED * seconds) / this.zoom;
+    this.followWideningPointer();
+    return true;
   }
 
   private anchorUri(): DocumentUri | undefined {
@@ -486,16 +570,14 @@ export class Stage {
     }
     if (standing.placed === undefined) {
       standing.rise.value = NEW_SHEET_RISE;
-    } else if (this.carried?.uri !== uri && !this.isReading) {
+    } else if (this.carried?.uri !== uri && !this.widened && !this.isReading) {
       const moved = standing.placed.left + shift - placed.left;
       const furthest = this.carried ? Infinity : FURTHEST_SETTLE / this.zoom;
       standing.offset.value += Math.max(-furthest, Math.min(furthest, moved));
     }
     standing.placed = placed;
     const sheet = sheetAt(this.options.strip.get(), uri);
-    const pageScale = sheet
-      ? pageScaleFor(this.options.contentOf(sheet), this.view.get().window.width)
-      : 1;
+    const pageScale = sheet ? pageScaleFor(this.contentOf(sheet), this.view.get().window.width) : 1;
     standing.element.style.setProperty("--page-scale", String(pageScale));
     standing.element.style.width = `${placed.width}px`;
     standing.element.style.height = `${height}px`;
@@ -632,7 +714,7 @@ export class Stage {
     this.applyAll();
     if (isMoving || this.carried) {
       this.lastFrameAt = now;
-      this.frameRequest = requestAnimationFrame((next) => this.runFrame(next));
+      this.frameRequest ??= requestAnimationFrame((next) => this.runFrame(next));
     } else {
       this.options.onCameraRested();
     }
@@ -657,6 +739,7 @@ export class Stage {
   private moveEverything(seconds: number): boolean {
     this.carryTowardsEdge(seconds);
     const results = [
+      this.widenPastWindow(seconds),
       springTowards(this.settle, 0, SETTLING, seconds),
       !this.isHeld && springTowards(this.bounce, 0, SLIDING, seconds),
       !this.isHeld && !this.isReading && glideWithin(this.camera, this.limits(), seconds),

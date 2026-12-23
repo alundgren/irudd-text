@@ -3,10 +3,13 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   EMPTY_STRIP,
   activate,
+  addSheet,
   closeSheet,
   keep,
   moveSheet,
   replaceSheet,
+  setTextWidth,
+  sheetAt,
   showLoose,
   type StripState,
 } from "../apps/desktop/src/renderer/strip/strip-model.ts";
@@ -16,6 +19,7 @@ import {
   indexAtDrop,
   layOut,
   overviewZoom,
+  restingSize,
   SMALLEST_ZOOM,
 } from "../apps/desktop/src/renderer/strip/strip-layout.ts";
 import {
@@ -73,6 +77,21 @@ describe("the sheets on the strip", () => {
     expect(describeStrip(strip)).toBe("a* b (x)");
   });
 
+  it("adds a new file without taking the loose sheet's place", () => {
+    const looking = show(activate(stripOf("a", "b"), uriOf("a")), "x");
+
+    expect(describeStrip(addSheet(looking, uriOf("new"), "text"))).toBe("a (x) new* b");
+  });
+
+  it("keeps the loose sheet, and its width, once you set how wide it is", () => {
+    const widened = setTextWidth(show(stripOf("a"), "x"), uriOf("x"), 1_400);
+    const strip = show(widened, "y");
+
+    expect(describeStrip(strip)).toBe("a x (y)*");
+    expect(sheetAt(strip, uriOf("x"))?.textWidth).toBe(1_400);
+    expect(sheetAt(strip, uriOf("y"))?.textWidth).toBeUndefined();
+  });
+
   it("keeps the loose sheet when it is moved", () => {
     const strip = moveSheet(show(stripOf("a", "b"), "x"), uriOf("x"), 0);
 
@@ -110,6 +129,18 @@ describe("where sheets lie", () => {
   it("centres a sheet that fits and shows the left edge of one that does not", () => {
     expect(cameraFor(layout.sheets[0]!, 1_000, 1)).toBe(300);
     expect(cameraFor(layout.sheets[1]!, 1_000, 1)).toBe(630 + 500 - 14);
+  });
+
+  it("makes a sheet as wide as you chose, even wider than the window", () => {
+    const content = { longestLine: 40, columnWidth: 8, hasNotes: false, lineCount: 10 };
+
+    expect(restingSize({ ...content, view: "text", textWidth: 2_000 }, 1_200).width).toBe(2_000);
+    expect(restingSize({ ...content, view: "text", textWidth: 340 }, 1_200).width).toBe(340);
+    const both = { ...content, view: "both" } as const;
+    const gained =
+      restingSize({ ...both, textWidth: 1_000 }, 2_000).width -
+      restingSize({ ...both, textWidth: 700 }, 2_000).width;
+    expect(gained).toBe(300);
   });
 
   it("lets you reach every sheet and no farther", () => {

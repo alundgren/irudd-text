@@ -1,14 +1,32 @@
 .files-panel {
+  position: relative;
   flex: none;
-  width: 246px;
-  background: linear-gradient(90deg, #4a453f, #4f4a43);
-  box-shadow: inset -1px 0 0 rgb(0 0 0 / 0.4);
-  color: var(--on-bar);
+  max-width: 70vw;
+  background: var(--list);
+  box-shadow: 3px 0 12px rgb(0 0 0 / 0.3);
+  color: var(--list-ink);
+  z-index: 4;
+}
+
+.files-edge {
+  position: absolute;
+  inset: 0 -5px 0 auto;
+  width: 10px;
+  cursor: ew-resize;
+  touch-action: none;
+  z-index: 1;
+}
+
+.files-edge:is(:hover, :active, :focus-visible) {
+  background: linear-gradient(var(--chosen), var(--chosen)) center / 3px 100% no-repeat;
 }
 
 .files-panel :focus-visible {
-  outline-color: var(--gold);
   outline-offset: -2px;
+}
+
+.files-panel .files-edge:focus-visible {
+  outline: none;
 }
 
 .tree-scroller {
@@ -17,23 +35,18 @@
   overflow: hidden auto;
 }
 
-.tree-scroller::-webkit-scrollbar-thumb {
-  background-color: rgb(255 255 255 / 0.25);
-}
-
 .files-panel [data-slot="tree-label"] {
   display: flex;
   align-items: center;
   gap: 5px;
   height: 27px;
   padding: 0 10px 0 calc(8px + (var(--tree-level, 1) - 1) * 14px);
-  color: #cfc8bb;
   cursor: pointer;
   user-select: none;
 }
 
 .files-panel [data-slot="tree-label"]:hover {
-  background: rgb(255 255 255 / 0.07);
+  background: rgb(0 0 0 / 0.07);
 }
 
 .files-panel [data-slot="tree-indicator"],
@@ -59,7 +72,7 @@
 }
 
 .files-panel [data-on-strip] {
-  color: #fff;
+  color: var(--ink);
   font-weight: 640;
 }
 
@@ -67,12 +80,18 @@
   width: 7px;
   height: 9px;
   border-radius: 1.5px;
-  background: var(--sheet);
+  background: var(--chosen);
   content: "";
 }
 
-.files-panel [data-active-file] {
-  background: rgb(255 255 255 / 0.13);
+.files-panel [data-active-file],
+.files-panel [data-active-file]:hover {
+  background: var(--chosen);
+  color: #fff;
+}
+
+.files-panel [data-active-file] .tree-dot::before {
+  background: #fff;
 }
 
 .files-empty {

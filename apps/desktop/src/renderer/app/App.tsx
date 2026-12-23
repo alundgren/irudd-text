@@ -16,8 +16,11 @@ function EmptyDesk(): ReactNode {
   const desk = useDesk();
   const folder = useDeskState((state) => state.folder);
   const isReady = useDeskState((state) => state.isReady);
+  const listsFiles = useDeskState(
+    (state) => state.settings.filesOpen && state.folder !== undefined,
+  );
   const hasSheets = useStrip((strip) => strip.sheets.length > 0);
-  if (!isReady || hasSheets) {
+  if (!isReady || hasSheets || listsFiles) {
     return null;
   }
   return (

@@ -18,7 +18,9 @@ const BOTH_WIDTH = TEXT_BESIDE_PAGE + PAGE_WIDTH;
 const SMALLEST_PAGE_SCALE = 0.6;
 const NARROWEST_SIDE_BY_SIDE = 420;
 const ROOM_AROUND_SHEET = 28;
-const TEXT_EDGE_COLUMNS = 9;
+const TEXT_EDGE_COLUMNS = 13;
+const NARROWEST_CHOSEN = 320;
+const WIDEST_CHOSEN = 6_000;
 const LARGEST_READING_ZOOM = 2.6;
 const SIDE_ROOM = 14;
 const OVERVIEW_HEADING_HEIGHT = 800;
@@ -38,6 +40,7 @@ export interface SheetContent {
   readonly hasNotes: boolean;
   readonly lineCount: number;
   readonly widest?: number | undefined;
+  readonly textWidth?: number | undefined;
 }
 
 export interface SheetSize {
@@ -75,14 +78,24 @@ export function pageScaleFor(
   return content.view === "both" ? Math.max(SMALLEST_PAGE_SCALE, Math.min(1, fitting)) : 1;
 }
 
+export function chosenTextWidth(wanted: number): number {
+  return Math.round(Math.max(NARROWEST_CHOSEN, Math.min(WIDEST_CHOSEN, wanted)));
+}
+
+export function widthOfText(longestLine: number, columnWidth: number): number {
+  return Math.ceil((longestLine + TEXT_EDGE_COLUMNS) * columnWidth);
+}
+
 export function restingSize(content: SheetContent, windowWidth: number): SheetSize {
   const notesWidth = content.hasNotes ? NOTES_WIDTH : 0;
-  const wanted = Math.ceil((content.longestLine + TEXT_EDGE_COLUMNS) * content.columnWidth);
+  const wanted = widthOfText(content.longestLine, content.columnWidth);
   const fitting = Math.max(NARROWEST_SIDE_BY_SIDE, windowWidth - ROOM_AROUND_SHEET - notesWidth);
   const text = Math.min(fitting, WIDEST_TEXT, Math.max(NARROWEST_TEXT, wanted));
+  const pageScale = pageScaleFor(content, windowWidth);
+  const { textWidth } = content;
   const widths: Readonly<Record<SheetView, number>> = {
-    text: Math.min(text, content.widest ?? Infinity),
-    both: BOTH_WIDTH * pageScaleFor(content, windowWidth),
+    text: textWidth ?? Math.min(text, content.widest ?? Infinity),
+    both: (textWidth ?? TEXT_BESIDE_PAGE * pageScale) + PAGE_WIDTH * pageScale,
     preview: PAGE_WIDTH,
   };
   return { width: widths[content.view], notesWidth };
@@ -104,7 +117,7 @@ export function readingZoomLimits(
 }
 
 export function readingSize(content: SheetContent, window: Size, zoom: number): SheetSize {
-  const resting = restingSize(content, window.width);
+  const resting = restingSize({ ...content, textWidth: undefined }, window.width);
   if (content.view === "preview") {
     return resting;
   }

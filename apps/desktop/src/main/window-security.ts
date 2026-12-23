@@ -3,8 +3,9 @@ import { PREVIEW_SCHEME } from "../ipc.contract.ts";
 import { WINDOW_ICON_PATH } from "./app-icon.ts";
 
 const TOP_BAR_HEIGHT = 46;
-const TOP_BAR_COLOR = "#3a3530";
-const TOP_BAR_BUTTON_COLOR = "#eee9de";
+const MAC_WINDOW_BUTTONS = { x: 16, y: 16 };
+const TOP_BAR_COLOR = "#202b35";
+const TOP_BAR_BUTTON_COLOR = "#eef1f3";
 
 export interface LockedMainWindowOptions {
   readonly preloadPath: string;
@@ -41,6 +42,7 @@ export function createLockedMainWindow(options: LockedMainWindowOptions): Browse
     ...(process.platform === "win32" ? { icon: WINDOW_ICON_PATH } : {}),
     backgroundColor: TOP_BAR_COLOR,
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "hidden",
+    trafficLightPosition: MAC_WINDOW_BUTTONS,
     titleBarOverlay: {
       color: TOP_BAR_COLOR,
       symbolColor: TOP_BAR_BUTTON_COLOR,

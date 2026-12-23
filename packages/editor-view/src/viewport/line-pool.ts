@@ -6,6 +6,8 @@ import { HORIZONTAL_REVEAL_MARGIN_PX, computeRevealScrollLeft } from "./horizont
 import { drawnScaleOf, hitTestTextPointToOffset, measureTextOffsetRect } from "./text-geometry.ts";
 import { computeVisibleLineRange, type VisibleLineRange } from "./visible-range.ts";
 
+const CURRENT_LINE_ATTRIBUTE = "data-current-line";
+
 interface PooledRow {
   readonly container: HTMLDivElement;
   readonly gutter: HTMLSpanElement;
@@ -162,6 +164,7 @@ export class PooledLineRenderer {
       found,
       syntax,
     });
+    this.markCurrentLine(text, selection, focused);
     this.updateCaret(text, selection, focused);
     return range;
   }
@@ -276,6 +279,20 @@ export class PooledLineRenderer {
     }
   }
 
+  private markCurrentLine(text: Text, selection: SelectionRange, focused: boolean): void {
+    const isMarked = focused && selection.anchor === selection.head;
+    const currentLine = isMarked ? text.lineAt(selection.head).number : undefined;
+    for (const [lineNumber, row] of this.activeByLine) {
+      row.container.toggleAttribute(CURRENT_LINE_ATTRIBUTE, lineNumber === currentLine);
+    }
+    this.host.toggleAttribute(CURRENT_LINE_ATTRIBUTE, isMarked);
+    if (currentLine !== undefined) {
+      const top = this.spacer.offsetTop + (currentLine - 1) * this.lineHeight;
+      this.host.style.setProperty("--irudd-current-line-top", `${top}px`);
+      this.host.style.setProperty("--irudd-line-height", `${this.lineHeight}px`);
+    }
+  }
+
   private updateCaret(text: Text, selection: SelectionRange, focused: boolean): void {
     if (!focused) {
       this.caretElement.style.display = "none";
@@ -290,7 +307,14 @@ export class PooledLineRenderer {
     const spacerRect = this.spacer.getBoundingClientRect();
     const x = (caretRect.left - spacerRect.left) / scale;
     const y = (text.lineAt(selection.head).number - 1) * this.lineHeight;
+    const place = `translate(${x}px, ${y}px)`;
+    const hasMoved = this.caretElement.style.transform !== place;
     this.caretElement.style.display = "block";
-    this.caretElement.style.transform = `translate(${x}px, ${y}px)`;
+    this.caretElement.style.transform = place;
+    if (hasMoved) {
+      for (const blinking of this.caretElement.getAnimations()) {
+        blinking.currentTime = 0;
+      }
+    }
   }
 }

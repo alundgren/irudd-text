@@ -11,7 +11,7 @@ and point at the same sheets.
   the overview.
 - **One loose sheet.** Clicking around in the file list shows each file on the
   same loose sheet, next to the sheet you were on. It becomes a kept sheet when
-  you type in it, mark it, move it, or say Keep. Looking around never fills the
+  you type in it, mark it, move it, set its width, or say Keep. Looking around never fills the
   strip.
 - **Four distances, one strip.** Read gives one file nearly the whole window.
   Strip shows files side by side. Outline shows what is in each file. Overview
@@ -20,12 +20,17 @@ and point at the same sheets.
 - **Moving a sheet.** Drag its header, or any part of it when it is far away.
   From Read, the sheet comes along back to the strip.
   Dragging the desk or using the wheel sideways moves the strip instead.
+- **As wide as you want.** Drag a sheet's right edge. Double-clicking the edge
+  fits the longest line. The width stays with the sheet.
+- **New files are added.** A new file gets its own sheet next to the current
+  one and never takes the loose sheet's place.
 - **A place per folder.** Each folder remembers its own strip.
 
 ## The two edges
 
 - **Left, the file list:** the tree of the open folder. It pushes the strip
-  aside, because it is used together with it, and can be hidden. Files on the
+  aside, because it is used together with it. Its edge can be dragged and it can
+  be hidden. Files on the
   strip are marked in it, and clicking one goes there. Opening a subfolder only
   unfolds it: the open folder decides which strip you see, nothing else does.
   Finding a file by name and searching in the folder open over the desk and

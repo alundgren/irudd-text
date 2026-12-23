@@ -89,10 +89,11 @@ function SheetMenu({
   readonly children: ReactNode;
 }): ReactNode {
   const desk = useDesk();
-  const { uri, loose } = sheet;
+  const { uri, view, loose } = sheet;
   const actions: Readonly<Record<string, () => void>> = {
     read: () => desk.toggleRead(uri),
     keep: () => desk.keepSheet(uri),
+    fit: () => desk.fitSheetToText(uri),
     left: () => desk.moveSheetBy(uri, -1),
     right: () => desk.moveSheetBy(uri, 1),
     close: () => desk.requestClose(uri),
@@ -110,6 +111,7 @@ function SheetMenu({
       <MenuContent className="menu">
         <MenuItem value="read">Read</MenuItem>
         {loose && <MenuItem value="keep">Keep on the strip</MenuItem>}
+        {view !== "preview" && <MenuItem value="fit">Fit the width to the text</MenuItem>}
         <MenuSeparator />
         <MenuItem value="left">Move left</MenuItem>
         <MenuItem value="right">Move right</MenuItem>
@@ -240,6 +242,13 @@ export function SheetCard({ sheet }: { readonly sheet: Sheet }): ReactNode {
         <FarFace uri={uri} hasLivePage={hasLivePage} />
       </div>
       <Notes uri={uri} />
+      {view !== "preview" && (
+        <div
+          className="sheet-edge"
+          data-sheet-edge
+          onDoubleClick={() => desk.fitSheetToText(uri)}
+        />
+      )}
     </section>
   );
 }

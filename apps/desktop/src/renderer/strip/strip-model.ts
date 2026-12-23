@@ -5,6 +5,7 @@ export interface Sheet {
   readonly uri: DocumentUri;
   readonly view: SheetView;
   readonly loose: boolean;
+  readonly textWidth?: number | undefined;
 }
 
 export interface StripState {
@@ -48,6 +49,15 @@ export function showLoose(
   };
 }
 
+export function addSheet(strip: StripState, uri: DocumentUri, view: SheetView): StripState {
+  if (sheetAt(strip, uri)) {
+    return activate(strip, uri);
+  }
+  const activeIndex = indexOfSheet(strip, strip.activeUri);
+  const place = activeIndex === -1 ? strip.sheets.length : activeIndex + 1;
+  return { sheets: strip.sheets.toSpliced(place, 0, { uri, view, loose: false }), activeUri: uri };
+}
+
 function changeSheet(
   strip: StripState,
   uri: DocumentUri,
@@ -68,6 +78,12 @@ export function keep(strip: StripState, uri: DocumentUri): StripState {
 
 export function setView(strip: StripState, uri: DocumentUri, view: SheetView): StripState {
   return changeSheet(strip, uri, (sheet) => (sheet.view === view ? sheet : { ...sheet, view }));
+}
+
+export function setTextWidth(strip: StripState, uri: DocumentUri, textWidth: number): StripState {
+  return changeSheet(strip, uri, (sheet) =>
+    sheet.textWidth === textWidth ? sheet : { ...sheet, textWidth, loose: false },
+  );
 }
 
 export function moveSheet(strip: StripState, uri: DocumentUri, toIndex: number): StripState {

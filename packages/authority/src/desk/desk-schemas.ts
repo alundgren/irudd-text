@@ -132,7 +132,12 @@ export const SheetViewSchema = Schema.Literals(["text", "both", "preview"]);
 export const StripSchema = Schema.Struct({
   folderId: Schema.NullOr(Schema.String),
   sheets: Schema.Array(
-    Schema.Struct({ uri: DocumentUriSchema, view: SheetViewSchema, loose: Schema.Boolean }),
+    Schema.Struct({
+      uri: DocumentUriSchema,
+      view: SheetViewSchema,
+      loose: Schema.Boolean,
+      textWidth: Schema.optional(Schema.Number),
+    }),
   ),
   activeUri: Schema.optional(DocumentUriSchema),
   zoom: Schema.Number,
@@ -143,6 +148,7 @@ export const WindowSettingsSchema = Schema.Struct({
   textSize: Schema.Number,
   calmMotion: Schema.Boolean,
   filesOpen: Schema.Boolean,
+  filesWidth: Schema.optional(Schema.Number),
 });
 
 export const FileOfferedByAgentSchema = Schema.Struct({

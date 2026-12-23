@@ -1,7 +1,7 @@
 :root {
   color-scheme: light;
-  --desk: #57524b;
-  --desk-deep: #443f39;
+  --desk: #6f8190;
+  --desk-deep: #566878;
   --sheet: #cbc5b9;
   --sheet-shade: #bdb6a9;
   --edge: #e6e1d6;
@@ -14,8 +14,13 @@
   --agent: #97300f;
   --key: #d6d0c4;
   --key-shade: #b5ada0;
-  --bar: #3a3530;
-  --on-bar: #eee9de;
+  --bar-light: #2b3843;
+  --bar: #202b35;
+  --on-bar: #eef1f3;
+  --list: #c4beb2;
+  --list-ink: #38332c;
+  --chosen: #1d4a7a;
+  --current-line: rgb(255 255 255 / 0.3);
   --gold: #e3bf62;
   --glass: rgb(240 236 228 / 0.8);
   --groove: rgb(0 0 0 / 0.2);

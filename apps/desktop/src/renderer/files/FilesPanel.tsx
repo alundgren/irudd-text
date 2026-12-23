@@ -11,6 +11,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useDesk, useDeskState, useStrip } from "../app/desk-context.ts";
 import { Icon } from "../shared/Icon.tsx";
+import { FilesEdge, STARTING_FILES_WIDTH } from "./FilesEdge.tsx";
 import { pathInFolder, uriInFolder } from "./file-names.ts";
 
 function foldersAbove(path: string): readonly string[] {
@@ -130,8 +131,16 @@ export function FilesPanel({ isHidden }: { readonly isHidden: boolean }): ReactN
   const desk = useDesk();
   const folder = useDeskState((state) => state.folder);
   const files = useDeskState((state) => state.files);
+  const width = useDeskState((state) => state.settings.filesWidth ?? STARTING_FILES_WIDTH);
+  const panel = useRef<HTMLElement>(null);
   return (
-    <aside className="files-panel" aria-label="Files" hidden={isHidden}>
+    <aside
+      ref={panel}
+      className="files-panel"
+      aria-label="Files"
+      hidden={isHidden}
+      style={{ width }}
+    >
       {folder ? (
         <FileTree files={files} />
       ) : (
@@ -142,6 +151,7 @@ export function FilesPanel({ isHidden }: { readonly isHidden: boolean }): ReactN
           </Button>
         </div>
       )}
+      <FilesEdge panel={panel} width={width} />
     </aside>
   );
 }

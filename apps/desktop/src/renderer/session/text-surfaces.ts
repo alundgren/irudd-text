@@ -1,4 +1,4 @@
-import type { ChangeSet, DocumentUri } from "@irudd-text/core";
+import type { ChangeSet, DocumentUri, Text } from "@irudd-text/core";
 import {
   EditorSurface,
   gutterColumnsFor,
@@ -26,6 +26,17 @@ export interface TextSurfacesOptions {
   readonly onTextChange: (uri: DocumentUri, change: ChangeSet | undefined) => void;
 }
 
+function measureLines(text: Text): { readonly longestLine: number; readonly isText: boolean } {
+  let longestLine = 0;
+  let isText = true;
+  for (let line = 1; line <= Math.min(text.lines, MAX_LINES_MEASURED); line++) {
+    const content = text.line(line).text;
+    longestLine = Math.max(longestLine, content.length);
+    isText &&= !content.includes("\0");
+  }
+  return { longestLine, isText };
+}
+
 function lineHeightFor(textSize: number): number {
   return Math.round(textSize * LINE_HEIGHT_PER_TEXT_SIZE);
 }
@@ -48,6 +59,11 @@ export class TextSurfaces {
 
   at(uri: DocumentUri | undefined): TextSurface | undefined {
     return uri === undefined ? undefined : this.surfaces.get(uri);
+  }
+
+  measureLongestLine(uri: DocumentUri): number | undefined {
+    const text = this.at(uri)?.grid().text;
+    return text && measureLines(text).longestLine;
   }
 
   setTextSize(textSize: number): void {
@@ -77,18 +93,10 @@ export class TextSurfaces {
       label: name,
     });
     surface.setSpaceBelow(SPACE_BELOW_TEXT);
-    let longestLine = 0;
-    let isText = true;
-    for (let line = 1; line <= Math.min(text.lines, MAX_LINES_MEASURED); line++) {
-      const content = text.line(line).text;
-      longestLine = Math.max(longestLine, content.length);
-      isText &&= !content.includes("\0");
-    }
     this.surfaces.set(uri, {
       host,
       surface,
-      longestLine,
-      isText,
+      ...measureLines(text),
       grid: () => ({
         text: controller.text,
         lineHeight: lineHeightFor(this.textSize),

@@ -23,10 +23,11 @@ import type { FileStatus, JumpTarget } from "../session/open-file.ts";
 import { TextSurfaces } from "../session/text-surfaces.ts";
 import { Store } from "../shared/store.ts";
 import { Stage } from "../strip/stage.ts";
-import { widthSideBySide, type SheetContent } from "../strip/strip-layout.ts";
+import { widthOfText, widthSideBySide, type SheetContent } from "../strip/strip-layout.ts";
 import {
   EMPTY_STRIP,
   activate,
+  addSheet,
   closeSheet,
   keep,
   moveSheet,
@@ -198,11 +199,11 @@ export class DeskWindow {
   }
 
   openFileDialog(): Promise<void> {
-    return this.session.openFileDialog();
+    return this.attempt(() => this.bridge.openFileDialog());
   }
 
   createFile(): Promise<void> {
-    return this.session.createUntitled();
+    return this.attempt(() => this.bridge.createUntitled({}));
   }
 
   async openFolderDialog(): Promise<void> {
@@ -256,6 +257,13 @@ export class DeskWindow {
     this.strip.set(moveSheet(strip, uri, index + step));
     this.stage.relayout();
     this.stage.show(uri);
+  }
+
+  fitSheetToText(uri: DocumentUri): void {
+    const longestLine = this.surfaces.measureLongestLine(uri);
+    if (longestLine !== undefined) {
+      this.stage.setTextWidth(uri, widthOfText(longestLine, this.surfaces.columnWidth));
+    }
   }
 
   changeView(uri: DocumentUri, view: SheetView): void {
@@ -475,6 +483,7 @@ export class DeskWindow {
     const { shownScene } = this.state.get();
     return {
       view: sheet.view,
+      textWidth: sheet.textWidth,
       longestLine: text?.longestLine ?? 0,
       columnWidth: this.surfaces.columnWidth,
       lineCount: text?.grid().text.lines ?? 0,
@@ -587,7 +596,10 @@ export class DeskWindow {
   }
 
   private showSheet(uri: DocumentUri, view: SheetView): void {
-    const shown = showLoose(this.strip.get(), uri, view);
+    const strip = this.strip.get();
+    const shown = uri.startsWith("untitled:")
+      ? { strip: addSheet(strip, uri, view), replacedUri: undefined }
+      : showLoose(strip, uri, view);
     flushSync(() => this.strip.set(shown.strip));
     if (shown.replacedUri !== undefined) {
       this.letGoOf(shown.replacedUri);
@@ -605,9 +617,6 @@ export class DeskWindow {
     }
     if (!isNew) {
       return;
-    }
-    if (uri.startsWith("untitled:")) {
-      this.keepSheet(uri);
     }
     if (this.placeOfSavedFile !== undefined) {
       this.strip.set(moveSheet(keep(this.strip.get(), uri), uri, this.placeOfSavedFile));
