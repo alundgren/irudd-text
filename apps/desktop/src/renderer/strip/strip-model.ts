@@ -248,18 +248,6 @@ export function closeSheet(strip: StripState, uri: DocumentUri): StripState {
   };
 }
 
-export function replaceSheet(
-  strip: StripState,
-  oldUri: DocumentUri,
-  newUri: DocumentUri,
-): StripState {
-  if (sheetAt(strip, newUri)) {
-    return activate(closeSheet(strip, oldUri), newUri);
-  }
-  const replaced = changeSheet(strip, oldUri, (sheet) => ({ ...sheet, uri: newUri, loose: false }));
-  return strip.activeUri === oldUri ? { ...replaced, activeUri: newUri } : replaced;
-}
-
 export function stripAfterMove(strip: StripState, move: FileMove): StripState {
   return {
     sheets: strip.sheets.map((sheet) => ({ ...sheet, uri: uriAfterMove(sheet.uri, move) })),

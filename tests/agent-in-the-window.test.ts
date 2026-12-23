@@ -13,6 +13,8 @@ import { READY_WINDOW_SELECTOR, launchHiddenDesktopApp } from "../tools/hidden-d
 
 const STEP_TIMEOUT_MS = 8_000;
 const BAR_HEIGHT = 46;
+const ONE_PIXEL_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 let root: string;
 let app: ElectronApplication;
@@ -163,6 +165,24 @@ describe("an agent using the window", () => {
     await act({ kind: "close", uri: saved.uri });
     await act({ kind: "close", uri: first.uri });
     expect(await strip()).toEqual([["third.txt", undefined]]);
+  });
+
+  it("sees a picture as a picture, and keeps the search in a file that gets a new name", async () => {
+    const picture = path.join(root, "one", "dot.png");
+    await fs.writeFile(picture, Buffer.from(ONE_PIXEL_PNG, "base64"));
+    await ask("editor_open", { filePath: picture });
+    await sheet("dot.png").getByRole("img").waitFor();
+
+    const first = path.join(root, "one", "first.txt");
+    const { file } = (await ask("editor_open", { filePath: first })) as { file: { uri: string } };
+    await ask("window_act", { action: { kind: "find", uri: file.uri, text: "beta" } });
+    await ask("entry_rename", { path: first, name: "renamed.txt" });
+    const search = sheet("renamed.txt").getByRole("textbox", { name: "Find in this file" });
+    expect(await search.inputValue()).toBe("beta");
+    await ask("window_act", { action: { kind: "close", uri: file.uri } });
+    await ask("editor_open", { filePath: path.join(root, "one", "renamed.txt") });
+    await sheet("renamed.txt").waitFor();
+    expect(await search.count()).toBe(0);
   });
 
   it("is told apart from no agent, and connecting one stays clear of the window's buttons", async () => {

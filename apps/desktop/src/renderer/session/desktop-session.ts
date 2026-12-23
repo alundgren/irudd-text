@@ -17,6 +17,7 @@ export interface DesktopSessionOptions {
   readonly onFileStatusChange?: ((status: FileStatus) => void) | undefined;
   readonly onShowAsked?: ((uri: DocumentUri, target: JumpTarget) => void) | undefined;
   readonly onFileShown?: ((uri: DocumentUri, target: JumpTarget | undefined) => void) | undefined;
+  readonly onFileSaved?: ((uri: DocumentUri, isDirty: boolean) => void) | undefined;
   readonly onFileClosed?: ((uri: DocumentUri) => void) | undefined;
   readonly onOtherEvent?: ((event: AuthorityEvent) => void) | undefined;
 }
@@ -239,5 +240,8 @@ export class DesktopSession {
     }
     this.loading.get(event.uri)?.eventsMeanwhile.push(event);
     this.files.get(event.uri)?.handleEvent(event);
+    if (event.kind === "buffer_saved") {
+      this.options.onFileSaved?.(event.uri, event.dirty);
+    }
   }
 }

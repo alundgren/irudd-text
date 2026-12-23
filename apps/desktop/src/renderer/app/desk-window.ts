@@ -20,7 +20,6 @@ import {
   type ChangeSet,
   type DocumentUri,
   type FileMove,
-  type SelectionRange,
 } from "@irudd-text/core";
 import { flushSync } from "react-dom";
 import type { DesktopBridge } from "../../ipc.contract.ts";
@@ -49,7 +48,6 @@ import {
   closeSheet,
   keep,
   pickSheets,
-  replaceSheet,
   setShare,
   setView,
   setWidth,
@@ -149,7 +147,7 @@ export class DeskWindow {
   private askedWhileRestoring:
     | { readonly uri: DocumentUri; readonly target: JumpTarget }
     | undefined;
-  private uriBeingNamed: DocumentUri | undefined;
+  private closeOnceSaved: { readonly uri: DocumentUri; readonly finish: () => void } | undefined;
   private earlier: readonly EarlierArrangement[] = [];
   private readonly pinching = new Pinch();
   private readonly scrolledTo = new Map<DocumentUri, ReadonlyMap<string, number>>();
@@ -192,6 +190,7 @@ export class DeskWindow {
       onFileStatusChange: (status) => this.fileStatusChanged(status),
       onShowAsked: (uri, target) => this.showWhenRestored(uri, target),
       onFileShown: (uri, target) => this.fileShown(uri, target),
+      onFileSaved: (uri, isDirty) => this.fileSaved(uri, isDirty),
       onFileClosed: (uri) => this.fileClosed(uri),
       onOtherEvent: (event) => this.handleEvent(event),
     });
@@ -244,14 +243,18 @@ export class DeskWindow {
 
   openUri(uri: DocumentUri, target: JumpTarget = {}): Promise<void> {
     if (hasNoText(uri)) {
-      this.showSheet(uri, "preview");
-      this.session.makeActive(undefined);
+      this.showPicture(uri);
       return Promise.resolve();
     }
     if (this.session.fileAt(uri) || uri.startsWith("untitled:")) {
       return this.session.mountBuffer(uri, target);
     }
     return this.openPath(uri, target);
+  }
+
+  private showPicture(uri: DocumentUri): void {
+    this.showSheet(uri, "preview");
+    this.session.makeActive(undefined);
   }
 
   openFileDialog(): Promise<void> {
@@ -287,18 +290,13 @@ export class DeskWindow {
   }
 
   async openFolderDialog(): Promise<void> {
-    await this.attempt(async () => {
-      const folder = await this.bridge.openFolderDialog();
-      if (folder) {
-        await this.switchToFolder(folder);
-      }
-    });
+    await this.attempt(() => this.bridge.openFolderDialog());
+    await this.lastFolderSwitch;
   }
 
   async openFolder(folder: PersistedFolderRecord): Promise<void> {
-    await this.attempt(async () => {
-      await this.switchToFolder(await this.bridge.openFolder({ path: folder.rootPath }));
-    });
+    await this.attempt(() => this.bridge.openFolder({ path: folder.rootPath }));
+    await this.lastFolderSwitch;
   }
 
   async listFolderFiles(): Promise<void> {
@@ -443,12 +441,26 @@ export class DeskWindow {
   }
 
   async saveAndClose(uri: DocumentUri): Promise<void> {
-    const file = this.session.fileAt(uri);
     this.state.patch({ closingUri: undefined });
-    const savedUri = await file?.save();
-    if (savedUri !== undefined && this.fileStatus.get().get(savedUri)?.dirty !== true) {
-      this.requestClose(savedUri);
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.closeOnceSaved = { uri, finish: resolve };
+    if ((await this.session.fileAt(uri)?.save()) === undefined) {
+      this.closeOnceSaved = undefined;
+      return;
     }
+    await promise;
+  }
+
+  private fileSaved(uri: DocumentUri, isDirty: boolean): void {
+    if (this.closeOnceSaved?.uri !== uri) {
+      return;
+    }
+    const { finish } = this.closeOnceSaved;
+    this.closeOnceSaved = undefined;
+    if (!isDirty) {
+      this.requestClose(uri);
+    }
+    finish();
   }
 
   throwAway(uri: DocumentUri): Promise<void> {
@@ -461,32 +473,10 @@ export class DeskWindow {
     if (uri === undefined) {
       return;
     }
-    this.uriBeingNamed = uri.startsWith("untitled:") ? uri : undefined;
-    const file = this.session.fileAt(uri);
-    const selection = file?.selection;
-    const savedUri = await file?.save();
-    this.uriBeingNamed = undefined;
-    if (savedUri !== undefined && savedUri !== uri) {
-      await this.goOnUnderName(uri, savedUri, selection);
-    }
-    const status = this.fileStatus.get().get(uri);
+    const savedUri = await this.session.fileAt(uri)?.save();
+    const status = this.fileStatus.get().get(savedUri ?? uri);
     if (status?.dirty && status.message && !status.hasDiskConflict) {
       this.reportProblem(status.message);
-    }
-  }
-
-  private async goOnUnderName(
-    uri: DocumentUri,
-    savedUri: DocumentUri,
-    selection: SelectionRange | undefined,
-  ): Promise<void> {
-    if (sheetAt(this.strip.get(), uri)) {
-      this.strip.set(replaceSheet(this.strip.get(), uri, savedUri));
-      this.stage.relayout();
-    }
-    const named = await this.session.load(savedUri);
-    if (selection) {
-      named?.select(selection);
     }
   }
 
@@ -538,7 +528,9 @@ export class DeskWindow {
     this.ownStrip = undefined;
     this.state.patch({ shownScene: undefined });
     if (own) {
+      const left = this.strip.get().sheets.filter(({ uri }) => !sheetAt(own, uri));
       this.showStrip(own);
+      left.forEach(({ uri }) => this.letGoOf(uri));
     }
   }
 
@@ -752,7 +744,7 @@ export class DeskWindow {
     await this.loadShownFiles();
     this.stage.startAt(active);
     if (activeUri !== undefined && !activeUri.startsWith("untitled:")) {
-      await this.session.mountBuffer(activeUri);
+      await this.showOpened(activeUri, {});
       return;
     }
     this.session.makeActive(active);
@@ -809,8 +801,16 @@ export class DeskWindow {
     if (this.restoresUnderWay > 0) {
       this.askedWhileRestoring = { uri, target };
     } else {
-      this.lastShown = this.session.mountBuffer(uri, target);
+      this.lastShown = this.showOpened(uri, target);
     }
+  }
+
+  private showOpened(uri: DocumentUri, target: JumpTarget): Promise<void> {
+    if (!hasNoText(uri)) {
+      return this.session.mountBuffer(uri, target);
+    }
+    this.showPicture(uri);
+    return this.bridge.leaveBuffer({ uri }).catch(() => undefined);
   }
 
   private restored(): void {
@@ -818,7 +818,7 @@ export class DeskWindow {
     const asked = this.askedWhileRestoring;
     if (this.restoresUnderWay === 0 && asked) {
       this.askedWhileRestoring = undefined;
-      this.lastShown = this.session.mountBuffer(asked.uri, asked.target);
+      this.showWhenRestored(asked.uri, asked.target);
     }
   }
 
@@ -888,11 +888,6 @@ export class DeskWindow {
   }
 
   private fileShown(uri: DocumentUri, target: JumpTarget | undefined): void {
-    if (this.uriBeingNamed !== undefined && !sheetAt(this.strip.get(), uri)) {
-      flushSync(() => {
-        this.strip.set(replaceSheet(this.strip.get(), this.uriBeingNamed ?? uri, uri));
-      });
-    }
     const goesToLine = target?.line !== undefined;
     this.showSheet(uri, goesToLine ? "text" : firstViewOf(uri));
     if (goesToLine && sheetAt(this.strip.get(), uri)?.view === "preview") {
@@ -903,7 +898,8 @@ export class DeskWindow {
 
   private fileClosed(uri: DocumentUri): void {
     this.forgetStatus(uri);
-    if (uri !== this.uriBeingNamed && sheetAt(this.strip.get(), uri)) {
+    this.find.sheetClosed(uri);
+    if (sheetAt(this.strip.get(), uri)) {
       this.strip.set(closeSheet(this.strip.get(), uri));
       this.stage.relayout();
       this.session.makeActive(this.strip.get().activeUri);
@@ -914,6 +910,7 @@ export class DeskWindow {
     const wasActive = this.strip.get().activeUri === uri;
     flushSync(() => this.strip.set(closeSheet(this.strip.get(), uri)));
     this.stage.relayout();
+    this.find.sheetClosed(uri);
     this.session.forget(uri);
     this.forgetStatus(uri);
     const { activeUri } = this.strip.get();
@@ -927,6 +924,7 @@ export class DeskWindow {
 
   private letGoOf(uri: DocumentUri): void {
     if (!hasNoText(uri)) {
+      this.find.sheetClosed(uri);
       this.session.forget(uri);
       this.forgetStatus(uri);
       void this.bridge.leaveBuffer({ uri }).catch(() => undefined);
@@ -1011,7 +1009,12 @@ export class DeskWindow {
         }),
       ),
     );
+    this.closeOnceSaved = this.closeOnceSaved && {
+      ...this.closeOnceSaved,
+      uri: uriAfterMove(this.closeOnceSaved.uri, move),
+    };
     this.glass.entryMoved(move);
+    this.find.entryMoved(move);
     this.ownStrip = this.ownStrip && stripAfterMove(this.ownStrip, move);
     this.earlier = this.earlier.map(({ strip, movedUri }) => ({
       strip: stripAfterMove(strip, move),

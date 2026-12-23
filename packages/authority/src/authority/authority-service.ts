@@ -16,6 +16,7 @@ import {
   createSelection,
   isDirty,
   isInFolder,
+  markDocumentSavedAt,
   replaceTextWithDiskContent,
   resolveDiskConflictKeepBuffer,
   resolveDiskConflictReload,
@@ -131,6 +132,16 @@ function bufferNotOpen(uri: DocumentUri): AuthorityError {
 
 function directoryKey(directoryPath: string): string {
   return comparablePath(canonicalizeFilePath(directoryPath));
+}
+
+function describeOpened(
+  state: DocumentState,
+  {
+    selection = createSelection(0, 0),
+    recoveredFromStore = false,
+  }: { readonly selection?: SelectionRange; readonly recoveredFromStore?: boolean } = {},
+): OpenFileResult {
+  return { ...summarizeBuffer(state), recoveredFromStore, selection };
 }
 
 const resolveFileTarget = Effect.fnUntraced(function* (
@@ -251,7 +262,8 @@ export class AuthorityService {
     this.desk = new Desk({
       store: new DeskStore(this.database),
       emit: (event) => this.emit(event),
-      openForAgent: async (filePath) => (await this.openFile(filePath, { activate: false })).uri,
+      openForAgent: async (actorId, filePath) =>
+        (await this.openFileAs(actorId, filePath, { activate: false })).uri,
       getText: (uri) => this.buffers.get(uri)?.text,
       listFolders: () => [...this.folders.values()],
     });
@@ -281,6 +293,7 @@ export class AuthorityService {
     };
     this.folderStore.upsertFolder(record);
     this.folders.set(record.folderId, record);
+    this.desk.folderOpened(record.folderId);
     this.emit({ kind: "folder_opened", folder: record });
     return record;
   }
@@ -618,12 +631,8 @@ export class AuthorityService {
       this.buffers.set(uri, state);
     }
 
-    const shouldActivate = options?.activate !== false;
-    if (shouldActivate) {
+    if (options?.activate !== false) {
       this.activeUri = uri;
-    }
-
-    if (shouldActivate) {
       this.emit({
         kind: "active_buffer_changed",
         uri,
@@ -632,16 +641,7 @@ export class AuthorityService {
       });
     }
 
-    return {
-      uri,
-      loadId: state.loadId,
-      rev: state.rev,
-      lineCount: state.text.lines,
-      dirty: isDirty(state),
-      readOnly: state.readOnly,
-      recoveredFromStore: loaded.recoveredFromStore,
-      selection,
-    };
+    return describeOpened(state, { selection, recoveredFromStore: loaded.recoveredFromStore });
   }
 
   createUntitled(initialContent = ""): OpenFileResult {
@@ -655,18 +655,8 @@ export class AuthorityService {
     this.buffers.set(uri, state);
     this.activeUri = uri;
     this.persistBuffer(state);
-    const selection = createSelection(0, 0);
     this.emit({ kind: "active_buffer_changed", uri });
-    return {
-      uri,
-      loadId: state.loadId,
-      rev: state.rev,
-      lineCount: state.text.lines,
-      dirty: isDirty(state),
-      readOnly: state.readOnly,
-      recoveredFromStore: false,
-      selection,
-    };
+    return describeOpened(state);
   }
 
   closeBuffer(uri: DocumentUri): void {
@@ -675,11 +665,21 @@ export class AuthorityService {
     this.buffers.delete(canonicalUri);
     this.store.deleteRecoveryBuffer(canonicalUri);
     this.agentsUsingBuffer.delete(canonicalUri);
+    this.forgetEarlierUrisOf(canonicalUri);
     this.desk.saveMovedPlaces(canonicalUri);
     if (this.activeUri === canonicalUri) {
       this.activeUri = this.buffers.keys().next().value;
     }
     this.emit({ kind: "buffer_closed", uri: canonicalUri });
+  }
+
+  private forgetEarlierUrisOf(uri: DocumentUri): void {
+    for (const [earlier, movedUri] of this.movedUris) {
+      if (movedUri === uri) {
+        this.movedUris.delete(earlier);
+        this.forgetEarlierUrisOf(earlier);
+      }
+    }
   }
 
   leaveBuffer(uri: DocumentUri): void {
@@ -726,14 +726,14 @@ export class AuthorityService {
         Effect.tap((filePath) => (mayReplace ? Effect.void : requireNothingAt(filePath))),
         Effect.flatMap((filePath) => this.writeUntitledTo(uri, filePath)),
       ),
-    ).then((filePath) => this.openFile(filePath));
+    );
   }
 
   private readonly writeUntitledTo = Effect.fnUntraced(function* (
     this: AuthorityService,
     uri: DocumentUri,
     filePath: string,
-  ): Effect.fn.Return<string, AuthorityError> {
+  ): Effect.fn.Return<OpenFileResult, AuthorityError> {
     const targetUri = filePathToDocumentUri(filePath);
     let writtenRev: number | undefined;
     for (;;) {
@@ -748,9 +748,10 @@ export class AuthorityService {
         return yield* bufferNotOpen(uri);
       }
       if (state.rev === writtenRev) {
-        this.store.deleteRecoveryBuffer(targetUri);
-        this.closeBuffer(uri);
-        return filePath;
+        this.followMove({ from: uri, to: targetUri });
+        const named = markDocumentSavedAt({ ...state, uri: targetUri }, state.text);
+        this.recordSaved(named, filePath);
+        return describeOpened(named);
       }
       writtenRev = state.rev;
       yield* writeDiskFileAtomic(
@@ -1103,6 +1104,7 @@ export class AuthorityService {
       Effect.andThen(loadInitialFileState(this.store, this.diskFiles, uri, filePath)),
       Effect.tap((loaded) =>
         Effect.sync(() => {
+          this.movedUris.delete(uri);
           this.buffers.set(uri, loaded.state);
           persistDocumentRecovery(this.store, loaded.state);
           this.desk.fileLoaded(uri, loaded.state.text);
@@ -1143,19 +1145,17 @@ export class AuthorityService {
         persistDocumentRecovery(this.store, conflicted);
         this.emit({ kind: "disk_conflict", uri, detectedAtMs });
       },
-      onSavedState: (updatedState) => {
-        this.startWatchingFile(uri, filePath);
-        this.buffers.set(uri, updatedState);
-        persistDocumentRecovery(this.store, updatedState);
-        this.desk.saveMovedPlaces(uri);
-        this.emit({
-          kind: "buffer_saved",
-          uri,
-          rev: updatedState.rev,
-          dirty: isDirty(updatedState),
-        });
-      },
+      onSavedState: (updatedState) => this.recordSaved(updatedState, filePath),
     });
+  }
+
+  private recordSaved(state: DocumentState, filePath: string): void {
+    const { uri, rev } = state;
+    this.startWatchingFile(uri, filePath);
+    this.buffers.set(uri, state);
+    persistDocumentRecovery(this.store, state);
+    this.desk.saveMovedPlaces(uri);
+    this.emit({ kind: "buffer_saved", uri, rev, dirty: isDirty(state) });
   }
 
   private readonly performDiskSync = Effect.fnUntraced(function* (

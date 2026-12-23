@@ -485,7 +485,7 @@ describe("Electron 46 desktop shell E2E", () => {
       await fresh.waitFor({ state: "detached" });
       expect(await fs.readFile(savedPath, "utf8")).toBe("fresh text");
       expect(await sheetOf(page, "sum.ts").count()).toBe(1);
-      expect(await sheetOf(page, "fresh.txt").count()).toBe(0);
+      await sheetOf(page, "fresh.txt").waitFor({ state: "detached" });
     } finally {
       await mcp.close();
       agentClient.close();

@@ -47,19 +47,13 @@ function sendToRenderer<EventName extends ShellEventName>(
   }
 }
 
-async function openFolderFromEnvironment(host: AuthorityHost, folderPath: string): Promise<void> {
-  const { folderId } = await host.client.call("openFolder", { path: folderPath });
-  const strip = await host.client.call("loadStrip", { folderId });
-  await host.client.call("saveStrip", strip ?? { folderId, sheets: [], drafts: [] });
-}
-
 async function openFromEnvironment(host: AuthorityHost): Promise<void> {
   const reportFailure = (target: string) => (): void => {
     process.stderr.write(`Could not open: ${target}\n`);
   };
   const folderPath = process.env["IRUDD_OPEN_FOLDER"];
   if (folderPath) {
-    await openFolderFromEnvironment(host, folderPath).catch(reportFailure(folderPath));
+    await host.client.call("openFolder", { path: folderPath }).catch(reportFailure(folderPath));
   }
   const filePath = process.env["IRUDD_OPEN_FILE"];
   if (filePath) {

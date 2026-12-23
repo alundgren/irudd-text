@@ -34,6 +34,7 @@ const STRIPS: Readonly<Record<string, Strip>> = {
 };
 
 async function startWindowInFolderA() {
+  const left: DocumentUri[] = [];
   const saved = new Map<string | null, readonly DocumentUri[]>();
   let letSlowFileFail: () => void = () => undefined;
   let sendEvent: (event: AuthorityEvent) => void = () => undefined;
@@ -67,7 +68,11 @@ async function startWindowInFolderA() {
         totalEntries: 0,
         truncated: false,
       }),
-    openFolder: ({ path }) => Promise.resolve(folder(path.slice(1))),
+    openFolder: ({ path }) => {
+      const opened = folder(path.slice(1));
+      sendEvent({ kind: "folder_opened", folder: opened });
+      return Promise.resolve(opened);
+    },
     loadStrip: ({ folderId }) => Promise.resolve(STRIPS[folderId ?? ""] ?? null),
     saveStrip: ({ folderId, sheets }) => {
       saved.set(
@@ -81,7 +86,10 @@ async function startWindowInFolderA() {
       new Promise((_resolve, reject) => {
         letSlowFileFail = () => reject(new Error("gone"));
       }),
-    leaveBuffer: () => Promise.resolve(),
+    leaveBuffer: ({ uri }) => {
+      left.push(uri);
+      return Promise.resolve();
+    },
     onAuthorityEvent: (listener) => {
       sendEvent = listener;
       return () => undefined;
@@ -93,6 +101,7 @@ async function startWindowInFolderA() {
   return {
     desk,
     saved,
+    left,
     letSlowFileFail: () => letSlowFileFail(),
     sendEvent: (event: AuthorityEvent) => sendEvent(event),
     shownFiles: () => desk.strip.get().sheets.map((sheet) => sheet.uri),
@@ -142,6 +151,24 @@ describe("switching folders", () => {
 
     await desk.openFolder(folder("C"));
     expect(desk.fileStatus.get().has(UNSAVED_FILE)).toBe(false);
+  });
+
+  it("lets go of the files an agent laid out when the user goes back to their own", async () => {
+    const { desk, left, shownFiles } = await startWindowInFolderA();
+    const own = shownFiles();
+    const place = { uri: UNSAVED_FILE, anchor: { from: 0, to: 0 } };
+    desk.lookAtScene({
+      sceneId: "s",
+      title: "Two",
+      agentName: "helper",
+      shownAtMs: 0,
+      sheets: [{ place }],
+      pointers: [],
+    });
+    expect(shownFiles()).toEqual([UNSAVED_FILE]);
+    desk.backToOwnStrip();
+    expect(shownFiles()).toEqual(own);
+    expect(left).toEqual([UNSAVED_FILE]);
   });
 
   it("closes the answer card when its question is wiped", async () => {

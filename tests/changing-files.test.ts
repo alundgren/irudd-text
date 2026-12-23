@@ -142,6 +142,27 @@ describe("renaming", () => {
     expect(authority.getBufferSnapshot(renamed.uri)?.content).toBe("two one notes\n");
   });
 
+  it("frees the old address once the file is closed", async () => {
+    const opened = await authority.openFile(inFolder("notes.txt"));
+    const renamed = await authority.renameEntry(inFolder("notes.txt"), "plans.txt");
+    authority.closeBuffer(opened.uri);
+    await authority.openFile(renamed.path);
+    expect(authority.getBufferSnapshot(opened.uri)).toBeUndefined();
+  });
+
+  it("renames in the strips of all folders, also the ones that are not open", async () => {
+    const { uri } = await authority.openFile(inFolder("notes.txt"));
+    const { folderId } = await authority.openFolder(inFolder());
+    const sheets = [{ uri, view: "text" as const, loose: false }];
+    authority.desk.saveStrip({ folderId, sheets, activeUri: uri, drafts: [] });
+    await authority.openFolder(inFolder("src"));
+    const renamed = await authority.renameEntry(inFolder("notes.txt"), "plans.txt");
+    expect(authority.desk.loadStrip(folderId)).toMatchObject({
+      sheets: [{ uri: renamed.uri }],
+      activeUri: renamed.uri,
+    });
+  });
+
   it("changes only the case of a name, and refuses a taken one", async () => {
     await authority.renameEntry(inFolder("notes.txt"), "Notes.txt");
     expect(await fs.readdir(inFolder())).toContain("Notes.txt");
@@ -189,7 +210,7 @@ describe("deleting", () => {
 
   it("leaves the folder that is open in the window alone", async () => {
     const folder = await authority.openFolder(inFolder("src"));
-    authority.desk.saveStrip({ folderId: folder.folderId, sheets: [], drafts: [] });
+    expect(authority.desk.currentStrip?.folderId).toBe(folder.folderId);
     for (const target of [inFolder("src"), inFolder()]) {
       await expect(authority.deleteEntry(target)).rejects.toMatchObject({ code: "invalid_target" });
       await expect(authority.renameEntry(target, "x")).rejects.toMatchObject({

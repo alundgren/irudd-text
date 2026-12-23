@@ -80,7 +80,18 @@ describe("unsaved work after a restart", () => {
       const saved = await authority.saveUntitledAs(uri, filePath);
       expect(saved).toMatchObject({ recoveredFromStore: false, dirty: false });
       expect(authority.getBufferSnapshot(saved.uri)?.content).toBe("brand new\n");
-      expect(authority.getBufferSnapshot(uri)).toBeUndefined();
+      expect(authority.getEditorState().buffers.map((buffer) => buffer.uri)).toEqual([saved.uri]);
+    });
+  });
+
+  it("keeps undo when a new file gets its name", async () => {
+    await withAuthority(async (authority) => {
+      const { uri, loadId, rev } = authority.createUntitled("one\n");
+      const edits = [{ kind: "match" as const, oldText: "one", newText: "two" }];
+      authority.editBuffer({ uri, loadId, baseRev: rev, edits, actorId: "agent:a" });
+      const saved = await authority.saveUntitledAs(uri, path.join(root, "named.txt"));
+      authority.undo(saved.uri, "agent:a");
+      expect(authority.getBufferSnapshot(saved.uri)?.content).toBe("one\n");
     });
   });
 

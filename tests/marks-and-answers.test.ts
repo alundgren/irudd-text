@@ -315,12 +315,20 @@ describe("files leaving the strip", () => {
     expect(await human.call("getBufferSnapshot", { uri })).not.toBeNull();
   });
 
+  it("keeps a file open that an agent laid out", async () => {
+    await callTool(mcp, "strip_show", { title: "One", sheets: [{ filePath }], pointers: [] });
+    const { uri } = await human.call("openFile", { path: filePath, activate: false });
+    await human.call("leaveBuffer", { uri });
+    expect(await human.call("getBufferSnapshot", { uri })).not.toBeNull();
+  });
+
   it("saves a new file under the chosen path", async () => {
     const created = await human.call("createUntitled", { content: "draft" });
     const target = path.join(root, "draft.txt");
     const saved = await human.call("saveUntitledAs", { uri: created.uri, path: target });
     expect(await fs.readFile(target, "utf8")).toBe("draft");
     expect(saved.dirty).toBe(false);
-    expect(await human.call("getBufferSnapshot", { uri: created.uri })).toBeNull();
+    const { buffers } = await human.call("getEditorState", {});
+    expect(buffers.map(({ uri }) => uri)).toEqual([saved.uri]);
   });
 });

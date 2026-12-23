@@ -1,4 +1,4 @@
-import type { DocumentUri } from "@irudd-text/core";
+import { uriAfterMove, type DocumentUri, type FileMove } from "@irudd-text/core";
 import type { TextSpan } from "@irudd-text/editor-view";
 import type { TextSurfaces } from "../session/text-surfaces.ts";
 import { Store } from "../shared/store.ts";
@@ -48,6 +48,18 @@ export class FindInSheet {
       surface?.select(current);
     }
     surface?.focus();
+  }
+
+  sheetClosed(uri: DocumentUri): void {
+    const { uri: searched, wanted } = this.state.get();
+    if (searched === uri) {
+      this.state.set({ ...CLOSED, wanted });
+    }
+  }
+
+  entryMoved(move: FileMove): void {
+    const { uri } = this.state.get();
+    this.state.patch({ uri: uri && uriAfterMove(uri, move) });
   }
 
   look(wanted: string, startAt?: number): void {

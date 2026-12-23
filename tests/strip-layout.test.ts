@@ -6,7 +6,7 @@ import {
   addSheet,
   closeSheet,
   keep,
-  replaceSheet,
+  stripAfterMove,
   setWidth,
   sheetAt,
   showLoose,
@@ -117,8 +117,8 @@ describe("the sheets on the strip", () => {
   it("puts a newly saved file where its unnamed sheet lay", () => {
     const strip = activate(stripOf("a", "unnamed", "c"), uriOf("unnamed"));
 
-    expect(describeStrip(replaceSheet(strip, uriOf("unnamed"), uriOf("named")))).toBe("a named* c");
-    expect(describeStrip(replaceSheet(strip, uriOf("unnamed"), uriOf("c")))).toBe("a c*");
+    const move = { from: uriOf("unnamed"), to: uriOf("named") };
+    expect(describeStrip(stripAfterMove(strip, move))).toBe("a named* c");
   });
 });
 

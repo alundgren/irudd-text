@@ -103,12 +103,7 @@ export const OpenBufferSummarySchema = Schema.Struct({
 });
 
 export const OpenFileResultSchema = Schema.Struct({
-  uri: DocumentUriSchema,
-  loadId: Schema.String,
-  rev: Schema.Number,
-  lineCount: Schema.Number,
-  dirty: Schema.Boolean,
-  readOnly: Schema.Boolean,
+  ...OpenBufferSummarySchema.fields,
   recoveredFromStore: Schema.Boolean,
   selection: SelectionRangeSchema,
 });

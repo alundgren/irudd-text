@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { useDesk, useDeskState, useText } from "../app/desk-context.ts";
-import { previewKindOf } from "../files/file-names.ts";
+import { fileNameOf, previewKindOf } from "../files/file-names.ts";
 import { bindDrawing, type AboutDrawing } from "../glass/drawing.ts";
 import { MarkLayer } from "../glass/MarkLayer.tsx";
 import { lineOfAnchor, placeShape, type PlacedMark } from "../glass/mark-geometry.ts";
@@ -247,7 +247,7 @@ function PicturePane({ uri }: { readonly uri: DocumentUri }): ReactNode {
           <img
             className="picture"
             src={url}
-            alt=""
+            alt={fileNameOf(uri)}
             draggable={false}
             onLoad={(event) => {
               setWidth(event.currentTarget.width);

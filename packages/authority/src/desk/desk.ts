@@ -47,7 +47,7 @@ const MAX_AGENT_NAME_LENGTH = 40;
 export interface DeskOptions {
   readonly store: DeskStore;
   readonly emit: (event: AuthorityEvent) => void;
-  readonly openForAgent: (filePath: string) => Promise<DocumentUri>;
+  readonly openForAgent: (actorId: string, filePath: string) => Promise<DocumentUri>;
   readonly getText: (uri: DocumentUri) => Text | undefined;
   readonly listFolders: () => readonly PersistedFolderRecord[];
 }
@@ -131,14 +131,19 @@ export class Desk {
   }
 
   loadStrip(folderId: string | null): Strip | null {
-    this.strip = this.options.store.loadStrip(folderId);
-    return this.strip ?? null;
+    const stored = this.options.store.loadStrip(folderId);
+    this.strip = stored ?? { folderId, sheets: [], drafts: [] };
+    return stored ?? null;
+  }
+
+  folderOpened(folderId: string): void {
+    this.options.store.saveLastFolderId(folderId);
+    this.loadStrip(folderId);
   }
 
   saveStrip(strip: Strip): void {
     this.strip = strip;
     this.options.store.saveStrip(strip);
-    this.options.store.saveLastFolderId(strip.folderId);
   }
 
   saveSettings(settings: WindowSettings): void {
@@ -210,7 +215,7 @@ export class Desk {
     if (waiting) {
       this.claim(questionId, actorId);
     }
-    await this.openMarkedFiles(questionId);
+    await this.openMarkedFiles(questionId, actorId);
     const question = this.questions.get(questionId);
     return question ? this.describeForAgent(question) : null;
   }
@@ -224,7 +229,7 @@ export class Desk {
     this.requireQuestion(questionId);
     const places = await Promise.all(
       answersFromAgent.map(async ({ filePath, line, endLine }) =>
-        filePath === undefined ? undefined : this.findPlace({ filePath, line, endLine }),
+        filePath === undefined ? undefined : this.findPlace(actorId, { filePath, line, endLine }),
       ),
     );
     const question = this.requireQuestion(questionId);
@@ -262,14 +267,14 @@ export class Desk {
   async showScene(actorId: string, wanted: NewScene): Promise<string> {
     const sheets = await Promise.all(
       wanted.sheets.map(async (sheet) => ({
-        place: await this.findPlace(sheet),
+        place: await this.findPlace(actorId, sheet),
         ...(sheet.note === undefined ? {} : { note: sheet.note }),
       })),
     );
     const pointers = await Promise.all(
       wanted.pointers.map(async (pointer) => ({
-        from: await this.findPlace(pointer.from),
-        to: await this.findPlace(pointer.to),
+        from: await this.findPlace(actorId, pointer.from),
+        to: await this.findPlace(actorId, pointer.to),
         ...(pointer.label === undefined ? {} : { label: pointer.label }),
       })),
     );
@@ -343,9 +348,10 @@ export class Desk {
       }
     }
     this.scenes = this.scenes.map((scene) => moveScene(scene, follow));
-    if (this.strip) {
-      this.saveStrip(stripAfterMove(this.strip, move));
+    for (const strip of this.options.store.listStrips()) {
+      this.options.store.saveStrip(stripAfterMove(strip, move));
     }
+    this.strip = this.strip && stripAfterMove(this.strip, move);
   }
 
   saveMovedPlaces(uri: DocumentUri): void {
@@ -426,7 +432,7 @@ export class Desk {
     });
   }
 
-  private async openMarkedFiles(questionId: string): Promise<void> {
+  private async openMarkedFiles(questionId: string, actorId: string): Promise<void> {
     const uris = this.questions
       .get(questionId)
       ?.marks.flatMap((mark) => (mark.head ? [mark.uri, mark.head.uri] : [mark.uri]));
@@ -434,7 +440,7 @@ export class Desk {
       [...new Set(uris)]
         .map(documentUriToFilePath)
         .filter((filePath) => filePath !== undefined)
-        .map((filePath) => this.options.openForAgent(filePath).catch(() => undefined)),
+        .map((filePath) => this.options.openForAgent(actorId, filePath).catch(() => undefined)),
     );
   }
 
@@ -476,8 +482,8 @@ export class Desk {
     };
   }
 
-  private async findPlace(target: LineInFile): Promise<Place> {
-    const uri = await this.options.openForAgent(target.filePath);
+  private async findPlace(actorId: string, target: LineInFile): Promise<Place> {
+    const uri = await this.options.openForAgent(actorId, target.filePath);
     const text = this.options.getText(uri);
     if (!text) {
       return { uri: filePathToDocumentUri(target.filePath), anchor: { from: 0, to: 0 } };

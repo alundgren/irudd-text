@@ -42,6 +42,15 @@ export class DeskStore {
     return parseStored(StripSchema, this.readValue(stripKey(folderId)));
   }
 
+  listStrips(): readonly Strip[] {
+    const rows = this.database.sqlite
+      .prepare("SELECT value FROM window_state WHERE key = :key OR key LIKE :key || ':%'")
+      .all({ key: STRIP_WITHOUT_FOLDER_KEY }) as unknown as readonly { readonly value: string }[];
+    return rows
+      .map((row) => parseStored(StripSchema, row.value))
+      .filter((strip) => strip !== undefined);
+  }
+
   saveStrip(strip: Strip): void {
     this.writeValue(stripKey(strip.folderId), JSON.stringify(strip));
   }
@@ -55,11 +64,11 @@ export class DeskStore {
   }
 
   loadLastFolderId(): string | undefined {
-    return this.readValue(LAST_FOLDER_KEY) || undefined;
+    return this.readValue(LAST_FOLDER_KEY);
   }
 
-  saveLastFolderId(folderId: string | null): void {
-    this.writeValue(LAST_FOLDER_KEY, folderId ?? "");
+  saveLastFolderId(folderId: string): void {
+    this.writeValue(LAST_FOLDER_KEY, folderId);
   }
 
   listQuestions(): readonly Question[] {
