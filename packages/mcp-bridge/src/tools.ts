@@ -5,47 +5,37 @@ import * as Struct from "effect/Struct";
 import { McpServer, Tool, Toolkit } from "effect/ai";
 import type { DocumentUri } from "@irudd-text/core";
 import {
-  AuthorityError,
-  AuthorityUnavailableError,
   BufferReadResultSchema,
+  EntryOnDiskSchema,
   FolderRecordSchema,
   FolderSearchResultSchema,
+  MarkSchema,
   OpenBufferSummarySchema,
-  OpenFileResultSchema,
+  ReadDirectoryResultSchema,
+  SceneSchema,
+  StripSchema,
+  WindowSettingsSchema,
+  QuestionSchema,
   ViewportSnapshotSchema,
   type AuthorityIpcClient,
+  type AuthorityResult,
 } from "@irudd-text/authority";
+import { DESK_TOOLS, createDeskHandlers, introduceAgent } from "./desk-tools.ts";
+import { OpenedFileSchema, withoutSelection } from "./opened-file.ts";
+import { TEXT_TOOLS, createTextHandlers } from "./text-tools.ts";
+import { McpToolFailureSchema, toToolFailure } from "./tool-failure.ts";
+import { WINDOW_TOOLS, createWindowHandlers } from "./window-tools.ts";
 
-const ConflictRegionSchema = Schema.Struct({
-  startLine: Schema.Number,
-  endLine: Schema.Number,
-  currentText: Schema.String,
-  truncated: Schema.optionalKey(Schema.Boolean),
+const DEFAULT_DIRECTORY_READ_LIMIT = 500;
+
+const FileListSchema = Schema.Struct({
+  isShown: Schema.Boolean,
+  openFolders: Schema.Array(Schema.String),
 });
-
-export const McpToolFailureSchema = Schema.Struct({
-  code: Schema.String,
-  message: Schema.String,
-  currentLoadId: Schema.optionalKey(Schema.String),
-  currentRev: Schema.optionalKey(Schema.Number),
-  conflictRegion: Schema.optionalKey(ConflictRegionSchema),
-});
-
-type McpToolFailure = typeof McpToolFailureSchema.Type;
-
-function toToolFailure(error: unknown): McpToolFailure {
-  if (error instanceof AuthorityUnavailableError || error instanceof AuthorityError) {
-    return { code: error.code, message: error.message };
-  }
-  return {
-    code: "authority_error",
-    message: error instanceof Error ? error.message : String(error),
-  };
-}
 
 const EditorOpenTool = Tool.make("editor_open", {
   description:
-    "Open a local folder (or git worktree) and/or a file in irudd-text using absolute paths, optionally jumping to a 1-based line and column.",
+    "Open a local folder and/or a file in irudd-text using absolute paths, optionally at a 1-based line and column. Both open in the window right away, as when the user opens them. An opened folder fills the file list with what is directly in it; use file_list_show to bring the list into view or open folders in it.",
   parameters: Schema.Struct({
     folderPath: Schema.optionalKey(Schema.String),
     filePath: Schema.optionalKey(Schema.String),
@@ -54,14 +44,71 @@ const EditorOpenTool = Tool.make("editor_open", {
   }),
   success: Schema.Struct({
     folder: Schema.optionalKey(FolderRecordSchema),
-    file: Schema.optionalKey(OpenFileResultSchema.mapFields(Struct.omit(["selection"]))),
+    file: Schema.optionalKey(OpenedFileSchema),
   }),
   failure: McpToolFailureSchema,
 });
 
+const FileListShowTool = Tool.make("file_list_show", {
+  description:
+    "Show a file or folder in the file list (the file explorer) beside the open files. Brings the list into view if it is hidden, opens the folders above the path, scrolls to it, and opens (expands) the folder itself when it is one; isOpen false closes (collapses) it instead. Takes an absolute path: the folder open in the window, to show the list from its top, or anything inside it. To make another folder the open one, use editor_open. Returns the file list as it is afterwards.",
+  parameters: Schema.Struct({
+    path: Schema.String,
+    isOpen: Schema.optionalKey(Schema.Boolean),
+  }),
+  success: FileListSchema,
+  failure: McpToolFailureSchema,
+});
+
+const NewEntryParamsSchema = Schema.Struct({ folderPath: Schema.String, name: Schema.String });
+
+const FileCreateTool = Tool.make("file_create", {
+  description:
+    "Make a new empty file with this name in an existing folder, and open it in the window. Fails when the name is taken. Write into it with buffer_edit, using the loadId and rev returned here, and then buffer_save.",
+  parameters: NewEntryParamsSchema,
+  success: OpenedFileSchema,
+  failure: McpToolFailureSchema,
+});
+
+const FolderCreateTool = Tool.make("folder_create", {
+  description:
+    "Make a new empty folder with this name in an existing folder, and show it in the file list. Fails when the name is taken.",
+  parameters: NewEntryParamsSchema,
+  success: EntryOnDiskSchema,
+  failure: McpToolFailureSchema,
+});
+
+const EntryRenameTool = Tool.make("entry_rename", {
+  description:
+    "Give a file or folder a new name where it is. Prefer this over renaming it on disk yourself: open files keep their unsaved text, undo and marks. name is only the new name, not a path. Returns the new path and uri.",
+  parameters: Schema.Struct({ path: Schema.String, name: Schema.String }),
+  success: EntryOnDiskSchema,
+  failure: McpToolFailureSchema,
+});
+
+const EntryDeleteTool = Tool.make("entry_delete", {
+  description:
+    "Move a file or folder to the system trash, where the user can get it back. Files open in the window are closed, except ones with unsaved text, which stay open.",
+  parameters: Schema.Struct({ path: Schema.String }),
+  success: Schema.Struct({ deleted: Schema.Literal(true) }),
+  failure: McpToolFailureSchema,
+});
+
+const DirectoryReadTool = Tool.make("directory_read", {
+  description:
+    "Read the direct entries of a single local directory from the filesystem (directories first, sorted naturally, including dotfiles and empty directories). Never scans recursively. Returns one page of up to limit entries (500 by default). When nextCursor is present there are more entries: pass it back as cursor with the same path to read the next page. totalEntries counts the whole directory.",
+  parameters: Schema.Struct({
+    path: Schema.String,
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+    cursor: Schema.optionalKey(Schema.String),
+  }),
+  success: ReadDirectoryResultSchema,
+  failure: McpToolFailureSchema,
+}).annotate(Tool.Readonly, true);
+
 const FolderSearchTool = Tool.make("folder_search", {
   description:
-    "Search text in a folder, given as an absolute path, including the user's unsaved edits, which a search on disk misses. Skips ignored and binary files. The query is a single line of plain text and ignores case unless regex or caseSensitive is true. Returns the first match on each line with a 1-based line and column; very long lines are shortened around the match. truncated means there are more matches than limit (500 by default, 5000 at most). Pass a returned uri as filePath to editor_open to open it.",
+    "Search text across files in a folder, given as an absolute path, including the user's unsaved edits in open files. Searches all text files on disk (including dotfiles) and skips binary files. The query is a single line of plain text and ignores case unless regex or caseSensitive is true. Returns the first match on each line with a 1-based line and column; very long lines are shortened around the match. truncated means there are more matches than limit (500 by default, 5000 at most). Pass a returned uri as filePath to editor_open to open it.",
   parameters: Schema.Struct({
     folderPath: Schema.String,
     query: Schema.String,
@@ -109,7 +156,6 @@ const BufferEditTool = Tool.make("buffer_edit", {
   }),
   success: Schema.Struct({
     applied: Schema.Literal(true),
-    saved: Schema.Literal(false),
     rebased: Schema.Boolean,
     loadId: Schema.String,
     rev: Schema.Number,
@@ -136,26 +182,52 @@ const BufferSaveTool = Tool.make("buffer_save", {
 
 const EditorStateTool = Tool.make("editor_state", {
   description:
-    "Inspect open folders, open buffers, active buffer URI, and the attached window viewport snapshot (what the human currently sees on screen).",
+    "Everything there is to see in the editor: the open folder and all folders opened before, the file list (whether it is shown, and which folders are open in it, relative to the open folder, whose own contents are always listed), open buffers and the active buffer URI, the user's strip (the files laid side by side in their window, in order; a sheet with shareWithNext fills the window together with the one after it), the marks not sent yet, the questions sent with their answers, the strips agents have shown, the attached window viewport snapshot (the text the human currently sees on screen), and the window settings. window_look takes a picture of it all.",
   parameters: Tool.EmptyParams,
   success: Schema.Struct({
+    folder: Schema.optionalKey(FolderRecordSchema),
     folders: Schema.Array(FolderRecordSchema),
+    fileList: FileListSchema,
     buffers: Schema.Array(OpenBufferSummarySchema),
     activeUri: Schema.optionalKey(Schema.String),
     windowAttached: Schema.Boolean,
     viewport: Schema.optionalKey(ViewportSnapshotSchema),
+    strip: Schema.optionalKey(Schema.Array(StripSchema.fields.sheets.value)),
+    unsentMarks: Schema.Array(MarkSchema),
+    scenes: Schema.Array(SceneSchema),
+    questions: Schema.Array(QuestionSchema.mapFields(Struct.omit(["picturePaths"]))),
+    settings: Schema.NullOr(WindowSettingsSchema),
   }),
   failure: McpToolFailureSchema,
 }).annotate(Tool.Readonly, true);
 
 export const EditorMcpToolkit = Toolkit.make(
   EditorOpenTool,
+  FileListShowTool,
+  FileCreateTool,
+  FolderCreateTool,
+  EntryRenameTool,
+  EntryDeleteTool,
+  DirectoryReadTool,
   FolderSearchTool,
   BufferReadTool,
   BufferEditTool,
   BufferSaveTool,
   EditorStateTool,
+  ...TEXT_TOOLS,
+  ...WINDOW_TOOLS,
+  ...DESK_TOOLS,
 );
+
+async function readFileList(
+  client: AuthorityIpcClient,
+  { folder, settings }: Pick<AuthorityResult<"loadDesk">, "folder" | "settings">,
+): Promise<typeof FileListSchema.Type> {
+  return {
+    isShown: settings?.filesOpen ?? false,
+    openFolders: folder ? await client.call("getExpandedPaths", { folderId: folder.folderId }) : [],
+  };
+}
 
 function handleEditorOpen(
   client: AuthorityIpcClient,
@@ -187,19 +259,7 @@ function handleEditorOpen(
           : undefined;
         return {
           ...(folder ? { folder } : {}),
-          ...(file
-            ? {
-                file: {
-                  uri: file.uri,
-                  loadId: file.loadId,
-                  rev: file.rev,
-                  lineCount: file.lineCount,
-                  dirty: file.dirty,
-                  readOnly: file.readOnly,
-                  recoveredFromStore: file.recoveredFromStore,
-                },
-              }
-            : {}),
+          ...(file ? { file: withoutSelection(file) } : {}),
         };
       },
       catch: toToolFailure,
@@ -246,7 +306,6 @@ function handleBufferEdit(
     }
     return {
       applied: true as const,
-      saved: false as const,
       rebased: outcome.rebased,
       loadId: outcome.loadId ?? params.loadId,
       rev: outcome.rev,
@@ -258,8 +317,42 @@ function handleBufferEdit(
 export function createEditorMcpRegistrations(
   client: AuthorityIpcClient,
 ): Layer.Layer<never, never, McpServer.McpServer> {
+  const inTheWindow = <Result>(work: () => Promise<Result>) =>
+    introduceAgent(client).pipe(
+      Effect.andThen(Effect.tryPromise({ try: work, catch: toToolFailure })),
+    );
   const handlers = EditorMcpToolkit.toLayer({
-    editor_open: (params) => handleEditorOpen(client, params),
+    ...createTextHandlers(client),
+    ...createWindowHandlers(client),
+    ...createDeskHandlers(client),
+
+    editor_open: (params) =>
+      introduceAgent(client).pipe(Effect.andThen(handleEditorOpen(client, params))),
+
+    file_list_show: (params) =>
+      inTheWindow(async () => {
+        await client.call("showInFileList", params);
+        return readFileList(client, await client.call("loadDesk", {}));
+      }),
+
+    file_create: (params) =>
+      inTheWindow(async () => withoutSelection(await client.call("createFile", params))),
+
+    folder_create: (params) => inTheWindow(() => client.call("createFolder", params)),
+
+    entry_rename: (params) => inTheWindow(() => client.call("renameEntry", params)),
+
+    entry_delete: (params) =>
+      inTheWindow(async () => {
+        await client.call("deleteEntry", params);
+        return { deleted: true as const };
+      }),
+
+    directory_read: ({ path, limit = DEFAULT_DIRECTORY_READ_LIMIT, cursor }) =>
+      Effect.tryPromise({
+        try: (signal) => client.call("readDirectory", { path, limit, cursor }, { signal }),
+        catch: toToolFailure,
+      }),
 
     folder_search: ({ folderPath, ...search }) =>
       Effect.tryPromise({
@@ -305,11 +398,19 @@ export function createEditorMcpRegistrations(
       Effect.tryPromise({
         try: async () => {
           const snapshot = await client.call("getEditorState", {});
+          const { folder, questions, scenes, settings } = await client.call("loadDesk", {});
           return {
+            ...(folder ? { folder } : {}),
             folders: [...snapshot.folders],
+            fileList: await readFileList(client, { folder, settings }),
             buffers: [...snapshot.buffers],
             ...(snapshot.activeUri ? { activeUri: snapshot.activeUri } : {}),
             windowAttached: snapshot.windowAttached,
+            unsentMarks: [...(snapshot.strip?.drafts ?? [])],
+            scenes: [...scenes],
+            questions: questions.map(({ picturePaths: _paths, ...question }) => question),
+            settings,
+            ...(snapshot.strip ? { strip: snapshot.strip.sheets } : {}),
             ...(snapshot.viewport
               ? {
                   viewport: {

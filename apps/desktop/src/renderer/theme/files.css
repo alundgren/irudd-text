@@ -1,0 +1,260 @@
+.files-panel {
+  position: relative;
+  flex: none;
+  max-width: 70vw;
+  background: var(--list);
+  border-right: 1px solid rgb(0 0 0 / 0.45);
+  color: var(--list-ink);
+  z-index: 4;
+}
+
+.desk-row[data-close-up] > .files-panel {
+  display: none;
+}
+
+.files-edge {
+  position: absolute;
+  inset: 0 -5px 0 auto;
+  width: 10px;
+  cursor: ew-resize;
+  touch-action: none;
+  z-index: 1;
+}
+
+.files-edge:is(:hover, :active, :focus-visible) {
+  background: linear-gradient(var(--chosen), var(--chosen)) center / 3px 100% no-repeat;
+}
+
+.files-panel :focus-visible {
+  outline-offset: -2px;
+}
+
+.files-panel .files-edge:focus-visible {
+  outline: none;
+}
+
+.tree-area,
+.tree-place {
+  height: 100%;
+}
+
+.tree-place {
+  padding-top: 9px;
+}
+
+.tree-scroller {
+  position: relative;
+  height: 100%;
+  overflow: hidden auto;
+  overflow-anchor: none;
+}
+
+.tree-sticky {
+  position: sticky;
+  top: 0;
+  height: 0;
+  z-index: 1;
+}
+
+.tree-sticky .tree-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: var(--list);
+}
+
+.tree-sticky .tree-row:last-child {
+  box-shadow: 0 3px 5px -3px rgb(0 0 0 / 0.4);
+}
+
+.tree-spacer {
+  position: relative;
+  width: 100%;
+  overflow: clip;
+}
+
+.tree-viewport {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+}
+
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 27px;
+  padding-right: 10px;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.tree-row:hover,
+.tree-sticky .tree-row:hover {
+  background: color-mix(in srgb, #000 7%, var(--list));
+}
+
+.tree-row.is-parked {
+  position: absolute;
+  top: 0;
+  width: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tree-row-muted,
+.tree-row-error {
+  display: block;
+  line-height: 27px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tree-row-muted {
+  color: var(--soft);
+  font-style: italic;
+  cursor: default;
+}
+
+.tree-row-error {
+  color: var(--agent);
+}
+
+.tree-glyph {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 14px;
+}
+
+.tree-row[aria-expanded] .tree-glyph::before {
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 1.6px 1.6px 0 0;
+  rotate: 45deg;
+  translate: -1px 0;
+  content: "";
+}
+
+.tree-row[aria-expanded="true"] .tree-glyph::before {
+  rotate: 135deg;
+  translate: 0 -1px;
+}
+
+.tree-row.is-open {
+  color: var(--ink);
+  font-weight: 640;
+}
+
+.tree-row.is-open .tree-glyph::before {
+  width: 7px;
+  height: 9px;
+  border-radius: 1.5px;
+  background: var(--chosen);
+  content: "";
+}
+
+.tree-row.is-active,
+.tree-row.is-active:hover {
+  background: var(--chosen);
+  color: #fff;
+}
+
+.tree-row.is-active .tree-glyph::before {
+  background: #fff;
+}
+
+.tree-label {
+  container-type: inline-size;
+  display: flex;
+  flex: 1 1 0;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.tree-label-start {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.tree-label-end {
+  flex: none;
+  max-width: 80%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+}
+
+.tree-label-end-text {
+  direction: ltr;
+  unicode-bidi: isolate;
+  white-space: pre;
+}
+
+.tree-label-joined .tree-label-start {
+  color: var(--soft);
+}
+
+.tree-segment {
+  border-radius: 3px;
+}
+
+.tree-segment:hover {
+  background: rgb(0 0 0 / 0.1);
+}
+
+@container (max-width: 8em) {
+  .tree-label-end {
+    max-width: 65%;
+  }
+}
+
+@container (max-width: 3em) {
+  .tree-label-start:not(:only-child) {
+    display: none;
+  }
+
+  .tree-label-end {
+    max-width: 100%;
+  }
+}
+
+.tree-symlink {
+  flex: none;
+  margin-left: auto;
+  color: var(--soft);
+  font-size: 11px;
+}
+
+.files-empty {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 18px;
+}
+
+.take-off {
+  position: absolute;
+  inset: auto 8px 8px;
+  display: grid;
+  place-items: center;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--list) 80%, #000);
+  font-weight: 620;
+  text-align: center;
+  pointer-events: none;
+}
+
+.take-off[data-hit] {
+  inset: 0;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--gold) 45%, var(--list));
+  font-size: 15px;
+}

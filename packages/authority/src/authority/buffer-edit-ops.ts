@@ -39,7 +39,6 @@ export function applyStructuredEditToState(
     return {
       outcome: {
         applied: false,
-        saved: false,
         conflict: false,
         reloaded: true,
         rebased: false,
@@ -56,7 +55,6 @@ export function applyStructuredEditToState(
     return {
       outcome: {
         applied: false,
-        saved: false,
         conflict: false,
         rebased: false,
         loadId: state.loadId,
@@ -72,7 +70,6 @@ export function applyStructuredEditToState(
     return {
       outcome: {
         applied: false,
-        saved: false,
         conflict: false,
         rebased: false,
         loadId: state.loadId,
@@ -90,7 +87,6 @@ export function applyStructuredEditToState(
       return {
         outcome: {
           applied: true,
-          saved: false,
           conflict: false,
           rebased: false,
           loadId: state.loadId,
@@ -115,7 +111,6 @@ export function applyStructuredEditToState(
     return {
       outcome: {
         applied: false,
-        saved: false,
         conflict: result.reason === "conflict",
         rebased: false,
         loadId: state.loadId,
@@ -132,7 +127,6 @@ export function applyStructuredEditToState(
     commit: result.commit,
     outcome: {
       applied: true,
-      saved: false,
       conflict: false,
       rebased: result.rebased,
       loadId: result.state.loadId,
@@ -167,7 +161,6 @@ export function applyRawChangesToState(
     return {
       outcome: {
         applied: false,
-        saved: false,
         conflict: result.reason === "conflict",
         rebased: false,
         rev: result.currentRev,
@@ -181,7 +174,6 @@ export function applyRawChangesToState(
     commit: result.commit,
     outcome: {
       applied: true,
-      saved: false,
       conflict: false,
       rebased: result.rebased,
       rev: result.state.rev,
@@ -200,7 +192,6 @@ export function applyUndoRedoToState(
     return {
       outcome: {
         applied: false,
-        saved: false,
         conflict: false,
         rebased: false,
         rev: state.rev,
@@ -214,7 +205,6 @@ export function applyUndoRedoToState(
     commit: result.commit,
     outcome: {
       applied: true,
-      saved: false,
       conflict: false,
       rebased: false,
       rev: result.state.rev,

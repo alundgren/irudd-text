@@ -179,15 +179,16 @@ describe("authority save races, conflicts, encoding, and canonical paths", () =>
     }
   });
 
-  it("restores dirty untitled buffers across restarts and handles empty non-git folders", async () => {
+  it("restores dirty untitled buffers across restarts and reads empty folders directly", async () => {
     const root = await makeTempDir("irudd-untitled-");
     const stateDir = path.join(root, "state");
     const emptyFolder = path.join(root, "empty");
     await fs.mkdir(emptyFolder, { recursive: true });
 
     const first = new AuthorityService({ stateDir, enableDiskWatcher: false });
-    const files = await first.listFolderFiles(emptyFolder);
-    expect(files).toEqual([]);
+    const listing = await first.folders.readDirectory(emptyFolder);
+    expect(listing.entries).toEqual([]);
+    expect(listing.truncated).toBe(false);
     const note = first.createUntitled("precious unsaved notes");
     await first.close();
 

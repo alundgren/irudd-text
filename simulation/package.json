@@ -8,6 +8,7 @@
     "@irudd-text/core": "workspace:*",
     "@irudd-text/desktop": "workspace:*",
     "@irudd-text/editor-view": "workspace:*",
+    "@irudd-text/mcp-bridge": "workspace:*",
     "vite-plus": "catalog:"
   },
   "devDependencies": {

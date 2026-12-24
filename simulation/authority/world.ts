@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { AuthorityService, type AuthorityEvent } from "@irudd-text/authority";
-import { createSelection, HUMAN_ACTOR_ID, type DocumentUri } from "@irudd-text/core";
+import { createSelection, HUMAN_ACTOR_ID } from "@irudd-text/core";
 import { describeFailure, quote, requireRule } from "../engine/rules.ts";
 import { startSimulatedClock, type SimulatedClock } from "../fakes/simulated-clock.ts";
 import {
@@ -63,15 +63,6 @@ class AuthorityWorld {
   private nextClientEditNumber = 1;
   private historyActionInProgress: HistoryActionInProgress | undefined;
   private failureInsideEvent: unknown;
-  private readonly openedContentByUri = new Map<
-    DocumentUri,
-    {
-      readonly loadId: string;
-      readonly rev: number;
-      readonly content: string;
-      readonly readOnly: boolean;
-    }
-  >();
 
   private readonly root: string;
   private readonly files: readonly FileModel[];
@@ -181,15 +172,6 @@ class AuthorityWorld {
   }
 
   private followEvent(event: AuthorityEvent): void {
-    if (event.kind === "buffer_opened") {
-      this.openedContentByUri.set(event.buffer.uri, {
-        loadId: event.buffer.loadId,
-        rev: event.buffer.rev,
-        content: event.content,
-        readOnly: event.buffer.readOnly,
-      });
-      return;
-    }
     if (event.kind === "buffer_status_changed") {
       const model = this.files.find((file) => file.buffer?.uri === event.uri)?.buffer;
       if (model) {
@@ -282,19 +264,19 @@ class AuthorityWorld {
       );
       return;
     }
-    const opened = this.openedContentByUri.get(result.uri);
+    const opened = this.authority.getBufferSnapshot(result.uri);
     requireRule(
-      opened !== undefined && opened.loadId === result.loadId,
-      () => `Opening ${result.uri} did not announce the buffer.`,
+      opened !== undefined && opened.summary.loadId === result.loadId,
+      () => `${result.uri} was opened but is not among the open files.`,
     );
     recordOpened(
       file,
       {
         uri: result.uri,
         loadId: result.loadId,
-        rev: opened.rev,
+        rev: opened.summary.rev,
         content: opened.content,
-        readOnly: opened.readOnly,
+        readOnly: opened.summary.readOnly,
         recoveredFromStore: result.recoveredFromStore === true,
       },
       disk.text,

@@ -1,15 +1,21 @@
 import {
   RopeText,
   createChangeSet,
+  uriAfterMove,
   type DocumentUri,
+  type FileMove,
   type LineEnding,
   type Text,
   type TextChange,
 } from "@irudd-text/core";
-import type { UnsavedWork } from "../ipc/authority-api.ts";
 import type { StateDatabase } from "./state-database.ts";
 
 const MAX_EDITS_BEFORE_MERGE = 5_000;
+
+export interface UnsavedRecord {
+  readonly uri: DocumentUri;
+  readonly unsavedSinceMs: number;
+}
 
 export interface PersistedRecoveryBuffer {
   readonly uri: DocumentUri;
@@ -110,7 +116,7 @@ export class RecoveryStore {
     return rows.map((row) => this.mapBufferRow(row));
   }
 
-  listUnsavedWork(): readonly UnsavedWork[] {
+  listUnsavedWork(): readonly UnsavedRecord[] {
     const rows = this.database.sqlite
       .prepare(
         "SELECT uri, updated_at_ms FROM recovery_buffers WHERE dirty = 1 ORDER BY updated_at_ms ASC",
@@ -122,12 +128,39 @@ export class RecoveryStore {
     }));
   }
 
+  moveRecoveryBuffers(move: FileMove): void {
+    this.database.runInTransaction(() => {
+      for (const { uri } of this.listUnsavedWork()) {
+        const movedUri = uriAfterMove(uri, move);
+        if (movedUri !== uri) {
+          this.moveRecoveryBuffer(uri, movedUri);
+        }
+      }
+    });
+  }
+
+  private moveRecoveryBuffer(uri: DocumentUri, movedUri: DocumentUri): void {
+    this.deleteRows(movedUri);
+    for (const table of ["recovery_buffers", "recovery_edits"]) {
+      this.database.sqlite
+        .prepare(`UPDATE ${table} SET uri = :movedUri WHERE uri = :uri`)
+        .run({ uri, movedUri });
+    }
+    const lastRecordedRev = this.lastRecordedRevs.get(uri);
+    this.lastRecordedRevs.delete(uri);
+    if (lastRecordedRev !== undefined) {
+      this.lastRecordedRevs.set(movedUri, lastRecordedRev);
+    }
+  }
+
   deleteRecoveryBuffer(uri: DocumentUri): void {
     this.lastRecordedRevs.delete(uri);
-    this.database.runInTransaction(() => {
-      this.database.sqlite.prepare("DELETE FROM recovery_buffers WHERE uri = :uri").run({ uri });
-      this.deleteRecoveryEdits(uri);
-    });
+    this.database.runInTransaction(() => this.deleteRows(uri));
+  }
+
+  private deleteRows(uri: DocumentUri): void {
+    this.database.sqlite.prepare("DELETE FROM recovery_buffers WHERE uri = :uri").run({ uri });
+    this.deleteRecoveryEdits(uri);
   }
 
   private mergePiledUpEdits(): void {

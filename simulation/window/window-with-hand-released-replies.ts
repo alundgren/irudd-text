@@ -1,9 +1,8 @@
 import type { AuthorityEvent, BufferSnapshot, EditorStateSnapshot } from "@irudd-text/authority";
-import type { DocumentUri } from "@irudd-text/core";
+import type { DocumentUri, SelectionRange } from "@irudd-text/core";
 import type { DesktopBridge } from "@irudd-text/desktop/src/ipc.contract.ts";
-import type { DesktopSessionStatus } from "@irudd-text/desktop/src/renderer/desktop-session.ts";
 import { waitForPendingWork } from "../engine/delivery-scheduler.ts";
-import { HeadlessWindow } from "./headless-window.ts";
+import { HeadlessWindow, type ShownFileStatus } from "./headless-window.ts";
 
 export const FILE_A: DocumentUri = "file:///workspace/a.txt";
 export const FILE_B: DocumentUri = "file:///workspace/b.txt";
@@ -51,15 +50,18 @@ export interface WindowWithHandReleasedReplies {
     requestNumber: number,
     options?: SnapshotOptions,
   ) => Promise<void>;
+  readonly failSnapshotRequest: (requestNumber: number, reason: string) => Promise<void>;
   readonly startShowingFileA: () => Promise<void>;
-  readonly status: () => DesktopSessionStatus;
+  readonly status: () => ShownFileStatus;
   readonly editorText: () => string;
+  readonly selection: () => SelectionRange;
 }
 
 export function startWindowWithHandReleasedReplies(): WindowWithHandReleasedReplies {
   const snapshotRequests: {
     readonly uri: DocumentUri;
     readonly reply: (snapshot: BufferSnapshot) => void;
+    readonly fail: (error: Error) => void;
   }[] = [];
   let releaseEditorState: (state: EditorStateSnapshot) => void = () => undefined;
   let sendEvent: (event: AuthorityEvent) => void = () => undefined;
@@ -71,8 +73,8 @@ export function startWindowWithHandReleasedReplies(): WindowWithHandReleasedRepl
         releaseEditorState = resolve;
       }),
     getBufferSnapshot: ({ uri }) =>
-      new Promise((resolve) => {
-        snapshotRequests.push({ uri, reply: resolve });
+      new Promise((resolve, reject) => {
+        snapshotRequests.push({ uri, reply: resolve, fail: reject });
       }),
     updateSelection: () => Promise.resolve(),
     updateViewport: () => Promise.resolve(),
@@ -80,13 +82,12 @@ export function startWindowWithHandReleasedReplies(): WindowWithHandReleasedRepl
       sendEvent = listener;
       return () => undefined;
     },
-    onMenuAction: () => () => undefined,
     onAuthorityLost: () => () => undefined,
   };
   const window = new HeadlessWindow({ bridge: bridge as DesktopBridge });
 
   const start = async (): Promise<void> => {
-    starting = window.session.init();
+    starting = window.showActiveFile();
     await waitForPendingWork();
   };
   const replyWithEditorState = async (activeUri: DocumentUri): Promise<void> => {
@@ -99,6 +100,10 @@ export function startWindowWithHandReleasedReplies(): WindowWithHandReleasedRepl
   ): Promise<void> => {
     const request = snapshotRequests[requestNumber - 1]!;
     request.reply(snapshotOf(request.uri, options));
+    await waitForPendingWork();
+  };
+  const failSnapshotRequest = async (requestNumber: number, reason: string): Promise<void> => {
+    snapshotRequests[requestNumber - 1]!.fail(new Error(reason));
     await waitForPendingWork();
   };
 
@@ -114,13 +119,15 @@ export function startWindowWithHandReleasedReplies(): WindowWithHandReleasedRepl
     },
     replyWithEditorState,
     replyToSnapshotRequest,
+    failSnapshotRequest,
     startShowingFileA: async () => {
       await start();
       await replyWithEditorState(FILE_A);
       await replyToSnapshotRequest(1);
       await starting;
     },
-    status: () => window.requireStatus(),
+    status: () => window.status,
     editorText: () => window.requireController().text.toString(),
+    selection: () => window.requireController().selection,
   };
 }

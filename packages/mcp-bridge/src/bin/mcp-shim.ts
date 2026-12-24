@@ -1,9 +1,19 @@
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
-import { resolveLocalIpcEndpoint } from "@irudd-text/authority";
+import { resolveLocalIpcEndpoint, type AuthorityIpcClient } from "@irudd-text/authority";
 import { NodeStdioLayer } from "../node-stdio.ts";
 import { createMcpStdioServerLayer } from "../server.ts";
+
+const RECONNECT_EVERY_MS = 3_000;
+
+function keepConnected(client: AuthorityIpcClient): NodeJS.Timeout {
+  const connect = (): void => {
+    void client.connect().catch(() => undefined);
+  };
+  connect();
+  return setInterval(connect, RECONNECT_EVERY_MS).unref();
+}
 
 async function main(): Promise<void> {
   const endpoint = resolveLocalIpcEndpoint({
@@ -24,9 +34,11 @@ async function main(): Promise<void> {
       Layer.provide(Layer.succeed(Logger.LogToStderr, true)),
     ),
   );
+  const reconnectTimer = keepConnected(client);
   try {
     await Effect.runPromise(runnable);
   } finally {
+    clearInterval(reconnectTimer);
     client.close();
   }
 }

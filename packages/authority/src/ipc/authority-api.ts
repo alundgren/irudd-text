@@ -1,7 +1,19 @@
 import * as Schema from "effect/Schema";
 import type { ActorId } from "@irudd-text/core";
 import type { AuthorityService } from "../authority/authority-service.ts";
-import { isDocumentUri } from "../fs/uri.ts";
+import {
+  AgentPresenceSchema,
+  AnswerFromAgentSchema,
+  DocumentUriSchema,
+  NewQuestionSchema,
+  NewSceneSchema,
+  QuestionForAgentSchema,
+  QuestionSchema,
+  SceneSchema,
+  StripSchema,
+  WindowSettingsSchema,
+} from "../desk/desk-schemas.ts";
+import { WindowActionSchema, WindowOutcomeSchema } from "../window/window-actions.ts";
 
 export interface AuthorityCall<Params, Result> {
   readonly params: Schema.Decoder<Params>;
@@ -11,6 +23,7 @@ export interface AuthorityCall<Params, Result> {
     authority: AuthorityService,
     params: Params,
     actorId: ActorId,
+    signal?: AbortSignal,
   ) => Result | Promise<Result>;
 }
 
@@ -20,9 +33,7 @@ function defineCall<Params, Result>(
   return call;
 }
 
-const DocumentUriSchema = Schema.String.pipe(
-  Schema.refine(isDocumentUri, { message: "Expected a document URI such as file:///folder/a.txt" }),
-);
+const MAX_SAVED_EXPANDED_PATHS = 5_000;
 
 const SelectionRangeSchema = Schema.Struct({
   anchor: Schema.Number,
@@ -49,9 +60,36 @@ export const FolderRecordSchema = Schema.Struct({
   folderId: Schema.String,
   rootUri: DocumentUriSchema,
   rootPath: Schema.String,
-  isGitRepo: Schema.Boolean,
-  isWorktree: Schema.Boolean,
   openedAtMs: Schema.Number,
+});
+
+export const DirectoryEntrySchema = Schema.Struct({
+  name: Schema.String,
+  path: Schema.String,
+  uri: DocumentUriSchema,
+  kind: Schema.Literals(["directory", "file", "other"]),
+  isSymlink: Schema.Boolean,
+});
+
+export const ReadDirectoryResultSchema = Schema.Struct({
+  path: Schema.String,
+  uri: DocumentUriSchema,
+  entries: Schema.Array(DirectoryEntrySchema),
+  totalEntries: Schema.Number,
+  truncated: Schema.Boolean,
+  nextCursor: Schema.optionalKey(Schema.String),
+});
+
+export const EntryOnDiskSchema = Schema.Struct({
+  path: Schema.String,
+  uri: DocumentUriSchema,
+});
+
+const NewEntryParamsSchema = Schema.Struct({ folderPath: Schema.String, name: Schema.String });
+
+export const FolderFilesSchema = Schema.Struct({
+  paths: Schema.Array(Schema.String),
+  truncated: Schema.Boolean,
 });
 
 export const OpenBufferSummarySchema = Schema.Struct({
@@ -65,12 +103,7 @@ export const OpenBufferSummarySchema = Schema.Struct({
 });
 
 export const OpenFileResultSchema = Schema.Struct({
-  uri: DocumentUriSchema,
-  loadId: Schema.String,
-  rev: Schema.Number,
-  lineCount: Schema.Number,
-  dirty: Schema.Boolean,
-  readOnly: Schema.Boolean,
+  ...OpenBufferSummarySchema.fields,
   recoveredFromStore: Schema.Boolean,
   selection: SelectionRangeSchema,
 });
@@ -98,7 +131,6 @@ export const BufferReadResultSchema = Schema.Struct({
 
 const BufferEditOutcomeSchema = Schema.Struct({
   applied: Schema.Boolean,
-  saved: Schema.Boolean,
   conflict: Schema.Boolean,
   reloaded: Schema.optional(Schema.Boolean),
   rebased: Schema.Boolean,
@@ -131,7 +163,20 @@ const EditorStateSnapshotSchema = Schema.Struct({
   activeUri: Schema.optional(DocumentUriSchema),
   windowAttached: Schema.Boolean,
   viewport: Schema.optional(ViewportSnapshotSchema),
+  strip: Schema.optional(StripSchema),
 });
+
+const DeskStateSchema = Schema.Struct({
+  settings: Schema.NullOr(WindowSettingsSchema),
+  folder: Schema.NullOr(FolderRecordSchema),
+  recentFolders: Schema.Array(FolderRecordSchema),
+  strip: Schema.NullOr(StripSchema),
+  questions: Schema.Array(QuestionSchema),
+  scenes: Schema.Array(SceneSchema),
+  presence: AgentPresenceSchema,
+});
+
+const QuestionParamsSchema = Schema.Struct({ questionId: Schema.String });
 
 const StructuredBufferEditSchema = Schema.Union([
   Schema.Struct({
@@ -146,9 +191,10 @@ const StructuredBufferEditSchema = Schema.Union([
   }),
 ]);
 
-const UnsavedWorkSchema = Schema.Struct({
+export const UnsavedWorkSchema = Schema.Struct({
   uri: DocumentUriSchema,
   unsavedSinceMs: Schema.Number,
+  isOpen: Schema.Boolean,
 });
 
 const FolderSearchParamsSchema = Schema.Struct({
@@ -174,6 +220,9 @@ export const FolderSearchResultSchema = Schema.Struct({
 const BufferParamsSchema = Schema.Struct({ uri: DocumentUriSchema });
 
 export type PersistedFolderRecord = typeof FolderRecordSchema.Type;
+export type FolderFiles = typeof FolderFilesSchema.Type;
+export type DirectoryEntry = typeof DirectoryEntrySchema.Type;
+export type ReadDirectoryResult = typeof ReadDirectoryResultSchema.Type;
 export type OpenBufferSummary = typeof OpenBufferSummarySchema.Type;
 export type OpenFileResult = typeof OpenFileResultSchema.Type;
 export type BufferSnapshot = typeof BufferSnapshotSchema.Type;
@@ -187,17 +236,103 @@ export type FolderSearchResult = typeof FolderSearchResultSchema.Type;
 export type FolderSearchMatch = FolderSearchResult["matches"][number];
 export type StructuredBufferEdit = typeof StructuredBufferEditSchema.Type;
 
+export const LONGEST_WAIT_MS = 8_000;
+
 const AUTHORITY_CALLS = {
   openFolder: defineCall({
     params: Schema.Struct({ path: Schema.String }),
     result: FolderRecordSchema,
-    run: (authority, { path }) => authority.openFolder(path),
+    run: ({ folders }, { path }) => folders.open(path),
+  }),
+  readDirectory: defineCall({
+    params: Schema.Struct({
+      path: Schema.String,
+      limit: Schema.optional(Schema.Number),
+      cursor: Schema.optional(Schema.String),
+    }),
+    result: ReadDirectoryResultSchema,
+    safeToRepeat: true,
+    run: ({ folders }, { path, ...options }, _actorId, signal) =>
+      folders.readDirectory(path, options, signal),
+  }),
+  createFile: defineCall({
+    params: NewEntryParamsSchema,
+    result: OpenFileResultSchema,
+    run: (authority, { folderPath, name }, actorId) =>
+      authority.createFile(folderPath, name, actorId),
+  }),
+  createFolder: defineCall({
+    params: NewEntryParamsSchema,
+    result: EntryOnDiskSchema,
+    run: (authority, { folderPath, name }) => authority.createFolder(folderPath, name),
+  }),
+  renameEntry: defineCall({
+    params: Schema.Struct({ path: Schema.String, name: Schema.String }),
+    result: EntryOnDiskSchema,
+    run: (authority, { path, name }) => authority.renameEntry(path, name),
+  }),
+  deleteEntry: defineCall({
+    params: Schema.Struct({ path: Schema.String }),
+    result: Schema.Void,
+    run: (authority, { path }) => authority.deleteEntry(path),
+  }),
+  showInFileList: defineCall({
+    params: Schema.Struct({ path: Schema.String, isOpen: Schema.optional(Schema.Boolean) }),
+    result: Schema.Void,
+    run: (authority, { path, isOpen }) => authority.showInFileList(path, isOpen),
+  }),
+  actInWindow: defineCall({
+    params: WindowActionSchema,
+    result: Schema.Void,
+    run: ({ window }, action) => window.act(action),
+  }),
+  takeWindowPicture: defineCall({
+    params: Schema.Struct({}),
+    result: Schema.String,
+    run: ({ window }) => window.takePicture(),
+  }),
+  windowAnswered: defineCall({
+    params: Schema.Struct({ requestId: Schema.String, outcome: WindowOutcomeSchema }),
+    result: Schema.Void,
+    run: ({ window }, { requestId, outcome }) => window.answered(requestId, outcome),
   }),
   listFolderFiles: defineCall({
     params: Schema.Struct({ path: Schema.String, limit: Schema.optional(Schema.Number) }),
+    result: FolderFilesSchema,
+    safeToRepeat: true,
+    run: ({ folders }, { path, limit }) => folders.listFolderFiles(path, limit),
+  }),
+  getExpandedPaths: defineCall({
+    params: Schema.Struct({ folderId: Schema.String }),
     result: Schema.Array(Schema.String),
     safeToRepeat: true,
-    run: (authority, { path, limit }) => authority.listFolderFiles(path, limit),
+    run: ({ folders }, { folderId }) => folders.getExpandedPaths(folderId),
+  }),
+  saveExpandedPaths: defineCall({
+    params: Schema.Struct({
+      folderId: Schema.String,
+      expandedPaths: Schema.Array(Schema.String).check(
+        Schema.isMaxLength(MAX_SAVED_EXPANDED_PATHS),
+      ),
+    }),
+    result: Schema.Void,
+    run: ({ folders }, { folderId, expandedPaths }) =>
+      folders.saveExpandedPaths(folderId, expandedPaths),
+  }),
+  watchDirectory: defineCall({
+    params: Schema.Struct({
+      path: Schema.String,
+      rootPath: Schema.optional(Schema.String),
+    }),
+    result: Schema.Struct({ path: Schema.String }),
+    safeToRepeat: true,
+    run: ({ folders }, { path, rootPath }) => folders.watchDirectory(path, rootPath),
+  }),
+  unwatchDirectory: defineCall({
+    params: Schema.Struct({ path: Schema.String }),
+    result: Schema.Void,
+    safeToRepeat: true,
+    run: ({ folders }, { path }) => folders.unwatchDirectory(path),
   }),
   searchFolder: defineCall({
     params: FolderSearchParamsSchema,
@@ -213,7 +348,7 @@ const AUTHORITY_CALLS = {
       activate: Schema.optional(Schema.Boolean),
     }),
     result: OpenFileResultSchema,
-    run: (authority, { path, ...options }) => authority.openFile(path, options),
+    run: (authority, { path, ...options }, actorId) => authority.openFileAs(actorId, path, options),
   }),
   createUntitled: defineCall({
     params: Schema.Struct({ content: Schema.optional(Schema.String) }),
@@ -224,6 +359,21 @@ const AUTHORITY_CALLS = {
     params: BufferParamsSchema,
     result: Schema.Void,
     run: (authority, { uri }) => authority.closeBuffer(uri),
+  }),
+  leaveBuffer: defineCall({
+    params: BufferParamsSchema,
+    result: Schema.Void,
+    run: (authority, { uri }) => authority.leaveBuffer(uri),
+  }),
+  saveUntitledAs: defineCall({
+    params: Schema.Struct({
+      uri: DocumentUriSchema,
+      path: Schema.String,
+      mayReplace: Schema.optional(Schema.Boolean),
+    }),
+    result: OpenFileResultSchema,
+    run: (authority, { uri, path, mayReplace }) =>
+      authority.saveUntitledAs(uri, path, { mayReplace }),
   }),
   listUnsavedWork: defineCall({
     params: Schema.Struct({}),
@@ -311,16 +461,90 @@ const AUTHORITY_CALLS = {
     result: Schema.Void,
     run: (authority, snapshot) => authority.updateViewport(snapshot),
   }),
-  detachWindow: defineCall({
-    params: Schema.Struct({}),
-    result: Schema.Void,
-    run: (authority) => authority.detachWindow(),
-  }),
   getEditorState: defineCall({
     params: Schema.Struct({}),
     result: EditorStateSnapshotSchema,
     safeToRepeat: true,
     run: (authority) => authority.getEditorState(),
+  }),
+  loadDesk: defineCall({
+    params: Schema.Struct({}),
+    result: DeskStateSchema,
+    safeToRepeat: true,
+    run: ({ desk }) => desk.load(),
+  }),
+  loadStrip: defineCall({
+    params: Schema.Struct({ folderId: Schema.NullOr(Schema.String) }),
+    result: Schema.NullOr(StripSchema),
+    safeToRepeat: true,
+    run: ({ desk }, { folderId }) => desk.loadStrip(folderId),
+  }),
+  saveStrip: defineCall({
+    params: StripSchema,
+    result: Schema.Void,
+    run: ({ desk }, strip) => desk.saveStrip(strip),
+  }),
+  saveSettings: defineCall({
+    params: WindowSettingsSchema,
+    result: Schema.Void,
+    run: ({ desk }, settings) => desk.saveSettings(settings),
+  }),
+  askQuestion: defineCall({
+    params: NewQuestionSchema,
+    result: QuestionSchema,
+    run: ({ desk }, question) => desk.askQuestion(question),
+  }),
+  askAgain: defineCall({
+    params: QuestionParamsSchema,
+    result: Schema.Void,
+    run: ({ desk }, { questionId }) => desk.askAgain(questionId),
+  }),
+  wipeQuestion: defineCall({
+    params: QuestionParamsSchema,
+    result: Schema.Void,
+    run: ({ desk }, { questionId }) => desk.wipeQuestion(questionId),
+  }),
+  wipeMarks: defineCall({
+    params: Schema.Struct({ questionId: Schema.String, markIds: Schema.Array(Schema.String) }),
+    result: Schema.Void,
+    run: ({ desk }, { questionId, markIds }) => desk.wipeMarks(questionId, markIds),
+  }),
+  wipeAnswer: defineCall({
+    params: Schema.Struct({ questionId: Schema.String, answerId: Schema.String }),
+    result: Schema.Void,
+    run: ({ desk }, { questionId, answerId }) => desk.wipeAnswer(questionId, answerId),
+  }),
+  removeScene: defineCall({
+    params: Schema.Struct({ sceneId: Schema.String }),
+    result: Schema.Void,
+    run: ({ desk }, { sceneId }) => desk.removeScene(sceneId),
+  }),
+  introduceAgent: defineCall({
+    params: Schema.Struct({ name: Schema.String }),
+    result: Schema.Void,
+    run: ({ desk }, { name }, actorId) => desk.agentIntroduced(actorId, name),
+  }),
+  takeQuestion: defineCall({
+    params: Schema.Struct({
+      waitMs: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: LONGEST_WAIT_MS })),
+    }),
+    result: Schema.NullOr(QuestionForAgentSchema),
+    run: ({ desk }, { waitMs }, actorId) => desk.takeQuestion(actorId, waitMs),
+  }),
+  answerQuestion: defineCall({
+    params: Schema.Struct({
+      questionId: Schema.String,
+      answers: Schema.Array(AnswerFromAgentSchema),
+      isDone: Schema.Boolean,
+    }),
+    result: Schema.Void,
+    run: ({ desk }, { questionId, answers, isDone }, actorId) =>
+      desk.answerQuestion(actorId, questionId, answers, isDone),
+  }),
+  showScene: defineCall({
+    params: NewSceneSchema,
+    result: Schema.String,
+    run: ({ desk }, scene, actorId) => desk.showScene(actorId, scene),
   }),
 };
 

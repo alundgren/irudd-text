@@ -1,8 +1,9 @@
-import { MENU_ACTION_ACCELERATORS, type MenuAction } from "../ipc.contract.ts";
+import { MENU_ACTION_ACCELERATORS, type MenuAction } from "./ipc.contract.ts";
 
 const PRIMARY_MODIFIER_TOKEN = "CmdOrCtrl";
 const SHIFT_MODIFIER_TOKEN = "Shift";
 const ACCELERATOR_SEPARATOR = "+";
+const PLUS_KEY_TOKEN = "plus";
 
 export type ShortcutPlatform = "mac" | "other";
 
@@ -26,7 +27,12 @@ function parseAccelerator(action: MenuAction, accelerator: string): ParsedShortc
   if (key === undefined || !tokens.includes(PRIMARY_MODIFIER_TOKEN)) {
     throw new Error(`Unsupported shortcut "${accelerator}" for menu action "${action}".`);
   }
-  return { action, key: key.toLowerCase(), needsShift: tokens.includes(SHIFT_MODIFIER_TOKEN) };
+  const pressedKey = key.toLowerCase();
+  return {
+    action,
+    key: pressedKey === PLUS_KEY_TOKEN ? ACCELERATOR_SEPARATOR : pressedKey,
+    needsShift: tokens.includes(SHIFT_MODIFIER_TOKEN),
+  };
 }
 
 const SHELL_SHORTCUTS: readonly ParsedShortcut[] = Object.entries(MENU_ACTION_ACCELERATORS).flatMap(

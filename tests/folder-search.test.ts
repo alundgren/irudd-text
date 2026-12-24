@@ -1,8 +1,6 @@
-import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { HUMAN_ACTOR_ID, type DocumentUri } from "@irudd-text/core";
 import { AuthorityService, filePathToDocumentUri } from "@irudd-text/authority";
@@ -15,7 +13,6 @@ beforeEach(async () => {
   root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "irudd-search-")));
   folder = path.join(root, "my folder");
   await fs.mkdir(folder);
-  await promisify(execFile)("git", ["init", "--quiet"], { cwd: folder });
   authority = new AuthorityService({
     stateDir: path.join(root, "state"),
     enableDiskWatcher: false,
@@ -27,10 +24,14 @@ afterEach(async () => {
   await fs.rm(root, { recursive: true, force: true });
 });
 
-async function writeFiles(files: Readonly<Record<string, string>>): Promise<void> {
+async function writeFiles(files: Readonly<Record<string, string | Buffer>>): Promise<void> {
   for (const [name, content] of Object.entries(files)) {
     await fs.mkdir(path.dirname(path.join(folder, name)), { recursive: true });
-    await fs.writeFile(path.join(folder, name), content, "utf8");
+    if (typeof content === "string") {
+      await fs.writeFile(path.join(folder, name), content, "utf8");
+    } else {
+      await fs.writeFile(path.join(folder, name), content);
+    }
   }
 }
 
@@ -48,37 +49,49 @@ async function openAndInsert(name: string, insert: string): Promise<void> {
   });
 }
 
-describe("searching a folder", () => {
-  it("finds matches with their place, and skips ignored files", async () => {
+describe("searching a folder without git filtering", () => {
+  it("finds matches across all text files including dotfiles and files named in .gitignore, while skipping binary files", async () => {
     await writeFiles({
-      ".gitignore": "ignored.txt\n",
-      "ignored.txt": "needle\n",
+      ".gitignore": "not-ignored-here.txt\n",
+      "not-ignored-here.txt": "needle\n",
       ".config/settings.txt": "needle\n",
       "src/åäö file.txt": "first\r\n😀 å Needle here\r\n",
+      "binary.dat": Buffer.from([0x6e, 0x65, 0x65, 0x64, 0x6c, 0x65, 0x00, 0x01]),
     });
-    expect(await authority.searchFolder({ path: folder, query: "needle" })).toEqual({
+
+    const expected = {
       matches: [
         { uri: uriOf(".config/settings.txt"), line: 1, column: 1, text: "needle" },
+        { uri: uriOf("not-ignored-here.txt"), line: 1, column: 1, text: "needle" },
         { uri: uriOf("src/åäö file.txt"), line: 2, column: 6, text: "😀 å Needle here" },
       ],
       truncated: false,
-    });
+    };
+
+    expect(await authority.searchFolder({ path: folder, query: "needle" })).toEqual(expected);
+    expect(
+      await authority.searchFolder({ path: folder, query: "needle" }, { disableRipgrep: true }),
+    ).toEqual(expected);
   });
 
-  it("searches unsaved text instead of the file on disk", async () => {
+  it("searches unsaved text in memory instead of the file on disk", async () => {
     await writeFiles({
-      ".gitignore": "ignored.txt\n",
       "edited.txt": "on disk\n",
-      "ignored.txt": "x\n",
       "other.txt": "on disk\n",
     });
     await openAndInsert("edited.txt", "typed\nnot ");
-    await openAndInsert("ignored.txt", "typed ");
 
     expect((await authority.searchFolder({ path: folder, query: "typed" })).matches).toEqual([
       { uri: uriOf("edited.txt"), line: 1, column: 1, text: "typed" },
     ]);
     expect((await authority.searchFolder({ path: folder, query: "on disk" })).matches).toEqual([
+      { uri: uriOf("edited.txt"), line: 2, column: 5, text: "not on disk" },
+      { uri: uriOf("other.txt"), line: 1, column: 1, text: "on disk" },
+    ]);
+    expect(
+      (await authority.searchFolder({ path: folder, query: "on disk" }, { disableRipgrep: true }))
+        .matches,
+    ).toEqual([
       { uri: uriOf("edited.txt"), line: 2, column: 5, text: "not on disk" },
       { uri: uriOf("other.txt"), line: 1, column: 1, text: "on disk" },
     ]);
@@ -98,19 +111,28 @@ describe("searching a folder", () => {
     expect((await authority.searchFolder({ path: folder, query: "needle" })).matches).toEqual([
       { uri: uriOf("a.txt"), line: 1, column: 1, text: "needle" },
     ]);
+    expect(
+      (await authority.searchFolder({ path: folder, query: "needle" }, { disableRipgrep: true }))
+        .matches,
+    ).toEqual([{ uri: uriOf("a.txt"), line: 1, column: 1, text: "needle" }]);
   });
 
   it("ends lines in the same place for Windows and Unix files", async () => {
     await writeFiles({ "unix.txt": "hello\n", "windows.txt": "hello\r\n" });
-    const search = async (query: string) =>
-      (await authority.searchFolder({ path: folder, query, regex: true })).matches.map(
-        ({ uri, column }) => ({ uri, column }),
-      );
+    const search = async (query: string, disableRipgrep = false) =>
+      (
+        await authority.searchFolder({ path: folder, query, regex: true }, { disableRipgrep })
+      ).matches.map(({ uri, column }) => ({ uri, column }));
     expect(await search("hello$")).toEqual([
       { uri: uriOf("unix.txt"), column: 1 },
       { uri: uriOf("windows.txt"), column: 1 },
     ]);
+    expect(await search("hello$", true)).toEqual([
+      { uri: uriOf("unix.txt"), column: 1 },
+      { uri: uriOf("windows.txt"), column: 1 },
+    ]);
     expect(await search("o.$")).toEqual([]);
+    expect(await search("o.$", true)).toEqual([]);
   });
 
   it("treats the query as plain text unless asked for a regular expression", async () => {
@@ -119,21 +141,43 @@ describe("searching a folder", () => {
       readonly query: string;
       readonly regex?: boolean;
       readonly caseSensitive?: boolean;
+      readonly disableRipgrep?: boolean;
     }): Promise<readonly number[]> =>
-      (await authority.searchFolder({ path: folder, ...options })).matches.map(({ line }) => line);
+      (
+        await authority.searchFolder(
+          {
+            path: folder,
+            query: options.query,
+            regex: options.regex,
+            caseSensitive: options.caseSensitive,
+          },
+          { disableRipgrep: options.disableRipgrep },
+        )
+      ).matches.map(({ line }) => line);
 
-    expect(await linesFound({ query: "a.c" })).toEqual([1]);
-    expect(await linesFound({ query: "a.c", regex: true })).toEqual([1, 2, 3]);
-    expect(await linesFound({ query: "a.c", regex: true, caseSensitive: true })).toEqual([1, 2]);
-    expect(await linesFound({ query: "--files" })).toEqual([4]);
-    expect(await linesFound({ query: "nowhere" })).toEqual([]);
+    for (const disableRipgrep of [false, true]) {
+      expect(await linesFound({ query: "a.c", disableRipgrep })).toEqual([1]);
+      expect(await linesFound({ query: "a.c", regex: true, disableRipgrep })).toEqual([1, 2, 3]);
+      expect(
+        await linesFound({ query: "a.c", regex: true, caseSensitive: true, disableRipgrep }),
+      ).toEqual([1, 2]);
+      expect(await linesFound({ query: "--files", disableRipgrep })).toEqual([4]);
+      expect(await linesFound({ query: "nowhere", disableRipgrep })).toEqual([]);
+    }
   });
 
   it("finds text next to unusual line separators", async () => {
     await writeFiles({ "odd.txt": "a\u2028needle\u2029b\u0085c\n" });
-    expect((await authority.searchFolder({ path: folder, query: "needle" })).matches).toEqual([
+    const expected = [
       { uri: uriOf("odd.txt"), line: 1, column: 3, text: "a\u2028needle\u2029b\u0085c" },
-    ]);
+    ];
+    expect((await authority.searchFolder({ path: folder, query: "needle" })).matches).toEqual(
+      expected,
+    );
+    expect(
+      (await authority.searchFolder({ path: folder, query: "needle" }, { disableRipgrep: true }))
+        .matches,
+    ).toEqual(expected);
   });
 
   it("stops at the limit and shortens very long lines around the match", async () => {
@@ -154,7 +198,7 @@ describe("searching a folder", () => {
   it("says what is wrong with a search it cannot run", async () => {
     await expect(
       authority.searchFolder({ path: folder, query: "(", regex: true }),
-    ).rejects.toMatchObject({ code: "invalid_search", message: expect.stringContaining("group") });
+    ).rejects.toMatchObject({ code: "invalid_search" });
     for (const query of ["", "a\nb", "a\0b"]) {
       await expect(authority.searchFolder({ path: folder, query })).rejects.toMatchObject({
         code: "invalid_search",

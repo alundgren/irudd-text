@@ -1,14 +1,26 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { Menu, app, type BrowserWindow } from "electron";
+import { Menu, app, shell, type BrowserWindow } from "electron";
 import {
   SHELL_EVENT_CHANNELS,
+  type MenuAction,
   type ShellEventName,
   type ShellEventPayloads,
 } from "../ipc.contract.ts";
 import { startAuthorityHost, type AuthorityHost } from "./authority-host.ts";
 import { registerIpcHandlers } from "./ipc-handlers.ts";
+import { describeAgentSetup } from "./agent-setup.ts";
+import { showIconInDock } from "./app-icon.ts";
 import { buildApplicationMenuTemplate } from "./application-menu.ts";
+import { MarkPictures } from "./mark-pictures.ts";
+import {
+  keepCallsOffTheNetwork,
+  refuseToResolveHostNames,
+  sendRequestsNowhere,
+} from "./no-network.ts";
+import { PreviewFiles, registerPreviewScheme } from "./preview-protocol.ts";
+import { runShortcutsPressedInPreviews } from "./preview-shortcuts.ts";
+import { installTextMenu } from "./text-menu.ts";
 import {
   createLockedMainWindow,
   createShellSenderGuard,
@@ -19,6 +31,7 @@ const APP_ROOT = path.resolve(import.meta.dirname, "../..");
 const DAEMON_ENTRY = fileURLToPath(import.meta.resolve("@irudd-text/authority/daemon"));
 const PRELOAD_PATH = path.join(APP_ROOT, "dist/preload/preload.cjs");
 const RENDERER_HTML_PATH = path.join(APP_ROOT, "dist/renderer/index.html");
+const AGENT_SHIM_PATH = path.resolve(APP_ROOT, "../../packages/mcp-bridge/src/bin/mcp-shim.ts");
 const SHELL_URL = pathToFileURL(RENDERER_HTML_PATH).href;
 
 let mainWindow: BrowserWindow | undefined;
@@ -34,19 +47,17 @@ function sendToRenderer<EventName extends ShellEventName>(
   }
 }
 
-async function openInitialBuffer(host: AuthorityHost): Promise<void> {
-  const initialFile = process.env["IRUDD_OPEN_FILE"];
-  if (initialFile) {
-    try {
-      await host.client.call("openFile", { path: initialFile });
-      return;
-    } catch {
-      process.stderr.write(`Could not open initial file: ${initialFile}\n`);
-    }
+async function openFromEnvironment(host: AuthorityHost): Promise<void> {
+  const reportFailure = (target: string) => (): void => {
+    process.stderr.write(`Could not open: ${target}\n`);
+  };
+  const folderPath = process.env["IRUDD_OPEN_FOLDER"];
+  if (folderPath) {
+    await host.client.call("openFolder", { path: folderPath }).catch(reportFailure(folderPath));
   }
-  const existingState = await host.client.call("getEditorState", {});
-  if (existingState.buffers.length === 0) {
-    await host.client.call("createUntitled", {});
+  const filePath = process.env["IRUDD_OPEN_FILE"];
+  if (filePath) {
+    await host.client.call("openFile", { path: filePath }).catch(reportFailure(filePath));
   }
 }
 
@@ -66,11 +77,17 @@ async function boot(): Promise<void> {
   });
 
   await app.whenReady();
-  installDefaultSessionPermissions();
+  installDefaultSessionPermissions(SHELL_URL);
+  await sendRequestsNowhere();
+  showIconInDock();
 
+  const sendMenuAction = (action: MenuAction): void => {
+    sendToRenderer("menuAction", action);
+  };
   const host = await startAuthorityHost({
     daemonEntryPath: DAEMON_ENTRY,
     env: process.env,
+    moveToTrash: (entryPath) => shell.trashItem(entryPath),
     onEvent: (event) => {
       sendToRenderer("authorityEvent", event);
     },
@@ -80,18 +97,21 @@ async function boot(): Promise<void> {
   });
   authorityHost = host;
 
-  await openInitialBuffer(host);
+  await openFromEnvironment(host);
+  const previews = new PreviewFiles(host);
+  previews.install();
   registerIpcHandlers({
     host,
+    previews,
+    pictures: new MarkPictures(host.endpoint.stateDir, () => mainWindow),
+    agentSetup: describeAgentSetup({ shimPath: AGENT_SHIM_PATH, env: process.env }),
     getMainWindow: () => mainWindow,
     assertShellSender: createShellSenderGuard({
       shellUrl: SHELL_URL,
       getMainWindow: () => mainWindow,
     }),
   });
-  const menuTemplate = buildApplicationMenuTemplate((action) => {
-    sendToRenderer("menuAction", action);
-  });
+  const menuTemplate = buildApplicationMenuTemplate(sendMenuAction);
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate));
 
   mainWindow = createLockedMainWindow({
@@ -102,6 +122,9 @@ async function boot(): Promise<void> {
       mainWindow = undefined;
     },
   });
+  installTextMenu(mainWindow, sendMenuAction);
+  runShortcutsPressedInPreviews(mainWindow, sendMenuAction);
+  keepCallsOffTheNetwork(mainWindow.webContents);
   await mainWindow.loadURL(SHELL_URL);
 }
 
@@ -122,6 +145,8 @@ app.on("window-all-closed", () => {
   app.quit();
 });
 
+registerPreviewScheme();
+refuseToResolveHostNames();
 void boot().catch((error: unknown) => {
   const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
   process.stderr.write(`${message}\n`);

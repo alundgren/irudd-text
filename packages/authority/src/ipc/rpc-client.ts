@@ -1,6 +1,6 @@
 import net from "node:net";
 import * as Schema from "effect/Schema";
-import { AuthorityError, AuthorityErrorCodeSchema } from "../authority-error.ts";
+import { AuthorityError, AuthorityErrorCodeSchema, requestCancelled } from "../authority-error.ts";
 import type { AuthorityEvent } from "../authority/authority-types.ts";
 import {
   AUTHORITY_API,
@@ -39,6 +39,10 @@ interface PendingCall {
   readonly resolve: (value: unknown) => void;
   readonly reject: (error: Error) => void;
   readonly timer: ReturnType<typeof setTimeout>;
+}
+
+export interface AuthorityCallOptions {
+  readonly signal?: AbortSignal | undefined;
 }
 
 export interface AuthorityClientOptions {
@@ -92,6 +96,7 @@ export class AuthorityIpcClient {
   async call<Method extends AuthorityMethod>(
     method: Method,
     params: AuthorityParams<Method>,
+    options?: AuthorityCallOptions,
   ): Promise<AuthorityResult<Method>> {
     const {
       safeToRepeat,
@@ -100,31 +105,56 @@ export class AuthorityIpcClient {
     const decodeResult = Schema.decodeUnknownSync(result);
     const hadExistingConnection = this.socket !== undefined && !this.socket.destroyed;
     try {
-      return decodeResult(await this.sendRequest(method, params));
+      return decodeResult(await this.sendRequest(method, params, options?.signal));
     } catch (error) {
       if (hadExistingConnection && safeToRepeat && error instanceof AuthorityUnavailableError) {
         this.resetSocket();
-        return decodeResult(await this.sendRequest(method, params));
+        return decodeResult(await this.sendRequest(method, params, options?.signal));
       }
       throw error;
     }
   }
 
-  private async sendRequest(method: AuthorityMethod, params: unknown): Promise<unknown> {
+  private async sendRequest(
+    method: AuthorityMethod,
+    params: unknown,
+    signal: AbortSignal | undefined,
+  ): Promise<unknown> {
+    if (signal?.aborted) {
+      throw requestCancelled();
+    }
     await this.connect();
+    if (signal?.aborted) {
+      throw requestCancelled();
+    }
     const socket = this.socket;
     if (!socket || socket.destroyed) {
       throw new AuthorityUnavailableError();
     }
 
     const id = String(this.nextRequestId++);
+    const abandon = (reason: Error): void => {
+      const call = this.pending.get(id);
+      if (!call) {
+        return;
+      }
+      this.pending.delete(id);
+      clearTimeout(call.timer);
+      if (!socket.destroyed) {
+        socket.write(`${JSON.stringify({ kind: "cancel", id })}\n`);
+      }
+      call.reject(reason);
+    };
+    const cancel = (): void => abandon(requestCancelled());
+    signal?.addEventListener("abort", cancel, { once: true });
     return new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new Error(`Authority RPC request timed out: ${method}`));
+        abandon(new Error(`Authority RPC request timed out: ${method}`));
       }, REQUEST_TIMEOUT_MS);
       this.pending.set(id, { resolve, reject, timer });
       socket.write(`${JSON.stringify({ kind: "request", id, method, params })}\n`);
+    }).finally(() => {
+      signal?.removeEventListener("abort", cancel);
     });
   }
 

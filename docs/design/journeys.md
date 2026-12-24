@@ -24,10 +24,10 @@ Start: open a file from disk.
 
 Start: open a file with a rendered preview format.
 
-| Step | What they do                                               | Where they might get stuck                                                        |
-| ---- | ---------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| 1    | Switch between source, split source + preview, and preview | One rendered format lacks a mode another has, or panels and toolbars cannot clear |
-| 2    | Edit the source while watching the rendered preview        | The preview lags or drifts away from the section being edited                     |
+| Step | What they do                                        | Where they might get stuck                                                        |
+| ---- | --------------------------------------------------- | --------------------------------------------------------------------------------- |
+| 1    | Switch between Text, Both, and Preview              | One rendered format lacks a mode another has, or panels and toolbars cannot clear |
+| 2    | Edit the source while watching the rendered preview | The preview lags or drifts away from the section being edited                     |
 
 ### 3. Co-editing: keep working while an agent touches open files
 
@@ -43,9 +43,9 @@ MCP.
 
 ### 4. Exploring a folder: browse and search files
 
-Start: open a folder (plain directory, git repository, or git worktree).
+Start: open a folder from disk.
 
-| Step | What they do                          | Where they might get stuck                                                                  |
-| ---- | ------------------------------------- | ------------------------------------------------------------------------------------------- |
-| 1    | Browse the folder tree and open files | Too much noise from ignored files, or slow opening                                          |
-| 2    | Search text across the folder         | Ignored build artifacts flood results, or unsaved edits in open files are missing from hits |
+| Step | What they do                          | Where they might get stuck                                                         |
+| ---- | ------------------------------------- | ---------------------------------------------------------------------------------- |
+| 1    | Browse the folder tree and open files | Opening or expanding large directories stalls, or real files on disk are hidden    |
+| 2    | Search text across the folder         | Binary files corrupt results, or unsaved edits in open files are missing from hits |

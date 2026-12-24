@@ -37,13 +37,13 @@ describe("desktop session against a real in-process authority", () => {
     editor.typeText("one ");
     editor.typeText("two ");
     editor.typeText("three ");
-    await editor.session.save();
+    await editor.session.activeFile?.save();
 
     expect(await fs.readFile(editor.filePath("notes.txt"), "utf8")).toBe(
       `one two three ${THREE_LINES}`,
     );
     expect(editor.status().dirty).toBe(false);
-    expect(editor.status().message).toBe("Saved");
+    expect(editor.status().problem).toBeUndefined();
   });
 
   it("shows an agent's edit next to the human's typing, and undo reverts only the human's edit", async () => {
@@ -84,7 +84,7 @@ describe("desktop session against a real in-process authority", () => {
     expect(editor.controller().hasPendingEdits).toBe(false);
 
     editor.typeText("KEPT ");
-    await editor.session.save();
+    await editor.session.activeFile?.save();
 
     expect(await fs.readFile(editor.filePath("notes.txt"), "utf8")).toBe(`KEPT ${THREE_LINES}`);
   });
@@ -98,7 +98,7 @@ describe("desktop session against a real in-process authority", () => {
     await waitUntil("the conflict is reported", () => editor.status().hasDiskConflict);
     expect(editor.editorText()).toBe(`UNSAVED ${THREE_LINES}`);
 
-    await editor.session.resolveDiskConflict("reload_disk");
+    await editor.session.activeFile?.resolveDiskConflict("reload_disk");
 
     expect(editor.editorText()).toBe("changed on disk\n");
     expect(editor.status().hasDiskConflict).toBe(false);
@@ -113,7 +113,7 @@ describe("desktop session against a real in-process authority", () => {
     await fs.writeFile(editor.filePath("notes.txt"), "changed on disk\n", "utf8");
     await waitUntil("the conflict is reported", () => editor.status().hasDiskConflict);
 
-    await editor.session.resolveDiskConflict("keep_buffer");
+    await editor.session.activeFile?.resolveDiskConflict("keep_buffer");
 
     expect(editor.editorText()).toBe(`UNSAVED ${THREE_LINES}`);
     expect(editor.status().hasDiskConflict).toBe(false);
@@ -132,6 +132,7 @@ describe("desktop session against a real in-process authority", () => {
       path: editor.filePath("other.txt"),
       line: 3,
       column: 2,
+      activate: true,
     });
     await waitUntil("the editor shows the other file", () =>
       editor.editorText().startsWith("first"),
@@ -143,25 +144,23 @@ describe("desktop session against a real in-process authority", () => {
     expect(notes?.content).toBe(`TYPED ${THREE_LINES}`);
   });
 
-  it("opens the file chosen in the open dialog from the menu", async () => {
+  it("shows a file that the authority opens", async () => {
     const editor = await openEditor({
       "notes.txt": THREE_LINES,
       "picked.txt": "picked content\n",
     });
 
-    editor.chooseInNextOpenDialog("picked.txt");
-    editor.pressMenu("open");
+    await editor.openFile("picked.txt");
 
     await waitUntil("the picked file is shown", () => editor.editorText() === "picked content\n");
   });
 
-  it("stops accepting typing and says why when the authority process is lost", async () => {
+  it("stops accepting typing when the authority process is lost", async () => {
     const editor = await openEditor();
 
     editor.loseAuthority("Authority process exited unexpectedly (code 1).");
 
     expect(editor.status().authorityDisconnected).toBe(true);
-    expect(editor.status().message).toBe("Authority process exited unexpectedly (code 1).");
     expect(editor.typeText("ignored")).toBe(false);
     expect(editor.editorText()).toBe(THREE_LINES);
   });

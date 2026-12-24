@@ -1,19 +1,29 @@
 import {
   createSelection,
+  normalizeSelection,
+  type ChangeSet,
   type OutboundLocalEdit,
   type SelectionRange,
   type ViewportSnapshot,
 } from "@irudd-text/core";
-import { selectionFitsInWindow, type EditContextWindow } from "../edit-window.ts";
+import { selectionFitsInWindow } from "../edit-window.ts";
 import { EditorController, type IncomingCommit } from "../editor-controller.ts";
-import { PooledLineRenderer } from "../viewport/line-pool.ts";
+import { SyntaxLines } from "../syntax/line-states.ts";
+import type { Language } from "../syntax/tokens.ts";
+import type { FoundText, TextSpan } from "../viewport/highlights.ts";
+import { PooledLineRenderer, type RevealAlign } from "../viewport/line-pool.ts";
 import { EditContextBinding, type CompositionRange } from "./edit-context.ts";
 import { handleSurfaceKeyDown } from "./keyboard.ts";
 
 const DEFAULT_LINE_HEIGHT_PX = 20;
 const VIEWPORT_REPORT_DEBOUNCE_MS = 100;
 
-export interface EditorSurfaceOptions {
+export interface TextDescription {
+  readonly language?: Language | undefined;
+  readonly label?: string | undefined;
+}
+
+export interface EditorSurfaceOptions extends TextDescription {
   readonly container: HTMLElement;
   readonly controller: EditorController;
   readonly lineHeight?: number | undefined;
@@ -23,6 +33,9 @@ export interface EditorSurfaceOptions {
 
 export class EditorSurface {
   private readonly host: HTMLElement;
+  private readonly textElement: HTMLElement;
+  private syntax: SyntaxLines | undefined;
+  private found: FoundText | undefined;
   private readonly controller: EditorController;
   private readonly renderer: PooledLineRenderer;
   private readonly editContextBinding: EditContextBinding;
@@ -41,19 +54,21 @@ export class EditorSurface {
     this.options = options;
     this.controller = options.controller;
     this.host = options.container;
-    this.host.tabIndex = 0;
-    this.host.setAttribute("role", "textbox");
-    this.host.setAttribute("aria-multiline", "true");
     this.host.style.position = "relative";
     this.host.style.overflow = "auto";
     this.host.style.overflowAnchor = "none";
-    this.host.style.outline = "none";
-    this.host.style.caretColor = "transparent";
 
     const lineHeight = options.lineHeight ?? DEFAULT_LINE_HEIGHT_PX;
     this.renderer = new PooledLineRenderer(this.host, lineHeight);
+    this.textElement = this.renderer.textElement;
+    this.textElement.tabIndex = 0;
+    this.textElement.setAttribute("role", "textbox");
+    this.textElement.setAttribute("aria-multiline", "true");
+    this.describeText(options);
+    this.textElement.style.outline = "none";
+    this.textElement.style.caretColor = "transparent";
     this.editContextBinding = new EditContextBinding({
-      host: this.host,
+      host: this.textElement,
       controller: this.controller,
       renderer: this.renderer,
       defaultLineHeight: lineHeight,
@@ -69,12 +84,49 @@ export class EditorSurface {
     this.renderAndSync(false, true);
   }
 
-  get currentEditWindow(): EditContextWindow {
-    return this.editContextBinding.window;
+  get contentElement(): HTMLElement {
+    return this.renderer.contentElement;
   }
 
   focus(): void {
-    this.host.focus({ preventScroll: true });
+    this.textElement.focus({ preventScroll: true });
+  }
+
+  textChanged(change: ChangeSet | undefined): void {
+    this.syntax?.textChanged(this.controller.text, change);
+  }
+
+  describeAs(description: TextDescription): void {
+    this.describeText(description);
+    this.renderAndSync(false, false);
+  }
+
+  private describeText({ label, language }: TextDescription): void {
+    this.syntax = language && new SyntaxLines(language);
+    this.textElement.setAttribute("aria-label", label ?? "Text");
+  }
+
+  setLineHeight(lineHeight: number): void {
+    this.renderer.setLineHeight(lineHeight);
+    this.renderAndSync(false, true);
+  }
+
+  setPictured(resolution: number | undefined): void {
+    this.renderer.setPictured(resolution);
+    this.renderAndSync(false, false);
+  }
+
+  setSpaceBelow(pixels: number): void {
+    this.renderer.setSpaceBelow(pixels);
+  }
+
+  setFoundText(found: FoundText | undefined): void {
+    this.found = found;
+    this.renderAndSync(false, false);
+  }
+
+  reportViewport(): void {
+    this.scheduleViewportReport(true);
   }
 
   receiveCommit(commit: IncomingCommit): void {
@@ -89,8 +141,25 @@ export class EditorSurface {
     this.renderAndSync(true, true);
   }
 
-  revealSelection(align: "nearest" | "center" = "nearest"): void {
+  revealSelection(align: RevealAlign = "nearest"): void {
     this.renderer.ensureOffsetVisible(this.controller.text, this.controller.selection.head, align);
+    this.renderAndSync(false, true);
+  }
+
+  get selectedText(): { readonly selection: TextSpan; readonly text: string } {
+    return {
+      selection: normalizeSelection(this.controller.selection),
+      text: this.controller.getSelectedText(),
+    };
+  }
+
+  select(span: TextSpan): void {
+    this.controller.setSelection(createSelection(span.from, span.to));
+    this.revealSelection();
+  }
+
+  reveal(offset: number): void {
+    this.renderer.ensureOffsetVisible(this.controller.text, offset);
     this.renderAndSync(false, true);
   }
 
@@ -144,11 +213,13 @@ export class EditorSurface {
       this.scheduleRender(false);
     };
     const onMouseDown = (event: MouseEvent): void => {
-      if (event.button !== 0 || this.controller.isComposing) {
+      const isOnText =
+        event.target === this.host || this.textElement.contains(event.target as Node);
+      if (event.button !== 0 || this.controller.isComposing || !isOnText) {
         return;
       }
       event.preventDefault();
-      this.host.focus({ preventScroll: true });
+      this.textElement.focus({ preventScroll: true });
       const offset = this.renderer.hitTestPointToOffset(
         this.controller.text,
         event.clientX,
@@ -181,7 +252,6 @@ export class EditorSurface {
     const onKeyDown = (event: KeyboardEvent): void => {
       handleSurfaceKeyDown(event, {
         controller: this.controller,
-        onRevealSelection: () => this.revealSelection(),
         onRenderAndSync: (force, reportNow) => this.renderAndSync(force, reportNow),
         onEnsureCaretVisible: () => {
           this.renderer.ensureOffsetVisible(this.controller.text, this.controller.selection.head);
@@ -247,31 +317,31 @@ export class EditorSurface {
         : undefined;
     resizeObserver?.observe(this.host);
 
-    this.host.addEventListener("focus", onFocus);
-    this.host.addEventListener("blur", onBlur);
+    this.textElement.addEventListener("focus", onFocus);
+    this.textElement.addEventListener("blur", onBlur);
     this.host.addEventListener("scroll", onScroll);
     this.host.addEventListener("mousedown", onMouseDown);
     window.addEventListener("mousemove", onMouseMove);
     window.addEventListener("mouseup", onMouseUp);
-    this.host.addEventListener("keydown", onKeyDown);
-    this.host.addEventListener("beforeinput", onBeforeInput);
-    this.host.addEventListener("copy", onCopy);
-    this.host.addEventListener("cut", onCut);
-    this.host.addEventListener("paste", onPaste);
+    this.textElement.addEventListener("keydown", onKeyDown);
+    this.textElement.addEventListener("beforeinput", onBeforeInput);
+    this.textElement.addEventListener("copy", onCopy);
+    this.textElement.addEventListener("cut", onCut);
+    this.textElement.addEventListener("paste", onPaste);
 
     this.cleanups.push(() => {
       resizeObserver?.disconnect();
-      this.host.removeEventListener("focus", onFocus);
-      this.host.removeEventListener("blur", onBlur);
+      this.textElement.removeEventListener("focus", onFocus);
+      this.textElement.removeEventListener("blur", onBlur);
       this.host.removeEventListener("scroll", onScroll);
       this.host.removeEventListener("mousedown", onMouseDown);
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("mouseup", onMouseUp);
-      this.host.removeEventListener("keydown", onKeyDown);
-      this.host.removeEventListener("beforeinput", onBeforeInput);
-      this.host.removeEventListener("copy", onCopy);
-      this.host.removeEventListener("cut", onCut);
-      this.host.removeEventListener("paste", onPaste);
+      this.textElement.removeEventListener("keydown", onKeyDown);
+      this.textElement.removeEventListener("beforeinput", onBeforeInput);
+      this.textElement.removeEventListener("copy", onCopy);
+      this.textElement.removeEventListener("cut", onCut);
+      this.textElement.removeEventListener("paste", onPaste);
     });
   }
 
@@ -320,6 +390,8 @@ export class EditorSurface {
       selection: this.controller.selection,
       compositionRange: this.compositionRange,
       focused: this.focused,
+      found: this.found,
+      syntax: this.syntax,
     });
     this.editContextBinding.sync(forceEditContextSync);
     this.emitSelectionIfChanged();

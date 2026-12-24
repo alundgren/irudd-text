@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { DocumentScheme, DocumentUri } from "@irudd-text/core";
 import { AuthorityError } from "../authority-error.ts";
 
-const VALID_SCHEMES = new Set<DocumentScheme>(["file", "untitled", "git"]);
+const VALID_SCHEMES = new Set<DocumentScheme>(["file", "untitled"]);
 
 export function canonicalizeFilePath(absolutePath: string): string {
   try {
@@ -21,6 +21,11 @@ export function canonicalizeFilePath(absolutePath: string): string {
       return path.resolve(absolutePath);
     }
   }
+}
+
+export function comparablePath(anyPath: string): string {
+  const resolved = path.resolve(anyPath);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
 export function filePathToDocumentUri(filePath: string): DocumentUri {

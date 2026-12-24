@@ -1,0 +1,117 @@
+import * as Schema from "effect/Schema";
+import {
+  QuestionSchema,
+  StripSchema,
+  WindowSettingsSchema,
+  type Question,
+  type Strip,
+  type WindowSettings,
+} from "../desk/desk-schemas.ts";
+import type { StateDatabase } from "./state-database.ts";
+
+const SETTINGS_KEY = "settings";
+const LAST_FOLDER_KEY = "last-folder";
+const STRIP_WITHOUT_FOLDER_KEY = "strip";
+
+function stripKey(folderId: string | null): string {
+  return folderId === null ? STRIP_WITHOUT_FOLDER_KEY : `${STRIP_WITHOUT_FOLDER_KEY}:${folderId}`;
+}
+
+function parseStored<S extends Schema.Decoder<unknown, never>>(
+  schema: S,
+  json: string | undefined,
+): S["Type"] | undefined {
+  if (json === undefined) {
+    return undefined;
+  }
+  try {
+    return Schema.decodeUnknownSync(schema)(JSON.parse(json));
+  } catch {
+    return undefined;
+  }
+}
+
+export class DeskStore {
+  private readonly database: StateDatabase;
+
+  constructor(database: StateDatabase) {
+    this.database = database;
+  }
+
+  loadStrip(folderId: string | null): Strip | undefined {
+    return parseStored(StripSchema, this.readValue(stripKey(folderId)));
+  }
+
+  listStrips(): readonly Strip[] {
+    const rows = this.database.sqlite
+      .prepare("SELECT value FROM window_state WHERE key = :key OR key LIKE :key || ':%'")
+      .all({ key: STRIP_WITHOUT_FOLDER_KEY }) as unknown as readonly { readonly value: string }[];
+    return rows
+      .map((row) => parseStored(StripSchema, row.value))
+      .filter((strip) => strip !== undefined);
+  }
+
+  saveStrip(strip: Strip): void {
+    this.writeValue(stripKey(strip.folderId), JSON.stringify(strip));
+  }
+
+  loadSettings(): WindowSettings | undefined {
+    return parseStored(WindowSettingsSchema, this.readValue(SETTINGS_KEY));
+  }
+
+  saveSettings(settings: WindowSettings): void {
+    this.writeValue(SETTINGS_KEY, JSON.stringify(settings));
+  }
+
+  loadLastFolderId(): string | undefined {
+    return this.readValue(LAST_FOLDER_KEY);
+  }
+
+  saveLastFolderId(folderId: string): void {
+    this.writeValue(LAST_FOLDER_KEY, folderId);
+  }
+
+  listQuestions(): readonly Question[] {
+    const rows = this.database.sqlite
+      .prepare("SELECT body FROM questions ORDER BY asked_at_ms ASC")
+      .all() as unknown as readonly { readonly body: string }[];
+    return rows
+      .map((row) => parseStored(QuestionSchema, row.body))
+      .filter((question) => question !== undefined);
+  }
+
+  saveQuestion(question: Question): void {
+    this.database.sqlite
+      .prepare(
+        `INSERT INTO questions (question_id, asked_at_ms, body) VALUES (:questionId, :askedAtMs, :body)
+         ON CONFLICT(question_id) DO UPDATE SET body = excluded.body`,
+      )
+      .run({
+        questionId: question.questionId,
+        askedAtMs: question.askedAtMs,
+        body: JSON.stringify(question),
+      });
+  }
+
+  deleteQuestion(questionId: string): void {
+    this.database.sqlite
+      .prepare("DELETE FROM questions WHERE question_id = :questionId")
+      .run({ questionId });
+  }
+
+  private readValue(key: string): string | undefined {
+    const row = this.database.sqlite
+      .prepare("SELECT value FROM window_state WHERE key = :key")
+      .get({ key }) as { readonly value: string } | undefined;
+    return row?.value;
+  }
+
+  private writeValue(key: string, value: string): void {
+    this.database.sqlite
+      .prepare(
+        `INSERT INTO window_state (key, value) VALUES (:key, :value)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      )
+      .run({ key, value });
+  }
+}

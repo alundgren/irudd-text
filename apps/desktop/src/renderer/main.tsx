@@ -1,0 +1,47 @@
+import "./theme/index.css";
+import { createRoot } from "react-dom/client";
+import { App } from "./app/App.tsx";
+import { runCommand, stepBack } from "./app/commands.ts";
+import { DeskContext } from "./app/desk-context.ts";
+import { DeskWindow } from "./app/desk-window.ts";
+import { runWindowRequest } from "./app/window-requests.ts";
+import { menuActionForKeyChord } from "../shell-shortcuts.ts";
+import { IS_MAC } from "./shared/shortcut-text.ts";
+
+const FONTS_TO_WAIT_FOR = [
+  '14px "JetBrains Mono Variable"',
+  '14px "Archivo Variable"',
+  '16px "Literata Variable"',
+];
+
+async function start(): Promise<void> {
+  await Promise.allSettled(FONTS_TO_WAIT_FOR.map((font) => document.fonts.load(font)));
+  const desk = new DeskWindow(window.iruddDesktop, runWindowRequest);
+  window.iruddDesktop.onMenuAction((action) => runCommand(desk, action));
+  const root = document.querySelector("#app");
+  if (!root) {
+    return;
+  }
+  window.addEventListener("keydown", (event) => {
+    const action = menuActionForKeyChord(event, IS_MAC ? "mac" : "other");
+    if (action) {
+      event.preventDefault();
+      runCommand(desk, action);
+    } else if (event.key === "Escape" && !event.defaultPrevented && stepBack(desk)) {
+      event.preventDefault();
+    }
+  });
+  window.addEventListener("pagehide", () => {
+    void desk.tree.saveNow();
+    void desk.saveStripNow();
+  });
+  window.addEventListener("focus", () => desk.tree.refresh());
+  createRoot(root).render(
+    <DeskContext value={desk}>
+      <App />
+    </DeskContext>,
+  );
+  await desk.start();
+}
+
+void start();

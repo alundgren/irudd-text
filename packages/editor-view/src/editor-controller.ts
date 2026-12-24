@@ -7,11 +7,11 @@ import {
   hasPendingReplicaEdits,
   normalizeSelection,
   queueReplicaBarrier,
-  reconcileAuthorityCommit,
-  resyncReplica,
+  reconcileCommit,
   setReplicaSelection,
   takeOutboundReplicaEdit,
   takeReplicaBarrier,
+  type ChangeSet,
   type DocumentUri,
   type OptimisticReplica,
   type OutboundLocalEdit,
@@ -42,6 +42,7 @@ export interface EditorControllerOptions {
   readonly sessionPrefix: string;
   readonly onSendEdit: (edit: OutboundLocalEdit) => void;
   readonly onRequestResync: () => void;
+  readonly onTextChange?: ((change: ChangeSet | undefined) => void) | undefined;
 }
 
 interface QueuedOrderedAction {
@@ -52,11 +53,12 @@ interface QueuedOrderedAction {
 }
 
 export class EditorController {
-  readonly uri: DocumentUri;
+  private currentUri: DocumentUri;
   private readOnlyFlag: boolean;
   private readonly sessionPrefix: string;
   private readonly onSendEdit: (edit: OutboundLocalEdit) => void;
   private readonly onRequestResync: () => void;
+  private readonly onTextChange: (change: ChangeSet | undefined) => void;
   private replica: OptimisticReplica;
   private composing = false;
   private queuedCommits: IncomingCommit[] = [];
@@ -70,12 +72,21 @@ export class EditorController {
   private nextActionSequence = 1;
 
   constructor(options: EditorControllerOptions) {
-    this.uri = options.uri;
+    this.currentUri = options.uri;
     this.readOnlyFlag = options.readOnly ?? false;
     this.sessionPrefix = options.sessionPrefix;
     this.onSendEdit = options.onSendEdit;
     this.onRequestResync = options.onRequestResync;
+    this.onTextChange = options.onTextChange ?? (() => undefined);
     this.replica = createOptimisticReplica(options.content, options.rev, options.selection);
+  }
+
+  get uri(): DocumentUri {
+    return this.currentUri;
+  }
+
+  moveTo(uri: DocumentUri): void {
+    this.currentUri = uri;
   }
 
   get readOnly(): boolean {
@@ -176,11 +187,12 @@ export class EditorController {
       const commitsAfterResync = this.queuedCommits.filter((commit) => commit.rev > target.rev);
       this.pendingResync = undefined;
       this.queuedCommits = [];
-      this.replica = resyncReplica(
+      this.replica = createOptimisticReplica(
         target.content,
         target.rev,
         target.selection ?? this.replica.selection,
       );
+      this.onTextChange(undefined);
       for (const commit of commitsAfterResync) {
         this.applyCommitNow(commit);
       }
@@ -221,6 +233,7 @@ export class EditorController {
       selectionAfter: targetSelection,
     });
     this.replica = applied.replica;
+    this.onTextChange(applied.changeSet);
     if (!this.composing) {
       this.flushOutbound();
     }
@@ -254,6 +267,23 @@ export class EditorController {
     }
     const next = stepForwardCodePoint(this.text, normalized.to);
     return this.applyLocalReplace(normalized.to, next, "");
+  }
+
+  moveCaretTo(offset: number, extendSelection: boolean): void {
+    const head = snapToCodePointBoundary(this.text, offset);
+    this.setSelection(
+      createSelection(extendSelection ? this.replica.selection.anchor : head, head),
+    );
+  }
+
+  deleteTo(offset: number): boolean {
+    const { from, to } = normalizeSelection(this.replica.selection);
+    if (from !== to) {
+      return this.applyLocalReplace(from, to, "");
+    }
+    return (
+      offset !== from && this.applyLocalReplace(Math.min(from, offset), Math.max(from, offset), "")
+    );
   }
 
   moveCaretHorizontal(direction: -1 | 1, extendSelection: boolean): void {
@@ -308,7 +338,8 @@ export class EditorController {
     }
     this.queuedCommits = [];
     this.pendingResync = undefined;
-    this.replica = resyncReplica(content, rev, selection ?? this.replica.selection);
+    this.replica = createOptimisticReplica(content, rev, selection ?? this.replica.selection);
+    this.onTextChange(undefined);
     this.dropQueuedActions();
     this.notifySettledIfIdle();
   }
@@ -344,11 +375,15 @@ export class EditorController {
       return;
     }
     const changeSet = createChangeSet(this.replica.baseText.length, commit.changes);
-    this.replica = reconcileAuthorityCommit(this.replica, {
+    const { replica, displayChange } = reconcileCommit(this.replica, {
       rev: commit.rev,
       clientEditId: commit.clientEditId,
       changeSet,
     });
+    this.replica = replica;
+    if (displayChange) {
+      this.onTextChange(displayChange);
+    }
   }
 
   private flushOutbound(): void {

@@ -2,6 +2,14 @@ import { parseArgs } from "node:util";
 
 export type LookStep =
   | { readonly kind: "click"; readonly x: number; readonly y: number }
+  | { readonly kind: "choose"; readonly name: string }
+  | {
+      readonly kind: "drag";
+      readonly fromX: number;
+      readonly fromY: number;
+      readonly toX: number;
+      readonly toY: number;
+    }
   | { readonly kind: "type"; readonly text: string }
   | { readonly kind: "press"; readonly keys: string }
   | { readonly kind: "wait"; readonly milliseconds: number };
@@ -9,6 +17,7 @@ export type LookStep =
 export interface LookOptions {
   readonly showHelp: boolean;
   readonly openFilePath: string | undefined;
+  readonly openFolderPath: string | undefined;
   readonly picturePath: string | undefined;
   readonly steps: readonly LookStep[];
 }
@@ -18,7 +27,7 @@ export const LOOK_USAGE = `Save a picture of the running desktop app.
 Usage: vp run look [options]
 
   --open <file>    Open a copy of this file. The file itself is never changed.
-                   Without it the app starts with an empty untitled buffer.
+  --folder <dir>   Open this folder. It is not copied, so a save changes it.
   --out <png>      Where to save the picture. Defaults to a new file in the
                    system temp folder. The path is printed when done.
   --help           Show this text.
@@ -26,6 +35,9 @@ Usage: vp run look [options]
 Steps run in the order given, before the picture is taken:
 
   --click <x>,<y>  Click at this point, in pixels from the window's top left.
+  --choose <name>  Click the control with this name, for example "Files".
+  --drag <x>,<y>,<x>,<y>
+                   Drag from the first point to the second.
   --type <text>    Type this text.
   --press <keys>   Press a key or chord, for example Enter or Control+a.
   --wait <ms>      Wait, for example for a save to finish.
@@ -40,6 +52,7 @@ directly, so it does not prove that a real key press reaches the app.
 
 const MAX_WAIT_MILLISECONDS = 10_000;
 const CLICK_POINT_PATTERN = /^(\d+),(\d+)$/;
+const DRAG_PATTERN = /^\d+,\d+,\d+,\d+$/;
 const WHOLE_NUMBER_PATTERN = /^\d+$/;
 
 function parseClick(value: string): LookStep {
@@ -48,6 +61,16 @@ function parseClick(value: string): LookStep {
     throw new Error(`--click needs <x>,<y> in whole pixels, for example 200,90. Got "${value}".`);
   }
   return { kind: "click", x: Number(match[1]), y: Number(match[2]) };
+}
+
+function parseDrag(value: string): LookStep {
+  if (!DRAG_PATTERN.test(value)) {
+    throw new Error(
+      `--drag needs <x>,<y>,<x>,<y> in whole pixels, for example 20,90,400,90. Got "${value}".`,
+    );
+  }
+  const [fromX = 0, fromY = 0, toX = 0, toY = 0] = value.split(",").map(Number);
+  return { kind: "drag", fromX, fromY, toX, toY };
 }
 
 function parseWait(value: string): LookStep {
@@ -62,6 +85,8 @@ function parseWait(value: string): LookStep {
 
 const STEP_PARSERS: Readonly<Record<string, (value: string) => LookStep>> = {
   click: parseClick,
+  choose: (name) => ({ kind: "choose", name }),
+  drag: parseDrag,
   type: (text) => ({ kind: "type", text }),
   press: (keys) => ({ kind: "press", keys }),
   wait: parseWait,
@@ -73,8 +98,11 @@ export function parseLookOptions(commandLineArguments: readonly string[]): LookO
     options: {
       help: { type: "boolean", default: false },
       open: { type: "string" },
+      folder: { type: "string" },
       out: { type: "string" },
       click: { type: "string", multiple: true },
+      choose: { type: "string", multiple: true },
+      drag: { type: "string", multiple: true },
       type: { type: "string", multiple: true },
       press: { type: "string", multiple: true },
       wait: { type: "string", multiple: true },
@@ -98,6 +126,7 @@ export function parseLookOptions(commandLineArguments: readonly string[]): LookO
   return {
     showHelp: values.help,
     openFilePath: values.open,
+    openFolderPath: values.folder,
     picturePath: values.out,
     steps,
   };

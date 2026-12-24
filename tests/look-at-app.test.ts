@@ -31,15 +31,28 @@ describe("look at app options", () => {
     expect(options).toEqual({
       showHelp: false,
       openFilePath: "notes.txt",
+      openFolderPath: undefined,
       picturePath: "look.png",
       steps: [],
     });
   });
 
-  it("needs nothing to take a picture of an empty untitled buffer", () => {
+  it("reads the folder to open, controls to choose and what to drag", () => {
+    const options = parseLookOptions(["--folder", "docs", "--choose", "Read", "--drag", "1,2,3,4"]);
+
+    expect(options.openFolderPath).toBe("docs");
+    expect(options.steps).toEqual([
+      { kind: "choose", name: "Read" },
+      { kind: "drag", fromX: 1, fromY: 2, toX: 3, toY: 4 },
+    ]);
+    expect(() => parseLookOptions(["--drag", "1,2,3"])).toThrow("--drag needs");
+  });
+
+  it("needs nothing to take a picture of an empty desk", () => {
     expect(parseLookOptions([])).toEqual({
       showHelp: false,
       openFilePath: undefined,
+      openFolderPath: undefined,
       picturePath: undefined,
       steps: [],
     });

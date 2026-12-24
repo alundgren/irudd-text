@@ -4,9 +4,8 @@ export const MIGRATIONS: readonly string[] = [
     folder_id TEXT PRIMARY KEY,
     root_uri TEXT NOT NULL UNIQUE,
     root_path TEXT NOT NULL,
-    is_git_repo INTEGER NOT NULL,
-    is_worktree INTEGER NOT NULL,
-    opened_at_ms INTEGER NOT NULL
+    opened_at_ms INTEGER NOT NULL,
+    expanded_paths TEXT NOT NULL DEFAULT '[]'
   );
 
   CREATE TABLE IF NOT EXISTS recovery_buffers (
@@ -25,6 +24,18 @@ export const MIGRATIONS: readonly string[] = [
     rev INTEGER NOT NULL,
     changes TEXT NOT NULL,
     PRIMARY KEY (uri, rev)
+  );
+  `,
+  `
+  CREATE TABLE IF NOT EXISTS window_state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS questions (
+    question_id TEXT PRIMARY KEY,
+    asked_at_ms INTEGER NOT NULL,
+    body TEXT NOT NULL
   );
   `,
 ];

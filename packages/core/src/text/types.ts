@@ -1,4 +1,4 @@
-export type DocumentScheme = "file" | "untitled" | "git";
+export type DocumentScheme = "file" | "untitled";
 
 export type DocumentUri = `${DocumentScheme}:${string}`;
 

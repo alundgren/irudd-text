@@ -1,21 +1,24 @@
-import type { ActorId, DocumentUri, SelectionRange, TextChange } from "@irudd-text/core";
+import type { ActorId, DocumentUri, FileMove, SelectionRange, TextChange } from "@irudd-text/core";
 import type { DiskFiles, WatchFile } from "../fs/file-io.ts";
-import type { OpenBufferSummary, PersistedFolderRecord } from "../ipc/authority-api.ts";
+import type { AgentPresence, Question, Scene } from "../desk/desk-schemas.ts";
+import type { WindowRequest } from "../window/window-actions.ts";
+import type { PersistedFolderRecord } from "../ipc/authority-api.ts";
 
 export type {
   BufferEditOutcome,
+  DirectoryEntry,
   EditorStateSnapshot,
+  FolderFiles,
   OpenBufferSummary,
   OpenFileResult,
+  ReadDirectoryResult,
   SaveBufferResult,
 } from "../ipc/authority-api.ts";
 
 export type AuthorityEvent =
   | {
-      readonly kind: "buffer_opened";
-      readonly buffer: OpenBufferSummary;
-      readonly content: string;
-      readonly selection: SelectionRange;
+      readonly kind: "buffer_closed";
+      readonly uri: DocumentUri;
     }
   | {
       readonly kind: "buffer_committed";
@@ -52,11 +55,32 @@ export type AuthorityEvent =
       readonly folder: PersistedFolderRecord;
     }
   | {
+      readonly kind: "directory_changed";
+      readonly path: string;
+      readonly uri: DocumentUri;
+    }
+  | {
       readonly kind: "active_buffer_changed";
       readonly uri: DocumentUri;
       readonly line?: number | undefined;
       readonly column?: number | undefined;
-    };
+    }
+  | {
+      readonly kind: "entry_moved";
+      readonly move: FileMove;
+      readonly folders: readonly PersistedFolderRecord[];
+    }
+  | { readonly kind: "entry_deleted"; readonly entryUri: DocumentUri }
+  | {
+      readonly kind: "window_requested";
+      readonly requestId: string;
+      readonly request: WindowRequest;
+    }
+  | { readonly kind: "agent_presence"; readonly presence: AgentPresence }
+  | { readonly kind: "question_changed"; readonly question: Question }
+  | { readonly kind: "question_removed"; readonly questionId: string }
+  | { readonly kind: "scene_shown"; readonly scene: Scene }
+  | { readonly kind: "scene_removed"; readonly sceneId: string };
 
 export interface AuthorityOptions {
   readonly stateDir: string;
@@ -64,4 +88,5 @@ export interface AuthorityOptions {
   readonly watcherDebounceMs?: number | undefined;
   readonly diskFiles?: DiskFiles | undefined;
   readonly watchFile?: WatchFile | undefined;
+  readonly moveToTrash?: ((entryPath: string) => Promise<void>) | undefined;
 }

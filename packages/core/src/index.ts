@@ -11,6 +11,21 @@ export type {
   Text,
   TextChange,
 } from "./text/types.ts";
+export { isInFolder, uriAfterMove, type FileMove } from "./text/file-move.ts";
+export {
+  anchorForLines,
+  followFile,
+  followText,
+  linesOfAnchor,
+  moveMark,
+  moveQuestion,
+  moveScene,
+  sceneTouches,
+  stripAfterMove,
+  type Anchor,
+  type MovePlace,
+  type Place,
+} from "./text/places.ts";
 export { createChangeSet } from "./text/change-set.ts";
 export { RopeText } from "./text/rope-text.ts";
 export {
@@ -24,7 +39,6 @@ export {
   HUMAN_ACTOR_ID,
   type ActorId,
   type ActorSession,
-  type CommandSite,
   type DiskConflict,
   type DocumentState,
   type EditConcurrencyMode,
@@ -60,7 +74,6 @@ export {
   applyEdit,
   createDocumentState,
   isDirty,
-  markDocumentSaved,
   markDocumentSavedAt,
   reconstructTextAtRev,
   redoActor,
@@ -79,8 +92,7 @@ export {
   createOptimisticReplica,
   hasPendingReplicaEdits,
   queueReplicaBarrier,
-  reconcileAuthorityCommit,
-  resyncReplica,
+  reconcileCommit,
   setReplicaSelection,
   takeOutboundReplicaEdit,
   takeReplicaBarrier,
@@ -88,4 +100,5 @@ export {
   type OptimisticReplica,
   type OutboundLocalEdit,
   type PendingReplicaItem,
+  type ReconciledCommit,
 } from "./sync/optimistic-replica.ts";
