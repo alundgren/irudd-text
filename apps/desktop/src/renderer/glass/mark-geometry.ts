@@ -1,6 +1,6 @@
 import type { Anchor, Mark, Point } from "@irudd-text/authority";
 import { anchorForLines, linesOfAnchor, type Text } from "@irudd-text/core";
-import type { Box } from "../strip/stage.ts";
+import type { Box } from "../sheets/window-layout.ts";
 
 export type MarkTool = "box" | "line" | "arrow" | "text";
 

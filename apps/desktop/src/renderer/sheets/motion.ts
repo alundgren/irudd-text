@@ -8,8 +8,6 @@ export interface SpringFeel {
 }
 
 export const SLIDING: SpringFeel = { pull: 190, drag: 19 };
-export const PULLING_BACK: SpringFeel = { pull: 150, drag: 24 };
-export const THROW_FRICTION = 4.2;
 const EASING_RATE = 13;
 export const HAND_RATE = 34;
 
@@ -49,28 +47,4 @@ export function springTowards(
     moving.speed = 0;
   }
   return !isResting;
-}
-
-export function glideWithin(
-  moving: Moving,
-  limits: { readonly smallest: number; readonly largest: number },
-  seconds: number,
-): boolean {
-  const nearestAllowed = Math.max(limits.smallest, Math.min(limits.largest, moving.value));
-  if (nearestAllowed !== moving.value) {
-    const sideBefore = Math.sign(moving.value - nearestAllowed);
-    const isMoving = springTowards(moving, nearestAllowed, PULLING_BACK, seconds);
-    const hasPassedTheEdge = Math.sign(moving.value - nearestAllowed) === -sideBefore;
-    if (hasPassedTheEdge) {
-      Object.assign(moving, still(nearestAllowed));
-    }
-    return isMoving && !hasPassedTheEdge;
-  }
-  if (Math.abs(moving.speed) < RESTING_SPEED) {
-    moving.speed = 0;
-    return false;
-  }
-  moving.value += moving.speed * seconds;
-  moving.speed *= Math.exp(-THROW_FRICTION * seconds);
-  return true;
 }

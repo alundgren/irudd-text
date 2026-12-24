@@ -21,7 +21,7 @@ export {
   moveQuestion,
   moveScene,
   sceneTouches,
-  stripAfterMove,
+  arrangementAfterMove,
   type Anchor,
   type MovePlace,
   type Place,

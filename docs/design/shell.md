@@ -1,69 +1,67 @@
-# UI shell: the strip
+# UI shell: the window and the stash
 
-The window is a desk. Files lie on it as sheets, side by side on one endless
-strip, and a pane of glass lies over them. You and an agent both read, write
-and point at the same sheets.
+The window is a desk for reading and writing in one or two files. Above it is a
+stash for the files you want at hand, and a pane of glass lies over it all. You
+and an agent both read, write and point at the same sheets.
 
-## The strip
+## The window and the stash
 
-- **Sideways only.** Every sheet is one whole file. New sheets never resize the
-  others. There is no grid and there are no tabs, because the strip itself is
-  what you look through.
-- **Two views, nothing between.** Normal is for reading and writing, Overview
-  for arranging. There is no zoom level to tend. Pinching, or the wheel with
-  Ctrl or Command, switches between the two on the strip, and clicking a sheet
-  in the Overview opens it.
+- **A file is in the window or in the stash, never in both.** So there are two
+  ways to be done with one: put it in the stash or close it. They stand beside
+  each other on the file. There are no tabs and no list of open files to tend.
 - **At most two files share the window.** They fill it together, so what one
-  gains the other gives. A third file never squeezes in: it goes beside them.
-  There are no layouts to choose from.
-- **One loose sheet.** Clicking around in the file list shows each file on the
-  same loose sheet, next to the sheet you were on. It becomes a kept sheet when
-  you type in it, mark it, move it, set its width, or say Keep. Looking
-  around never fills the strip.
-- **Widths are set on the strip.** Drag the right edge of a sheet that stands
-  alone and the sheets after it move along. Drag the middle of two that share
-  the window and nothing outside them moves. Both catch lightly at the widths
-  people mostly want, which follow the room beside the file list. The Overview
-  does not change widths.
-- **The strip prefers to rest well.** Moving sideways slows down weakly where a
-  sheet, or neighbours that together fill the window, stand with even room on
-  both sides. It never holds you there.
-- **Moving a sheet.** Pick it up by its header, and the strip steps back to the
-  Overview with the sheet in your hand. Letting go returns you to it. In the
-  Overview any part of a sheet can be picked up, and you stay there. A file
-  can also be dragged in from the file list, or back to it to take it off the
-  strip.
-- **You see where it lands before you let go.** Over the left or right half of a
-  sheet, that sheet makes room inside its own place. Between sheets, a gap
-  opens. Every point means something and nothing else moves while you aim.
-  Dropping it on its old place, Escape or a right click leaves everything as it
-  was.
-- **Arranging can be undone in the Overview.** In Normal, undo always means the
+  gains the other gives, by dragging the middle.
+- **Clicking a file in the list shows it in place of the one you were in.** That
+  one goes back to the stash, where it was, if it came from there, and is gone
+  if not. A file with unsaved text, unsent marks or a conflict goes to the stash
+  instead, so looking around never loses anything.
+- **The stash only holds what was put there,** by you, by an agent, or because it
+  would otherwise be lost. It stays in the order you laid it out. Nothing in it
+  is sorted, grouped or removed for you.
+- **The stash fills the window while it is open.** Typing filters it. Along its
+  bottom lie the places in the window: left, full and right. A file in the window
+  stands in the one it has.
+- **Taking down.** Clicking a file fills the window with it and closes the stash.
+  Dropping it on the full place does the same. Dropped on the left or right it
+  stays there, and the stash closes once the other side has a file too. Closing
+  the stash before that lets the one file fill the window.
+- **Every drag there has a click beside it.** Pointing at a file in the stash
+  hints at the three places along its bottom edge. Pointing at those makes them
+  buttons that do what dropping it there does.
+- **Putting a file there never takes you anywhere.** The stash stays shut
+  meanwhile and only shows its edge, and a window left empty stays empty. The
+  stash opens when you ask for it.
+- **Dragging from the file list shows the same three places,** along the bottom,
+  each saying what it does: beside which file, or instead of which. The pointer
+  need not go down there, being over that part of the window is enough. The
+  stash is along the top.
+- **One quick gesture for putting away, chosen in the settings.** Hands and
+  devices differ, so there are a few to pick from. Dragging works with all of
+  them.
+- **You see where it lands before you let go.** Every point means something, and
+  a file that stays makes room while you aim. Dropping it on its old place, Escape or a
+  right click leaves everything as it was. Dropping it on the file list closes it.
+- **Arranging can be undone in the stash.** In the window, undo always means the
   text.
-- Dragging the desk or using the wheel sideways moves the strip.
-- **A thin line at the bottom** says how much strip there is and where you are.
-  It is not a control, and it is gone when everything fits.
-- **New files are added.** A new file gets its own sheet next to the current
-  one and never takes the loose sheet's place.
-- **A place per folder.** Each folder remembers its own strip.
+- **A place per folder.** Each folder remembers its window and its stash.
 
 ## The two edges
 
 - **Left, the file list:** the tree of the open folder. It stands beside
-  the strip and nothing goes under it: showing it makes the room for the strip
+  the files and nothing goes under it: showing it makes the room for them
   smaller, the same as a smaller window does. Its edge can be dragged and it can
-  be hidden. Files on the
-  strip are marked in it, and clicking one goes there. Opening a subfolder only
-  unfolds it: the open folder decides which strip you see, nothing else does.
+  be hidden. Files in the window and in the stash are marked in it. Opening a
+  subfolder only unfolds it: the open folder decides which files you see, nothing
+  else does.
   Finding a file by name and searching in the folder open over the desk and
   leave with your choice.
   Making, renaming and deleting files, and copying their paths, live in its
   right-click menu and nowhere else. A right-click on empty space is about the
   open folder. A renamed file stays open where it is, with its unsaved text and
   marks. Deleting goes to the system trash, so it does not ask, and a file with
-  unsaved text stays on the strip.
+  unsaved text stays open.
 - **Right, the drawer:** everything that must be reachable but not always
-  visible, as a list of pages. It lies over the strip and pushes nothing. New
+  visible, as a list of pages. It lies over the files and pushes nothing. New
   features that need a place start as a page here.
 
 ## Text and preview
@@ -73,11 +71,11 @@ header. Both is one wide sheet, not two, so it moves and closes as one. Text is
 always editable. There is no separate mode for viewing.
 
 - **A close-up for looking.** A preview or picture can fill the window for a
-  while, whatever view its file is in. The strip and the file list wait where
-  they were, and Escape or the same button goes back to them.
+  while, whatever view its file is in. The other files and the file list wait
+  where they were, and Escape or the same button goes back to them.
 - **Zoom lives in the close-up only.** There, pinching or the wheel with Ctrl or
   Command enlarges the page around the pointer. It is forgotten when you go
-  back, so the strip still has no zoom level to tend.
+  back, so there is no zoom level to tend anywhere else.
 
 ## The glass
 
@@ -90,29 +88,29 @@ always editable. There is no separate mode for viewing.
   slow, so you can go on reading and mark new things. A message can also be only
   words, and its answer opens in a card of its own.
 - **The box gives way.** The message box, and a card in its place, can be
-  dragged off what they cover. They stay where you put them, inside the strip,
-  and a double-click sends them back.
+  dragged off what they cover. They stay where you put them, inside the
+  window, and a double-click sends them back.
 - **Answers land beside the mark.** The view never moves by itself. An answer
   is announced, and opens when you ask for it. It takes its room from its own
   sheet, not from the others. In a narrow sheet it lies over the text.
 - **Always at hand.** The marking tools stand in the top bar whenever a file is
   open, with or without an agent. What you send before one is connected waits
   for the first that is.
-- **Marking happens in Normal.** Choosing a marking tool in the Overview goes
+- **Marking happens in the window.** Choosing a marking tool in the stash goes
   back to the file.
 - **Without an agent it is a text editor.** The window says where to connect
   one, and nothing else asks for it.
 - **An agent uses the window as you do.** What it opens, opens. To explain
-  something across files it can also lay out a strip of its own, with pointers
-  between the sheets and the same limit of two files to a window. You can go
-  back to yours, or keep the sheets.
+  something across files it can also lay out files of its own, with
+  pointers between them: two in the window and the others in a stash. You can go
+  back to yours, or keep them.
 
 ## Motion
 
-- **What you hold has weight.** Throwing the strip, dragging a sheet and
-  pulling past the end move like things do.
-- **Jumps show the way.** Switching view and going to a sheet move there
-  briefly, so you see where things went. They never make you wait: you can
+- **What you hold has weight.** Dragging a sheet and pulling one up move like
+  things do.
+- **Jumps show the way.** Opening the stash, taking a file down and
+  putting it away move there briefly, so you see where things went. They never make you wait: you can
   type or drag before they are done.
 
 ## Look
@@ -135,4 +133,4 @@ blue is you, rust is the agent.
 - **Native window buttons share the top bar:** left on macOS, right on Windows.
 
 The earlier tabbed [wireframe](shell-wireframe.html) is kept for comparison
-until the strip has proven itself.
+until the stash has proven itself.

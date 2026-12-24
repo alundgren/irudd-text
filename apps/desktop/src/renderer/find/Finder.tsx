@@ -10,7 +10,8 @@ import {
 } from "@ui-sdk/react/command";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useDesk, useDeskState, useStrip } from "../app/desk-context.ts";
+import { useDesk, useDeskState, useArrangement } from "../app/desk-context.ts";
+import { useFocusAfterDialog } from "../app/focus-after-dialog.ts";
 import { pathInFolder } from "../shared/file-names.ts";
 import { findByName, type NameFound } from "./find-by-name.ts";
 
@@ -39,7 +40,7 @@ function FileNames({ onDone }: { readonly onDone: () => void }): ReactNode {
   const folderFiles = useDeskState((state) => state.folderFiles);
   const hasFolder = useDeskState((state) => state.folder !== undefined);
   const rootUri = useDeskState((state) => state.folder?.rootUri);
-  const sheets = useStrip((strip) => strip.sheets);
+  const sheets = useArrangement(({ sheets }) => sheets);
   const [wanted, setWanted] = useState("");
   const uriByPath = useMemo(
     () => new Map(sheets.map((sheet) => [pathInFolder(sheet.uri, rootUri), sheet.uri])),
@@ -209,6 +210,7 @@ const TITLES: Readonly<Record<FinderPage, string>> = {
 export function Finder(): ReactNode {
   const desk = useDesk();
   const page = useDeskState((state) => state.finderPage);
+  const focusAfter = useFocusAfterDialog(page !== undefined);
   const close = (): void => desk.state.patch({ finderPage: undefined });
   return (
     <Dialog
@@ -220,7 +222,7 @@ export function Finder(): ReactNode {
       }}
     >
       <DialogBackdrop className="backdrop" />
-      <DialogContent className="finder">
+      <DialogContent className="finder" finalFocus={focusAfter}>
         <DialogTitle className="unseen">{TITLES[page ?? "files"]}</DialogTitle>
         {page === "text" ? <TextInFolder onDone={close} /> : <FileNames onDone={close} />}
       </DialogContent>

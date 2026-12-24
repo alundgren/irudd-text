@@ -101,7 +101,7 @@ export {
   QuestionForAgentSchema,
   QuestionSchema,
   SceneSchema,
-  StripSchema,
+  ArrangementSchema,
   WindowSettingsSchema,
   type AgentPresence,
   type Anchor,
@@ -113,8 +113,8 @@ export {
   type Question,
   type Scene,
   type SheetView,
-  type SheetWidth,
-  type Strip,
+  type StashGesture,
+  type SavedArrangement,
   type WindowSettings,
 } from "./desk/desk-schemas.ts";
 export {

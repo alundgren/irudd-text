@@ -8,18 +8,16 @@ import {
 } from "@irudd-text/editor-view";
 import { fileNameOf } from "../shared/file-names.ts";
 import type { TextGrid } from "../glass/mark-geometry.ts";
-import { columnsToFit } from "../strip/strip-layout.ts";
 import type { MountSurfaceOptions, MountedEditorSurface } from "./open-file.ts";
 
 const LINE_HEIGHT_PER_TEXT_SIZE = 1.57;
 const SPACE_BELOW_TEXT = 160;
-const MAX_LINES_MEASURED = 4_000;
+const MAX_LINES_CHECKED = 4_000;
 const PICTURE_RESOLUTION = 0.5;
 
 export interface TextSurface {
   readonly host: HTMLElement;
   readonly surface: EditorSurface;
-  readonly columns: number;
   readonly isText: boolean;
   readonly grid: () => TextGrid;
 }
@@ -29,15 +27,13 @@ export interface TextSurfacesOptions {
   readonly onTextChange: (uri: DocumentUri, change: ChangeSet | undefined) => void;
 }
 
-function measureLines(text: Text): { readonly columns: number; readonly isText: boolean } {
-  const lengths: number[] = [];
-  let isText = true;
-  for (let line = 1; line <= Math.min(text.lines, MAX_LINES_MEASURED); line++) {
-    const content = text.line(line).text;
-    lengths.push(content.length);
-    isText &&= !content.includes("\0");
+function hasOnlyText(text: Text): boolean {
+  for (let line = 1; line <= Math.min(text.lines, MAX_LINES_CHECKED); line++) {
+    if (text.line(line).text.includes("\0")) {
+      return false;
+    }
   }
-  return { columns: columnsToFit(lengths), isText };
+  return true;
 }
 
 function describeFile(uri: DocumentUri): TextDescription {
@@ -52,6 +48,7 @@ function lineHeightFor(textSize: number): number {
 export class TextSurfaces {
   private readonly options: TextSurfacesOptions;
   private readonly surfaces = new Map<DocumentUri, TextSurface>();
+  private readonly pictured = new Set<DocumentUri>();
   private textSize: number;
   private measuredColumnWidth: number | undefined;
 
@@ -79,8 +76,12 @@ export class TextSurfaces {
   }
 
   setPictured(uri: DocumentUri, isPictured: boolean): void {
-    const resolution = isPictured ? PICTURE_RESOLUTION * devicePixelRatio : undefined;
-    this.surfaces.get(uri)?.surface.setPictured(resolution);
+    if (isPictured) {
+      this.pictured.add(uri);
+    } else {
+      this.pictured.delete(uri);
+    }
+    this.surfaces.get(uri)?.surface.setPictured(this.resolutionFor(uri));
   }
 
   setFoundText(uri: DocumentUri, found: FoundText | undefined): void {
@@ -102,7 +103,7 @@ export class TextSurfaces {
     const mounted: TextSurface = {
       host,
       surface,
-      ...measureLines(text),
+      isText: hasOnlyText(text),
       grid: () => ({
         text: controller.text,
         lineHeight: lineHeightFor(this.textSize),
@@ -111,6 +112,7 @@ export class TextSurfaces {
       }),
     };
     this.surfaces.set(controller.uri, mounted);
+    surface.setPictured(this.resolutionFor(controller.uri));
     return {
       focus: () => surface.focus(),
       receiveCommit: (commit) => surface.receiveCommit(commit),
@@ -135,6 +137,10 @@ export class TextSurfaces {
       },
     };
   };
+
+  private resolutionFor(uri: DocumentUri): number | undefined {
+    return this.pictured.has(uri) ? PICTURE_RESOLUTION * devicePixelRatio : undefined;
+  }
 
   private measureColumn(): number {
     const pen = document.createElement("canvas").getContext("2d");

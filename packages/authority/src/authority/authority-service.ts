@@ -342,7 +342,7 @@ export class AuthorityService {
   }
 
   private isOrHoldsOpenFolder(uri: DocumentUri): boolean {
-    const folderId = this.desk.currentStrip?.folderId;
+    const folderId = this.desk.currentArrangement?.folderId;
     const rootUri = folderId ? this.folders.at(folderId)?.rootUri : undefined;
     return rootUri !== undefined && (rootUri === uri || isInFolder(rootUri, uri));
   }
@@ -775,7 +775,7 @@ export class AuthorityService {
       activeUri: this.activeUri,
       windowAttached: this.window.isAttached,
       viewport: this.window.viewport,
-      strip: this.desk.currentStrip,
+      arrangement: this.desk.currentArrangement,
     };
   }
 

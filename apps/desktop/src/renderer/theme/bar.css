@@ -1,5 +1,6 @@
 .window {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: var(--bar-height) minmax(0, 1fr);
   height: 100%;
 }

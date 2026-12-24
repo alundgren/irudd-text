@@ -7,9 +7,9 @@ const RIGHT_BUTTON_HELD = 2;
 const MENU_STAYS_AWAY_MS = 1_500;
 const NEW_SHEET_GRABBED_AT = { x: 0.5, y: 0.1 };
 
-function pointOnStrip(event: PointerEvent): HandPoint {
-  const strip = document.querySelector("[data-strip]")?.getBoundingClientRect();
-  const { left = 0, top = 0 } = strip ?? {};
+function pointOnDesk(event: PointerEvent): HandPoint {
+  const desk = document.querySelector("[data-desk]")?.getBoundingClientRect();
+  const { left = 0, top = 0 } = desk ?? {};
   return {
     x: event.clientX - left,
     y: event.clientY - top,
@@ -33,12 +33,12 @@ export function pickUpSheet(
   event: PointerEvent,
   grabbedAt = NEW_SHEET_GRABBED_AT,
 ): void {
-  desk.pickUp(uri, pointOnStrip(event), grabbedAt);
+  desk.pickUp(uri, pointOnDesk(event), grabbedAt);
 }
 
 export function carrySheet(desk: DeskWindow, event: PointerEvent): void {
   if ((event.buttons & RIGHT_BUTTON_HELD) === 0) {
-    desk.stage.aim(pointOnStrip(event));
+    desk.stage.aim(pointOnDesk(event));
   } else if (desk.stage.putBack()) {
     keepMenuAway();
   }

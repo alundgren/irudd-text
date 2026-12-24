@@ -10,7 +10,7 @@ export function FilesPanel(): ReactNode {
   const folder = useDeskState((state) => state.folder);
   const width = useDeskState((state) => state.settings.filesWidth ?? STARTING_FILES_WIDTH);
   const panel = useRef<HTMLElement>(null);
-  const takesFile = useStage(({ heldUri, isHeldNew }) => heldUri !== undefined && !isHeldNew);
+  const takesFile = useStage(({ heldUri, isFromList }) => heldUri !== undefined && !isFromList);
   const isOverIt = useStage(({ dropping }) => dropping === "off");
   return (
     <aside ref={panel} className="files-panel" aria-label="Files" style={{ width }}>
@@ -26,7 +26,7 @@ export function FilesPanel(): ReactNode {
       )}
       {takesFile && (
         <p className="take-off" data-hit={isOverIt || undefined}>
-          Drop here to take it off the strip
+          Drop here to close it
         </p>
       )}
       <FilesEdge panel={panel} width={width} />

@@ -59,7 +59,7 @@ const BufferResolveConflictTool = Tool.make("buffer_resolve_conflict", {
 
 const UnsavedListTool = Tool.make("unsaved_list", {
   description:
-    "List all files with unsaved text, also those that are no longer on the strip or were left from an earlier run.",
+    "List all files with unsaved text, also those that are no longer open in the window or were left from an earlier run.",
   parameters: Tool.EmptyParams,
   success: Schema.Struct({ unsaved: Schema.Array(UnsavedWorkSchema) }),
   failure: McpToolFailureSchema,

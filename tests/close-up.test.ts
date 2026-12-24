@@ -15,7 +15,7 @@ const PICTURE = `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="90
 const DIAGRAM = `<!doctype html><style>
 body { margin: 0; font: 16px sans-serif }
 .row { display: flex; flex-wrap: wrap; gap: 20px; padding: 20px }
-.card { width: 300px; height: 160px; background: #dde }
+.card { width: 280px; height: 160px; background: #dde }
 .tall { height: 3000px }
 </style><div class="row">${["one", "two", "three", "four"]
   .map((name) => `<div class="card" id="${name}">${name}</div>`)
@@ -93,7 +93,7 @@ function sheet(page: Page, name: string): Locator {
 async function open(page: Page, name: string): Promise<Locator> {
   await page.getByRole("treeitem", { name, exact: true }).click();
   const opened = sheet(page, name);
-  await opened.getByRole("button", { name: "Keep" }).click();
+  await opened.and(page.locator("[data-shown]")).waitFor();
   return opened;
 }
 
@@ -109,7 +109,7 @@ function isNear(one: Box, other: Box): boolean {
 
 async function turnWheelInside(
   inPage: Locator,
-  turn: Pick<WheelEventInit, "deltaY" | "ctrlKey" | "clientX" | "clientY">,
+  turn: Pick<WheelEventInit, "deltaY" | "ctrlKey" | "altKey" | "clientX" | "clientY">,
 ): Promise<void> {
   await inPage.evaluate((element, about) => {
     element.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, ...about }));
@@ -125,21 +125,25 @@ async function pinchAt(page: Page, x: number, y: number): Promise<void> {
   await page.keyboard.up("Control");
 }
 
-it.concurrent("fills the window with a page for a while, zooms where you point, and leaves the strip as it was", async ({
+it.concurrent("fills the window with a page for a while, zooms where you point, and leaves the window as it was", async ({
   expect,
 }) => {
   await withFolderOpen(async (page) => {
-    await open(page, "code.ts");
     const shown = await open(page, "page.md");
+    await shown.getByRole("button", { name: "Put in the stash" }).click();
+    await open(page, "code.ts");
+    await page.getByRole("button", { name: /^Stash/ }).click();
+    await shown.locator("header").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Show on the right" }).click();
     await shown.getByRole("radio", { name: "Text" }).click();
     const code = await stillBoxOf(sheet(page, "code.ts"));
     const before = await stillBoxOf(shown);
 
     await closeUp(shown).click();
-    const strip = (await page.locator("[data-strip]").boundingBox())!;
+    const desk = (await page.locator("[data-desk]").boundingBox())!;
     const inner = await page.evaluate(() => window.innerWidth);
-    expect(strip.width).toBe(inner);
-    expect(isNear(await stillBoxOf(shown), strip)).toBe(true);
+    expect(desk.width).toBe(inner);
+    expect(isNear(await stillBoxOf(shown), desk)).toBe(true);
     expect(await page.getByRole("tree").isVisible()).toBe(false);
 
     const line = shown.getByRole("article").getByText("Line 5 of the page.");
@@ -216,6 +220,29 @@ it.concurrent("keeps a mark on what it was drawn on in an HTML page that lays it
   });
 });
 
+it.concurrent("puts an HTML page away by a swipe over it, when that is the chosen gesture", async ({
+  expect,
+}) => {
+  await withFolderOpen(async (page) => {
+    await page.getByRole("button", { name: "Drawer" }).click();
+    await page.getByRole("tab", { name: "Settings" }).click();
+    await page.getByRole("radio", { name: /and swipe up anywhere$/ }).click();
+    await page.getByRole("button", { name: "Close the drawer" }).click();
+    const shown = await open(page, "diagram.html");
+    await shown.getByRole("radio", { name: "Preview" }).click();
+    const card = page.frameLocator("iframe").locator("#one");
+    const { x, y } = await stillBoxOf(card);
+    await page.mouse.move(x + 20, y + 20);
+    const farEnough = 200;
+
+    await turnWheelInside(card, { deltaY: farEnough, altKey: false });
+    await stillBoxOf(card);
+    expect(await page.getByRole("button", { name: "Stash 0" }).count()).toBe(1);
+    await turnWheelInside(card, { deltaY: farEnough, altKey: true });
+    await page.getByRole("button", { name: "Stash 1" }).waitFor();
+  });
+});
+
 it.concurrent("shows a picture whole, and lets you drag it when it is zoomed", async ({
   expect,
 }) => {
@@ -226,9 +253,9 @@ it.concurrent("shows a picture whole, and lets you drag it when it is zoomed", a
     const small = await stillBoxOf(picture);
     await page.keyboard.press("Control+e");
     const large = await stillBoxOf(picture);
-    const strip = (await page.locator("[data-strip]").boundingBox())!;
+    const desk = (await page.locator("[data-desk]").boundingBox())!;
     expect(large.width).toBeGreaterThan(small.width);
-    expect(large.y + large.height).toBeLessThan(strip.y + strip.height);
+    expect(large.y + large.height).toBeLessThan(desk.y + desk.height);
 
     const middle = { x: large.x + large.width / 2, y: large.y + large.height / 2 };
     await pinchAt(page, middle.x, middle.y);
@@ -253,7 +280,7 @@ it.concurrent("lets you move the message box out of the way, and keeps it in the
     await page.getByRole("textbox", { name: "Words for mark 1" }).press("Enter");
     const box = page.getByRole("form", { name: "Message to the agent" });
     const home = await stillBoxOf(box);
-    const strip = (await page.locator("[data-strip]").boundingBox())!;
+    const desk = (await page.locator("[data-desk]").boundingBox())!;
     const drag = async (from: Box, dx: number, dy: number): Promise<void> => {
       const at = { x: from.x + from.width / 2, y: from.y + 8 };
       await page.mouse.move(at.x, at.y);
@@ -270,8 +297,8 @@ it.concurrent("lets you move the message box out of the way, and keeps it in the
     await box.getByRole("textbox").fill("one\ntwo\nthree\nfour");
     await drag(await stillBoxOf(box), 3_000, -3_000);
     const corner = await stillBoxOf(box);
-    expect(corner.x + corner.width).toBeLessThan(strip.x + strip.width);
-    expect(corner.y).toBeGreaterThan(strip.y);
+    expect(corner.x + corner.width).toBeLessThan(desk.x + desk.width);
+    expect(corner.y).toBeGreaterThan(desk.y);
 
     await box.dblclick({ position: { x: corner.width / 2, y: 6 } });
     const back = await stillBoxOf(box);

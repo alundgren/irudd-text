@@ -1,4 +1,8 @@
-import type { AuthorityEvent, PersistedFolderRecord, Strip } from "@irudd-text/authority";
+import type {
+  AuthorityEvent,
+  PersistedFolderRecord,
+  SavedArrangement,
+} from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { DesktopBridge } from "../apps/desktop/src/ipc.contract.ts";
@@ -18,19 +22,21 @@ function folder(name: string): PersistedFolderRecord {
   };
 }
 
-function stripOf(folderId: string, ...uris: readonly DocumentUri[]): Strip {
+function arrangementOf(folderId: string, ...uris: readonly DocumentUri[]): SavedArrangement {
   return {
     folderId,
-    sheets: uris.map((uri) => ({ uri, view: "preview", loose: false })),
+    sheets: uris.map((uri) => ({ uri, view: "preview", stashed: true })),
+    shown: uris.slice(0, 1),
+    share: 0.5,
     activeUri: uris[0],
     drafts: [],
   };
 }
 
-const STRIPS: Readonly<Record<string, Strip>> = {
-  A: stripOf("A", "file:///A/a.png"),
-  B: stripOf("B", "file:///B/b.png", SLOW_FILE),
-  C: stripOf("C", "file:///C/c.png"),
+const ARRANGEMENTS: Readonly<Record<string, SavedArrangement>> = {
+  A: arrangementOf("A", "file:///A/a.png"),
+  B: arrangementOf("B", "file:///B/b.png", SLOW_FILE),
+  C: arrangementOf("C", "file:///C/c.png"),
 };
 
 async function startWindowInFolderA() {
@@ -44,7 +50,7 @@ async function startWindowInFolderA() {
         settings: null,
         folder: folder("A"),
         recentFolders: [],
-        strip: STRIPS["A"]!,
+        arrangement: ARRANGEMENTS["A"]!,
         questions: [],
         scenes: [],
         presence: { agents: [] },
@@ -74,8 +80,8 @@ async function startWindowInFolderA() {
       sendEvent({ kind: "folder_opened", folder: opened });
       return Promise.resolve(opened);
     },
-    loadStrip: ({ folderId }) => Promise.resolve(STRIPS[folderId ?? ""] ?? null),
-    saveStrip: ({ folderId, sheets }) => {
+    loadArrangement: ({ folderId }) => Promise.resolve(ARRANGEMENTS[folderId ?? ""] ?? null),
+    saveArrangement: ({ folderId, sheets }) => {
       saved.set(
         folderId,
         sheets.map((sheet) => sheet.uri),
@@ -105,7 +111,7 @@ async function startWindowInFolderA() {
     left,
     letSlowFileFail: () => letSlowFileFail(),
     sendEvent: (event: AuthorityEvent) => sendEvent(event),
-    shownFiles: () => desk.strip.get().sheets.map((sheet) => sheet.uri),
+    shownFiles: () => desk.arrangement.get().sheets.map((sheet) => sheet.uri),
   };
 }
 
@@ -122,7 +128,7 @@ afterEach(() => {
 });
 
 describe("switching folders", () => {
-  it("ends in the folder asked for last, and every folder keeps its own strip", async () => {
+  it("ends in the folder asked for last, and every folder keeps its own files", async () => {
     const { desk, saved, letSlowFileFail, shownFiles } = await startWindowInFolderA();
     const slow = desk.openFolder(folder("B"));
     await waitForPendingWork();
@@ -143,8 +149,11 @@ describe("switching folders", () => {
 
   it("starts afresh with files it left behind, so they are drawn on return", async () => {
     const { desk } = await startWindowInFolderA();
-    desk.strip.set({
-      sheets: [{ uri: UNSAVED_FILE, view: "text", loose: false }],
+    desk.arrangement.set({
+      sheets: [{ uri: UNSAVED_FILE, view: "text", stashed: false }],
+      shown: [UNSAVED_FILE],
+      share: 0.5,
+      loneAt: "full",
       activeUri: UNSAVED_FILE,
     });
     const status = { uri: UNSAVED_FILE, dirty: true, hasDiskConflict: false };
@@ -167,7 +176,7 @@ describe("switching folders", () => {
       pointers: [],
     });
     expect(shownFiles()).toEqual([UNSAVED_FILE]);
-    desk.backToOwnStrip();
+    desk.backToOwnFiles();
     expect(shownFiles()).toEqual(own);
     expect(left).toEqual([UNSAVED_FILE]);
   });

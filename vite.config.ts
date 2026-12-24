@@ -252,6 +252,7 @@ export default defineConfig({
   test: {
     maxWorkers: Math.min(4, Math.max(2, availableParallelism())),
     testTimeout: 30_000,
+    expect: { poll: { timeout: 8_000 } },
     reporters: ["dot"],
     silent: "passed-only",
     include: ["tests/**/*.test.ts"],

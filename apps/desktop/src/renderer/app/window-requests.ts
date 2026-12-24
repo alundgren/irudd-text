@@ -2,7 +2,7 @@ import type { WindowAction, WindowOutcome, WindowRequest } from "@irudd-text/aut
 import type { DocumentUri } from "@irudd-text/core";
 import { fileNameOf, hasNoText } from "../shared/file-names.ts";
 import { boxAround, type TextGrid } from "../glass/mark-geometry.ts";
-import { indexOfPlace, placesOf, sheetAt, type DropTarget } from "../strip/strip-model.ts";
+import { MOST_SHOWN, sheetAt, stashOf } from "../sheets/arrangement.ts";
 import { leaveCloseUp, showCloseUp } from "./close-up.ts";
 import type { DeskWindow } from "./desk-window.ts";
 
@@ -20,8 +20,8 @@ interface TextRange {
 }
 
 function requireSheet(desk: DeskWindow, uri: DocumentUri): void {
-  if (!sheetAt(desk.strip.get(), uri)) {
-    throw new Error(`${uri} is not on the strip. Open it first.`);
+  if (!sheetAt(desk.arrangement.get(), uri)) {
+    throw new Error(`${uri} is not open. Open it first.`);
   }
 }
 
@@ -53,13 +53,17 @@ function spanOf(
   return { from: Math.min(from, to), to: Math.max(from, to) };
 }
 
-async function show(desk: DeskWindow, uri: DocumentUri): Promise<void> {
-  if (sheetAt(desk.strip.get(), uri)) {
-    desk.goTo(uri);
-  } else if (hasNoText(uri)) {
+async function show(desk: DeskWindow, { uri, at }: ActionOf<"show">): Promise<void> {
+  if (hasNoText(uri)) {
     await desk.openUri(uri);
+  } else if (!sheetAt(desk.arrangement.get(), uri)) {
+    throw new Error(`${uri} is not open. Open it with editor_open.`);
+  }
+  if (at === undefined) {
+    desk.goTo(uri);
   } else {
-    throw new Error(`${uri} is not on the strip. Open it with editor_open.`);
+    desk.arrangeSheet(uri, { kind: "window", at });
+    desk.stage.showWindow(uri);
   }
 }
 
@@ -81,43 +85,42 @@ async function close(desk: DeskWindow, { uri, unsavedText }: ActionOf<"close">):
     throw new Error("This file has no name yet. Give it one with buffer_save_as first.");
   }
   await desk.saveAndClose(uri);
-  if (sheetAt(desk.strip.get(), uri)) {
+  if (sheetAt(desk.arrangement.get(), uri)) {
     throw new Error(`${name} could not be saved, so it is still open.`);
   }
 }
 
-function arrange(desk: DeskWindow, uri: DocumentUri, target: DropTarget): void {
-  desk.arrangeSheet(uri, target);
-  desk.stage.relayout();
-  if (!desk.stage.isOverview) {
-    desk.stage.show(uri);
+function shareWindow(desk: DeskWindow, { leftPart }: ActionOf<"share_window">): void {
+  if (desk.arrangement.get().shown.length < MOST_SHOWN) {
+    throw new Error("Only one file is in the window. Show another on its left or right first.");
   }
+  desk.shareWindow(leftPart);
 }
 
-function move(desk: DeskWindow, { uri, after }: ActionOf<"move">): void {
-  requireSheet(desk, uri);
-  if (after !== null) {
-    requireSheet(desk, after);
+function putAway(desk: DeskWindow, { uri }: ActionOf<"put_away">): void {
+  if (!desk.arrangement.get().shown.includes(uri)) {
+    throw new Error(`${uri} is not in the window, so there is nothing to put away.`);
   }
-  const places = placesOf(desk.strip.get().sheets);
-  const index = after === null ? 0 : indexOfPlace(places, after) + 1;
-  arrange(desk, uri, { kind: "between", index });
+  desk.putAway(uri);
 }
 
-function putBeside(desk: DeskWindow, { uri, beside, side, share }: ActionOf<"put_beside">): void {
+function moveInStash(desk: DeskWindow, { uri, after }: ActionOf<"move_in_stash">): void {
   requireSheet(desk, uri);
-  requireSheet(desk, beside);
-  arrange(desk, uri, { kind: "beside", uri: beside, side });
-  const [left, right] = side === "left" ? [uri, beside] : [beside, uri];
-  const { sheets } = desk.strip.get();
-  const index = sheets.findIndex((sheet) => sheet.uri === left);
-  if (sheets[index]?.shareWithNext === undefined || sheets[index + 1]?.uri !== right) {
-    throw new Error(`${fileNameOf(beside)} already shares the window with another file.`);
+  const stash = stashOf(desk.arrangement.get());
+  if (!stash.includes(uri) || (after !== null && !stash.includes(after))) {
+    throw new Error(`${stash.includes(uri) ? after : uri} is not in the stash.`);
   }
-  if (share !== undefined) {
-    desk.resizeSheet(left, { share: side === "left" ? share : 1 - share });
-    desk.stage.relayout();
+  const others = stash.filter((other) => other !== uri);
+  desk.moveInStash(uri, others[after === null ? 0 : others.indexOf(after) + 1]);
+}
+
+function stash(desk: DeskWindow, { isOpen, words }: ActionOf<"stash">): void {
+  if (!isOpen) {
+    desk.leaveStash();
+    return;
   }
+  desk.openStash();
+  desk.searchStash(words ?? "");
 }
 
 function mark(desk: DeskWindow, { uri, words, ...lines }: ActionOf<"mark">): void {
@@ -154,25 +157,17 @@ type ActionRunners = {
 };
 
 const RUNNERS: ActionRunners = {
-  show: (desk, { uri }) => show(desk, uri),
+  show,
   close,
-  keep: (desk, { uri }) => {
-    requireSheet(desk, uri);
-    desk.keepSheet(uri);
-  },
   change_view: (desk, { uri, view }) => {
     requireSheet(desk, uri);
     desk.changeView(uri, view);
   },
-  move,
-  put_beside: putBeside,
-  change_width: (desk, { uri, width }) => {
-    requireSheet(desk, uri);
-    desk.resizeSheet(uri, { width });
-    desk.stage.relayout();
-  },
+  share_window: shareWindow,
+  put_away: putAway,
+  move_in_stash: moveInStash,
   undo_arranging: (desk) => desk.undoArranging(),
-  overview: (desk, { isShown }) => (isShown ? desk.showOverview() : desk.leaveOverview()),
+  stash,
   close_up: (desk, { uri, zoom = 1, middle }) => {
     if (uri === null) {
       leaveCloseUp(desk);
@@ -202,14 +197,14 @@ const RUNNERS: ActionRunners = {
   mark,
   send_marks: sendMarks,
   wipe_unsent_marks: (desk) => desk.glass.wipeDrafts(),
-  leave_shown_strip: (desk, { keepsFiles }) => {
+  leave_shown_files: (desk, { keepsFiles }) => {
     if (!desk.state.get().shownScene) {
-      throw new Error("The window already shows the user's own strip.");
+      throw new Error("The window already shows the user's own files.");
     }
     if (keepsFiles) {
       desk.keepScene();
     } else {
-      desk.backToOwnStrip();
+      desk.backToOwnFiles();
     }
   },
   change_settings: (desk, { settings }) => desk.changeSettings(settings),

@@ -1,5 +1,5 @@
 import type { MenuAction } from "../../ipc.contract.ts";
-import { neighbourOf } from "../strip/strip-model.ts";
+import { neighbourOf } from "../sheets/arrangement.ts";
 import { leaveCloseUp, toggleCloseUp, toggleFileList } from "./close-up.ts";
 import type { DeskWindow } from "./desk-window.ts";
 
@@ -7,21 +7,39 @@ const FIELD_ACTIONS: ReadonlySet<MenuAction> = new Set(["undo", "redo", "selectA
 
 function belongsToField(action: MenuAction): boolean {
   const focused = document.activeElement;
+  const isEmptySearch =
+    focused instanceof HTMLInputElement &&
+    focused.value === "" &&
+    focused.closest("[data-stash-search]") !== null;
   return (
     FIELD_ACTIONS.has(action) &&
+    !isEmptySearch &&
     (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement)
   );
 }
 
 function find(desk: DeskWindow): void {
-  const { activeUri } = desk.strip.get();
+  const { activeUri } = desk.arrangement.get();
   if (activeUri !== undefined && desk.showText(activeUri)) {
     desk.find.open(activeUri);
   }
 }
 
+function closeOne(desk: DeskWindow): void {
+  const { pickedUri } = desk.stashSearch.get();
+  desk.requestClose(desk.stage.isStashOpen ? pickedUri : undefined);
+}
+
+function putAway(desk: DeskWindow): void {
+  const { activeUri } = desk.arrangement.get();
+  if (activeUri !== undefined) {
+    desk.putAway(activeUri);
+  }
+}
+
 function goToNeighbour(desk: DeskWindow, step: 1 | -1): void {
-  const uri = neighbourOf(desk.strip.get(), desk.strip.get().activeUri, step);
+  const arrangement = desk.arrangement.get();
+  const uri = neighbourOf(arrangement, arrangement.activeUri, step);
   if (uri !== undefined) {
     desk.goTo(uri);
     desk.focusText(uri);
@@ -33,10 +51,10 @@ const COMMANDS: Readonly<Record<MenuAction, (desk: DeskWindow) => void>> = {
   open: (desk) => void desk.openFileDialog(),
   openFolder: (desk) => void desk.openFolderDialog(),
   save: (desk) => void desk.save(),
-  close: (desk) => desk.requestClose(),
-  undo: (desk) => void (desk.stage.isOverview ? desk.undoArranging() : desk.session.undo()),
+  close: closeOne,
+  undo: (desk) => void (desk.stage.isStashOpen ? desk.undoArranging() : desk.session.undo()),
   redo: (desk) => {
-    if (!desk.stage.isOverview) {
+    if (!desk.stage.isStashOpen) {
       void desk.session.redo();
     }
   },
@@ -48,25 +66,27 @@ const COMMANDS: Readonly<Record<MenuAction, (desk: DeskWindow) => void>> = {
   toggleDrawer: (desk) => desk.toggleDrawer(),
   sendMarks: (desk) => void desk.glass.send(),
   markSelection: (desk) => desk.markSelection(),
-  overview: (desk) => desk.showOverview(),
-  normalView: (desk) => {
+  stash: (desk) => (desk.stage.isStashOpen ? desk.leaveStash() : desk.openStash()),
+  backToFiles: (desk) => {
     desk.stage.zoomCloseUpTo(1);
-    desk.leaveOverview();
+    desk.leaveStash();
   },
+  putAway,
+  previousFile: (desk) => void desk.showPrevious(),
   closeUp: toggleCloseUp,
   zoomIn: (desk) => {
     desk.stage.stepCloseUp(1);
-    desk.leaveOverview();
+    desk.leaveStash();
   },
   zoomOut: (desk) => {
     if (desk.stage.view.get().closeUp) {
       desk.stage.stepCloseUp(-1);
     } else {
-      desk.showOverview();
+      desk.openStash();
     }
   },
-  nextSheet: (desk) => goToNeighbour(desk, 1),
-  previousSheet: (desk) => goToNeighbour(desk, -1),
+  nextInStash: (desk) => goToNeighbour(desk, 1),
+  previousInStash: (desk) => goToNeighbour(desk, -1),
 };
 
 export function runCommand(desk: DeskWindow, action: MenuAction): void {
@@ -77,8 +97,20 @@ export function runCommand(desk: DeskWindow, action: MenuAction): void {
   COMMANDS[action](desk);
 }
 
+function stepBackFromStash(desk: DeskWindow): boolean {
+  if (!desk.stage.isStashOpen) {
+    return false;
+  }
+  if (desk.stashSearch.get().words === "") {
+    desk.leaveStash();
+  } else {
+    desk.searchStash("");
+  }
+  return true;
+}
+
 export function stepBack(desk: DeskWindow): boolean {
-  if (desk.stage.putBack() || desk.stage.stopWidening(true)) {
+  if (desk.stage.putBack() || desk.stage.stopSharing(true)) {
     return true;
   }
   const { closingUri, openReplyId } = desk.state.get();
@@ -93,9 +125,5 @@ export function stepBack(desk: DeskWindow): boolean {
   if (leaveCloseUp(desk)) {
     return true;
   }
-  if (desk.stage.isOverview) {
-    desk.leaveOverview();
-    return true;
-  }
-  return false;
+  return stepBackFromStash(desk);
 }

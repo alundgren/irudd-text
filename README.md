@@ -8,8 +8,9 @@ revisions, and commands as the desktop UI.
 Focuses on fast text editing, direct filesystem folder browsing, folder text
 search, syntax highlighting, and Markdown and HTML editing with preview.
 
-Files lie side by side on a strip. You draw on them, send the marks, and the
-agent's answers land beside them.
+One or two files fill the window, and the ones you want at hand wait in a stash
+above it. You draw on them, send the marks, and the agent's answers land beside
+them.
 
 Start it with `vp run @irudd-text/desktop#start`.
 

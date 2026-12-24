@@ -24,13 +24,15 @@ export type MenuAction =
   | "toggleDrawer"
   | "sendMarks"
   | "markSelection"
-  | "overview"
-  | "normalView"
+  | "stash"
+  | "backToFiles"
+  | "putAway"
+  | "previousFile"
   | "closeUp"
   | "zoomIn"
   | "zoomOut"
-  | "nextSheet"
-  | "previousSheet";
+  | "nextInStash"
+  | "previousInStash";
 
 export const MENU_ACTION_ACCELERATORS = {
   new: ["CmdOrCtrl+N"],
@@ -48,13 +50,15 @@ export const MENU_ACTION_ACCELERATORS = {
   toggleDrawer: ["CmdOrCtrl+,"],
   sendMarks: ["CmdOrCtrl+Enter"],
   markSelection: ["CmdOrCtrl+Shift+M"],
-  overview: ["CmdOrCtrl+9"],
-  normalView: ["CmdOrCtrl+0"],
+  stash: ["CmdOrCtrl+9"],
+  backToFiles: ["CmdOrCtrl+0"],
+  putAway: ["CmdOrCtrl+D"],
+  previousFile: ["CmdOrCtrl+J"],
   closeUp: ["CmdOrCtrl+E"],
   zoomIn: ["CmdOrCtrl+Plus", "CmdOrCtrl+="],
   zoomOut: ["CmdOrCtrl+-"],
-  nextSheet: ["CmdOrCtrl+PageDown"],
-  previousSheet: ["CmdOrCtrl+PageUp"],
+  nextInStash: ["CmdOrCtrl+PageDown"],
+  previousInStash: ["CmdOrCtrl+PageUp"],
 } as const satisfies Record<MenuAction, readonly [string, ...string[]]>;
 
 export const FORWARDED_AUTHORITY_METHODS = [
@@ -86,8 +90,8 @@ export const FORWARDED_AUTHORITY_METHODS = [
   "updateSelection",
   "updateViewport",
   "loadDesk",
-  "loadStrip",
-  "saveStrip",
+  "loadArrangement",
+  "saveArrangement",
   "saveSettings",
   "askQuestion",
   "askAgain",

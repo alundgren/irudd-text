@@ -7,8 +7,8 @@ import { Finder } from "../find/Finder.tsx";
 import { Composer } from "../glass/Composer.tsx";
 import { Reply } from "../glass/Reply.tsx";
 import { shortcutText } from "../shared/shortcut-text.ts";
-import { StripView } from "../strip/StripView.tsx";
-import { useDesk, useDeskState, useStage, useStrip } from "./desk-context.ts";
+import { DeskView } from "../sheets/DeskView.tsx";
+import { useDesk, useDeskState, useStage, useArrangement } from "./desk-context.ts";
 import { LinkQuestion } from "./LinkQuestion.tsx";
 import { Notices } from "./Notices.tsx";
 import { TopBar } from "./TopBar.tsx";
@@ -20,8 +20,9 @@ function EmptyDesk(): ReactNode {
   const listsFiles = useDeskState(
     (state) => state.settings.filesOpen && state.folder !== undefined,
   );
-  const hasSheets = useStrip((strip) => strip.sheets.length > 0);
-  if (!isReady || hasSheets || listsFiles) {
+  const isWindowEmpty = useArrangement(({ shown }) => shown.length === 0);
+  const isStashOpen = useStage((stage) => stage.isStashOpen);
+  if (!isReady || !isWindowEmpty || isStashOpen || listsFiles) {
     return null;
   }
   return (
@@ -54,12 +55,12 @@ export function App(): ReactNode {
       <TopBar />
       <div className="desk-row" data-close-up={isInCloseUp || undefined}>
         {filesOpen && <FilesPanel />}
-        <StripView>
+        <DeskView>
           <EmptyDesk />
           <Notices />
           <Reply />
           <Composer />
-        </StripView>
+        </DeskView>
       </div>
       <Finder />
       <Drawer />

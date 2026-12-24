@@ -1,7 +1,7 @@
 import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
 import type { KeyboardEvent, ReactNode } from "react";
-import { useDesk, useDeskState, useGlass } from "../app/desk-context.ts";
+import { useDesk, useDeskState, useGlass, useStage } from "../app/desk-context.ts";
 import { useMessagePlace } from "./message-place.ts";
 import { fileNameOf } from "../shared/file-names.ts";
 import { Icon } from "../shared/Icon.tsx";
@@ -16,14 +16,16 @@ export function Composer(): ReactNode {
   const place = useMessagePlace();
   const isSending = useGlass((state) => state.isSending);
   const hasAgent = useDeskState((state) => state.presence.agents.length > 0);
-  if (drafts.length === 0 && !isWritingToAgent && message.length === 0) {
+  const isStashOpen = useStage((stage) => stage.isStashOpen);
+  const hasSomething = drafts.length > 0 || isWritingToAgent || message.length > 0;
+  if (!hasSomething || isStashOpen) {
     return null;
   }
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key === "Escape") {
       event.stopPropagation();
       glass.writeToAgent(false);
-      const { activeUri } = desk.strip.get();
+      const { activeUri } = desk.arrangement.get();
       if (activeUri !== undefined) {
         desk.focusText(activeUri);
       }

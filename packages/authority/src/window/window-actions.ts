@@ -3,7 +3,6 @@ import {
   DocumentUriSchema,
   LineNumberSchema,
   SheetViewSchema,
-  SheetWidthSchema,
   WindowSettingsSchema,
 } from "../desk/desk-schemas.ts";
 
@@ -24,33 +23,33 @@ const PartSchema = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1
 const PartOfWholeSchema = Schema.Struct({ x: PartSchema, y: PartSchema });
 
 export const WindowActionSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("show"), ...onSheet }),
+  Schema.Struct({
+    kind: Schema.Literal("show"),
+    ...onSheet,
+    at: Schema.optional(Schema.Literals(["left", "full", "right"])),
+  }),
   Schema.Struct({
     kind: Schema.Literal("close"),
     ...onSheet,
     unsavedText: Schema.optional(Schema.Literals(["save", "throw_away"])),
   }),
-  Schema.Struct({ kind: Schema.Literal("keep"), ...onSheet }),
   Schema.Struct({ kind: Schema.Literal("change_view"), ...onSheet, view: SheetViewSchema }),
   Schema.Struct({
-    kind: Schema.Literal("move"),
+    kind: Schema.Literal("share_window"),
+    leftPart: Schema.Number.check(Schema.isBetween({ minimum: 0.1, maximum: 0.9 })),
+  }),
+  Schema.Struct({ kind: Schema.Literal("put_away"), ...onSheet }),
+  Schema.Struct({
+    kind: Schema.Literal("move_in_stash"),
     ...onSheet,
     after: Schema.NullOr(DocumentUriSchema),
   }),
-  Schema.Struct({
-    kind: Schema.Literal("put_beside"),
-    ...onSheet,
-    beside: DocumentUriSchema,
-    side: Schema.Literals(["left", "right"]),
-    share: Schema.optional(Schema.Number.check(Schema.isBetween({ minimum: 0.1, maximum: 0.9 }))),
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("change_width"),
-    ...onSheet,
-    width: Schema.optional(SheetWidthSchema),
-  }),
   Schema.Struct({ kind: Schema.Literal("undo_arranging") }),
-  Schema.Struct({ kind: Schema.Literal("overview"), isShown: Schema.Boolean }),
+  Schema.Struct({
+    kind: Schema.Literal("stash"),
+    isOpen: Schema.Boolean,
+    words: Schema.optional(Schema.String),
+  }),
   Schema.Struct({
     kind: Schema.Literal("close_up"),
     uri: Schema.NullOr(DocumentUriSchema),
@@ -80,7 +79,7 @@ export const WindowActionSchema = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("send_marks"), message: Schema.optional(Schema.String) }),
   Schema.Struct({ kind: Schema.Literal("wipe_unsent_marks") }),
-  Schema.Struct({ kind: Schema.Literal("leave_shown_strip"), keepsFiles: Schema.Boolean }),
+  Schema.Struct({ kind: Schema.Literal("leave_shown_files"), keepsFiles: Schema.Boolean }),
   Schema.Struct({
     kind: Schema.Literal("change_settings"),
     settings: WindowSettingsSchema.mapFields((fields) => ({
@@ -88,6 +87,7 @@ export const WindowActionSchema = Schema.Union([
       calmMotion: Schema.optional(fields.calmMotion),
       filesOpen: Schema.optional(fields.filesOpen),
       filesWidth: fields.filesWidth,
+      stashGesture: fields.stashGesture,
     })),
   }),
   Schema.Struct({ kind: Schema.Literal("drawer"), page: Schema.NullOr(DrawerPageSchema) }),

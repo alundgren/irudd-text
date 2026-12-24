@@ -10,7 +10,7 @@ import {
   QuestionForAgentSchema,
   QuestionSchema,
   SceneSchema,
-  StripSchema,
+  ArrangementSchema,
   WindowSettingsSchema,
 } from "../desk/desk-schemas.ts";
 import { WindowActionSchema, WindowOutcomeSchema } from "../window/window-actions.ts";
@@ -163,14 +163,14 @@ const EditorStateSnapshotSchema = Schema.Struct({
   activeUri: Schema.optional(DocumentUriSchema),
   windowAttached: Schema.Boolean,
   viewport: Schema.optional(ViewportSnapshotSchema),
-  strip: Schema.optional(StripSchema),
+  arrangement: Schema.optional(ArrangementSchema),
 });
 
 const DeskStateSchema = Schema.Struct({
   settings: Schema.NullOr(WindowSettingsSchema),
   folder: Schema.NullOr(FolderRecordSchema),
   recentFolders: Schema.Array(FolderRecordSchema),
-  strip: Schema.NullOr(StripSchema),
+  arrangement: Schema.NullOr(ArrangementSchema),
   questions: Schema.Array(QuestionSchema),
   scenes: Schema.Array(SceneSchema),
   presence: AgentPresenceSchema,
@@ -473,16 +473,16 @@ const AUTHORITY_CALLS = {
     safeToRepeat: true,
     run: ({ desk }) => desk.load(),
   }),
-  loadStrip: defineCall({
+  loadArrangement: defineCall({
     params: Schema.Struct({ folderId: Schema.NullOr(Schema.String) }),
-    result: Schema.NullOr(StripSchema),
+    result: Schema.NullOr(ArrangementSchema),
     safeToRepeat: true,
-    run: ({ desk }, { folderId }) => desk.loadStrip(folderId),
+    run: ({ desk }, { folderId }) => desk.loadArrangement(folderId),
   }),
-  saveStrip: defineCall({
-    params: StripSchema,
+  saveArrangement: defineCall({
+    params: ArrangementSchema,
     result: Schema.Void,
-    run: ({ desk }, strip) => desk.saveStrip(strip),
+    run: ({ desk }, arrangement) => desk.saveArrangement(arrangement),
   }),
   saveSettings: defineCall({
     params: WindowSettingsSchema,

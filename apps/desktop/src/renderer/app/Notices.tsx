@@ -2,6 +2,7 @@ import type { Scene } from "@irudd-text/authority";
 import { Button } from "@ui-sdk/react/button";
 import type { ReactNode } from "react";
 import { Icon } from "../shared/Icon.tsx";
+import { MOST_SHOWN } from "../sheets/arrangement.ts";
 import { useDesk, useDeskState } from "./desk-context.ts";
 
 function Notice({
@@ -34,14 +35,16 @@ function Notice({
 
 function SceneNotice({ scene }: { readonly scene: Scene }): ReactNode {
   const desk = useDesk();
+  const others = new Set(scene.sheets.map(({ place }) => place.uri)).size - MOST_SHOWN;
   const isShown = useDeskState((state) => state.shownScene?.sceneId === scene.sceneId);
   if (isShown) {
     return (
       <Notice isScene>
         <p>
           <b>{scene.title}</b> from {scene.agentName}
+          {others > 0 && `. ${others} more in the stash`}
         </p>
-        <Button className="key go" onClick={() => desk.backToOwnStrip()}>
+        <Button className="key go" onClick={() => desk.backToOwnFiles()}>
           Back to yours
         </Button>
         <Button className="key" onClick={() => desk.keepScene()}>

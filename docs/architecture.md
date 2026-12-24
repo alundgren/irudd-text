@@ -47,10 +47,10 @@ state, layouts, and caches survive path changes.
 
 Agents can see and do literally everything that a human can in the app.
 
-### Marks, answers and strips
+### Marks, answers and arrangements
 
-- **The authority keeps the desk.** Strips, unsent marks, questions, answers
-  and window settings live beside the open buffers, so they survive a restart
+- **The authority keeps the desk.** Which files are shown and stashed, unsent
+  marks, questions, answers and window settings live beside the open buffers, so they survive a restart
   and agents reach them without a window in between.
 - **Marks hold on to text.** A mark on text is an anchor that moves with every
   edit, whoever made it. What an agent receives is computed when it asks, from
@@ -74,7 +74,7 @@ Measured layout belongs to the renderer, which publishes viewport snapshots to
 the authority.
 
 The window is drawn with React, and ordinary controls come from ui-sdk. The
-editor, the strip's movement, the glass, code colours and Markdown are our own,
+editor, the stash and the sheets' movement, the glass, code colours and Markdown are our own,
 because they are the product. They work outside React's render cycle: typing
 and moving sheets write to the page directly, and React only draws what changes
 because of a decision.

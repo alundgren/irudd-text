@@ -16,8 +16,8 @@ import { bindDrawing, type AboutDrawing } from "../glass/drawing.ts";
 import { MarkLayer } from "../glass/MarkLayer.tsx";
 import { placeInBox, placeShape, type PlacedMark } from "../glass/mark-geometry.ts";
 import type { Pane } from "../glass/panes.ts";
-import type { Box } from "../strip/stage.ts";
-import { PAGE_WIDTH } from "../strip/strip-layout.ts";
+import type { Box } from "../sheets/window-layout.ts";
+import { PAGE_WIDTH } from "../sheets/window-layout.ts";
 import { FramePage } from "./FramePage.tsx";
 import type { PageLinks } from "./InlineContent.tsx";
 import { MarkdownPage } from "./MarkdownPage.tsx";
@@ -138,8 +138,6 @@ function useScrolledPane(
         content.current && scroller.current
           ? lineAtHeight(content.current, scroller.current.scrollTop)
           : undefined,
-      contentHeight: () =>
-        content.current?.querySelector<HTMLElement>(":scope > *")?.offsetHeight ?? 0,
       topOfLine: (line) => (content.current && line > 1 ? heightOfLine(content.current, line) : 0),
       place: (mark) => {
         if (picture) {

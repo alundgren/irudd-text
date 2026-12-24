@@ -33,7 +33,7 @@ export interface EditorSurfaceOptions extends TextDescription {
 
 export class EditorSurface {
   private readonly host: HTMLElement;
-  private readonly textElement: HTMLElement;
+  readonly textElement: HTMLElement;
   private syntax: SyntaxLines | undefined;
   private found: FoundText | undefined;
   private readonly controller: EditorController;

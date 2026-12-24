@@ -10,7 +10,7 @@ function startDesk() {
     listQuestions: () => [],
     loadLastFolderId: () => undefined,
     loadSettings: () => undefined,
-    loadStrip: () => undefined,
+    loadArrangement: () => undefined,
     saveQuestion: () => undefined,
   };
   const desk = new Desk({

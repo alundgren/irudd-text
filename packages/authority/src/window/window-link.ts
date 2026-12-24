@@ -97,10 +97,7 @@ export class WindowLink {
 
   private withCurrentUris(action: WindowAction): WindowAction {
     const { currentUriOf } = this.options;
-    if (action.kind === "put_beside") {
-      return { ...action, uri: currentUriOf(action.uri), beside: currentUriOf(action.beside) };
-    }
-    if (action.kind === "move") {
+    if (action.kind === "move_in_stash") {
       return {
         ...action,
         uri: currentUriOf(action.uri),

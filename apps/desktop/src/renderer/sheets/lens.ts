@@ -1,6 +1,6 @@
 import type { Point } from "@irudd-text/authority";
 import { easeTowards } from "./motion.ts";
-import type { Size } from "./strip-layout.ts";
+import type { Size } from "./window-layout.ts";
 
 export const CLOSEST_ZOOM = 8;
 const STEP_CLOSER = 1.25;

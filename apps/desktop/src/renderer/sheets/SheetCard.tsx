@@ -9,18 +9,21 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { hasCloseUp } from "../app/close-up.ts";
-import { useDesk, useDeskState, useStage, useStrip } from "../app/desk-context.ts";
+import { useDesk, useDeskState, useStage, useArrangement } from "../app/desk-context.ts";
 import { fileNameOf, folderPathOf, hasNoText, previewKindOf } from "../shared/file-names.ts";
 import { FindBar } from "../find/FindBar.tsx";
 import { Notes, SceneNote } from "../glass/Notes.tsx";
 import { PagePane } from "../preview/PagePane.tsx";
+import { Icon } from "../shared/Icon.tsx";
 import { IconButton } from "../shared/IconButton.tsx";
+import { shortcutText } from "../shared/shortcut-text.ts";
 import { useStore } from "../shared/store.ts";
 import { scrollTogether } from "./scroll-together.ts";
 import { CloseUpControls } from "./CloseUpControls.tsx";
-import type { Sheet } from "./strip-model.ts";
+import type { Sheet } from "./arrangement.ts";
 import { TextPane } from "./TextPane.tsx";
 import { SheetEdge } from "./SheetEdge.tsx";
+import { PartsOnCard } from "./WindowParts.tsx";
 
 function useFileStatus(uri: DocumentUri): {
   readonly isUnsaved: boolean;
@@ -38,13 +41,13 @@ function useFileStatus(uri: DocumentUri): {
 
 function SheetHeader({ sheet }: { readonly sheet: Sheet }): ReactNode {
   const desk = useDesk();
-  const { uri, view, loose } = sheet;
+  const { uri, view } = sheet;
   const name = fileNameOf(uri);
   const rootUri = useDeskState((state) => state.folder?.rootUri);
   const { isUnsaved, isReadOnly } = useFileStatus(uri);
   const canPreview = previewKindOf(uri) !== undefined && !hasNoText(uri);
   return (
-    <header data-sheet-handle onDoubleClick={() => desk.keepSheet(uri)}>
+    <header data-sheet-handle>
       <h2 title={name}>{name}</h2>
       {!uri.startsWith("untitled:") && (
         <span className="sheet-folder">{folderPathOf(uri, rootUri)}</span>
@@ -52,11 +55,6 @@ function SheetHeader({ sheet }: { readonly sheet: Sheet }): ReactNode {
       {isReadOnly && <span className="sheet-state">Can't be edited</span>}
       {isUnsaved && <em className="sheet-state">Unsaved</em>}
       <div className="sheet-actions">
-        {loose && (
-          <Button className="key" onClick={() => desk.keepSheet(uri)}>
-            Keep
-          </Button>
-        )}
         {canPreview && (
           <SegmentedControl
             className="choice"
@@ -71,10 +69,19 @@ function SheetHeader({ sheet }: { readonly sheet: Sheet }): ReactNode {
           </SegmentedControl>
         )}
         {hasCloseUp(uri) && <CloseUpControls uri={uri} />}
+        <Button
+          className="key stash-key"
+          aria-label="Put in the stash"
+          title={`Put in the stash  ${shortcutText("putAway")}`}
+          onClick={() => desk.putAway(uri)}
+        >
+          <Icon name="stash" />
+          <span>Stash</span>
+        </Button>
         <IconButton
           icon="close"
           name={`Close ${name}`}
-          className="plain-icon"
+          className="plain-icon sheet-close"
           onPress={() => desk.requestClose(uri)}
         />
       </div>
@@ -90,14 +97,16 @@ function SheetMenu({
   readonly children: ReactNode;
 }): ReactNode {
   const desk = useDesk();
-  const { uri, loose } = sheet;
+  const { uri } = sheet;
+  const isShown = useArrangement(({ shown }) => shown.includes(uri));
   const actions: Readonly<Record<string, () => void>> = {
-    keep: () => desk.keepSheet(uri),
-    left: () => desk.moveSheetBy(uri, -1),
-    right: () => desk.moveSheetBy(uri, 1),
+    away: () => desk.putAway(uri),
+    full: () => desk.fillWindow(uri),
+    left: () => desk.showAt(uri, "left"),
+    right: () => desk.showAt(uri, "right"),
     close: () => desk.requestClose(uri),
     others: () => {
-      for (const other of desk.strip.get().sheets) {
+      for (const other of desk.arrangement.get().sheets) {
         if (other.uri !== uri && !desk.fileStatus.get().get(other.uri)?.dirty) {
           desk.requestClose(other.uri);
         }
@@ -110,15 +119,16 @@ function SheetMenu({
         {children}
       </MenuContextTrigger>
       <MenuContent className="menu">
-        {loose && (
+        <MenuItem value="full">Fill the window</MenuItem>
+        <MenuItem value="left">Show on the left</MenuItem>
+        <MenuItem value="right">Show on the right</MenuItem>
+        <MenuSeparator />
+        {isShown && (
           <>
-            <MenuItem value="keep">Keep on the strip</MenuItem>
+            <MenuItem value="away">Put in the stash</MenuItem>
             <MenuSeparator />
           </>
         )}
-        <MenuItem value="left">Move left</MenuItem>
-        <MenuItem value="right">Move right</MenuItem>
-        <MenuSeparator />
         <MenuItem value="close">Close</MenuItem>
         <MenuItem value="others">Close the other saved files</MenuItem>
       </MenuContent>
@@ -204,8 +214,12 @@ function SheetBody({ sheet }: { readonly sheet: Sheet }): ReactNode {
 export function SheetCard({ sheet }: { readonly sheet: Sheet }): ReactNode {
   const desk = useDesk();
   const element = useRef<HTMLElement>(null);
-  const { uri, view, loose } = sheet;
-  const isActive = useStrip((strip) => strip.activeUri === uri);
+  const { uri, view } = sheet;
+  const isActive = useArrangement(({ activeUri }) => activeUri === uri);
+  const isShown = useArrangement(({ shown }) => shown.includes(uri));
+  const isStashOpen = useStage((stage) => stage.isStashOpen);
+  const isReadable = !isStashOpen && isShown;
+  const isPicked = useStore(desk.stashSearch, ({ pickedUri }) => pickedUri === uri);
   const isCloseUp = useStage((stage) => stage.closeUp?.uri === uri);
   const isHeld = useStage((stage) => stage.heldUri === uri);
 
@@ -221,12 +235,13 @@ export function SheetCard({ sheet }: { readonly sheet: Sheet }): ReactNode {
       data-sheet={uri}
       data-view={view}
       data-active={isActive || undefined}
-      data-loose={loose || undefined}
+      data-shown={isShown || undefined}
+      data-picked={isPicked || undefined}
       data-held={isHeld || undefined}
       data-close-up={isCloseUp || undefined}
       aria-label={fileNameOf(uri)}
       onPointerDownCapture={() => {
-        if (!desk.stage.isOverview) {
+        if (isReadable) {
           desk.activateSheet(uri);
         }
       }}
@@ -235,7 +250,7 @@ export function SheetCard({ sheet }: { readonly sheet: Sheet }): ReactNode {
         <SheetMenu sheet={sheet}>
           <SheetHeader sheet={sheet} />
         </SheetMenu>
-        <div className="sheet-below" data-sheet-below>
+        <div className="sheet-below" data-sheet-below inert={!isReadable}>
           <SheetQuestions uri={uri} />
           <SceneNote uri={uri} />
           <FindBar uri={uri} />
@@ -243,6 +258,7 @@ export function SheetCard({ sheet }: { readonly sheet: Sheet }): ReactNode {
             <SheetBody sheet={sheet} />
           </div>
         </div>
+        {isStashOpen && !isShown && <PartsOnCard uri={uri} />}
       </div>
       <Notes uri={uri} />
       <SheetEdge uri={uri} />

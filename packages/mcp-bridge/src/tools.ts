@@ -13,7 +13,7 @@ import {
   OpenBufferSummarySchema,
   ReadDirectoryResultSchema,
   SceneSchema,
-  StripSchema,
+  ArrangementSchema,
   WindowSettingsSchema,
   QuestionSchema,
   ViewportSnapshotSchema,
@@ -182,7 +182,7 @@ const BufferSaveTool = Tool.make("buffer_save", {
 
 const EditorStateTool = Tool.make("editor_state", {
   description:
-    "Everything there is to see in the editor: the open folder and all folders opened before, the file list (whether it is shown, and which folders are open in it, relative to the open folder, whose own contents are always listed), open buffers and the active buffer URI, the user's strip (the files laid side by side in their window, in order; a sheet with shareWithNext fills the window together with the one after it), the marks not sent yet, the questions sent with their answers, the strips agents have shown, the attached window viewport snapshot (the text the human currently sees on screen), and the window settings. window_look takes a picture of it all.",
+    "Everything there is to see in the editor: the open folder and all folders opened before, the file list (whether it is shown, and which folders are open in it, relative to the open folder, whose own contents are always listed), open buffers and the active buffer URI, how the user's files are arranged (shown: the one or two files filling the window, from the left; share: the part the left one of two gets; sheets: all files; those not shown are in the stash, in that order, and stashed on a shown one says that it came from there and goes back when another file takes its place), the marks not sent yet, the questions sent with their answers, the files agents have laid out, the attached window viewport snapshot (the text the human currently sees on screen), and the window settings. window_look takes a picture of it all.",
   parameters: Tool.EmptyParams,
   success: Schema.Struct({
     folder: Schema.optionalKey(FolderRecordSchema),
@@ -192,7 +192,9 @@ const EditorStateTool = Tool.make("editor_state", {
     activeUri: Schema.optionalKey(Schema.String),
     windowAttached: Schema.Boolean,
     viewport: Schema.optionalKey(ViewportSnapshotSchema),
-    strip: Schema.optionalKey(Schema.Array(StripSchema.fields.sheets.value)),
+    arrangement: Schema.optionalKey(
+      Schema.Struct(Struct.pick(ArrangementSchema.fields, ["sheets", "shown", "share"])),
+    ),
     unsentMarks: Schema.Array(MarkSchema),
     scenes: Schema.Array(SceneSchema),
     questions: Schema.Array(QuestionSchema.mapFields(Struct.omit(["picturePaths"]))),
@@ -406,11 +408,13 @@ export function createEditorMcpRegistrations(
             buffers: [...snapshot.buffers],
             ...(snapshot.activeUri ? { activeUri: snapshot.activeUri } : {}),
             windowAttached: snapshot.windowAttached,
-            unsentMarks: [...(snapshot.strip?.drafts ?? [])],
+            unsentMarks: [...(snapshot.arrangement?.drafts ?? [])],
             scenes: [...scenes],
             questions: questions.map(({ picturePaths: _paths, ...question }) => question),
             settings,
-            ...(snapshot.strip ? { strip: snapshot.strip.sheets } : {}),
+            ...(snapshot.arrangement
+              ? { arrangement: Struct.pick(snapshot.arrangement, ["sheets", "shown", "share"]) }
+              : {}),
             ...(snapshot.viewport
               ? {
                   viewport: {
