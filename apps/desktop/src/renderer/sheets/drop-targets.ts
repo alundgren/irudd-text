@@ -1,5 +1,5 @@
 import type { DocumentUri } from "@irudd-text/core";
-import type { PartOfWindow } from "./arrangement.ts";
+import { partOf, type Arrangement, type PartOfWindow } from "./arrangement.ts";
 
 const SIDE_PART = 1 / 3;
 const HALF = 1 / 2;
@@ -15,7 +15,6 @@ export type DropTarget =
   | { readonly kind: "stash"; readonly before: DocumentUri | undefined };
 
 const HOME: DropTarget = { kind: "home" };
-const AWAY: DropTarget = { kind: "away" };
 
 export function isSameTarget(one: DropTarget | undefined, other: DropTarget | undefined): boolean {
   if (one?.kind === "window" && other?.kind === "window") {
@@ -27,46 +26,35 @@ export function isSameTarget(one: DropTarget | undefined, other: DropTarget | un
   return one?.kind === other?.kind;
 }
 
-export function targetInWindow(
-  part: number,
-  shown: readonly DocumentUri[],
-  heldUri: DocumentUri,
-): DropTarget {
-  const others = shown.filter((uri) => uri !== heldUri);
-  if (others.length === 0 && shown.length > 0) {
-    return HOME;
-  }
-  const at = part < SIDE_PART ? "left" : part > 1 - SIDE_PART ? "right" : "full";
-  const own = shown.length === others.length ? undefined : shown[0] === heldUri ? "left" : "right";
-  return at === own ? HOME : { kind: "window", at };
+type InWindow = Pick<Arrangement, "shown" | "loneAt">;
+
+function targetAt(at: PartOfWindow, inWindow: InWindow, heldUri: DocumentUri): DropTarget {
+  return at === partOf(inWindow, heldUri) ? HOME : { kind: "window", at };
 }
 
-export function targetInPair(
-  part: number,
-  shown: readonly DocumentUri[],
-  heldUri: DocumentUri,
-): DropTarget {
-  const at = part < HALF ? "left" : "right";
-  const own = shown[0] === heldUri ? "left" : "right";
-  return at === own ? HOME : { kind: "window", at };
+export function targetInBar(part: number, inWindow: InWindow, heldUri: DocumentUri): DropTarget {
+  const at = part < SIDE_PART ? "left" : part > 1 - SIDE_PART ? "right" : "full";
+  return targetAt(at, inWindow, heldUri);
+}
+
+export function targetInWindow(part: number, inWindow: InWindow, heldUri: DocumentUri): DropTarget {
+  const { shown } = inWindow;
+  const isAlone = shown.length === 1 && shown[0] === heldUri;
+  return isAlone ? HOME : targetInBar(part, inWindow, heldUri);
+}
+
+export function targetInPair(part: number, inWindow: InWindow, heldUri: DocumentUri): DropTarget {
+  return targetAt(part < HALF ? "left" : "right", inWindow, heldUri);
 }
 
 export interface OrderInStash {
   readonly places: readonly DocumentUri[];
   readonly heldUri: DocumentUri;
-  readonly isHeldShown: boolean;
 }
 
-export function targetInStash(
-  index: number,
-  { places, heldUri, isHeldShown }: OrderInStash,
-): DropTarget {
+export function targetInStash(index: number, { places, heldUri }: OrderInStash): DropTarget {
   const others = places.filter((uri) => uri !== heldUri);
-  const isOwnPlace = places[index] === heldUri;
-  if (isOwnPlace) {
-    return isHeldShown ? AWAY : HOME;
-  }
-  return { kind: "stash", before: others[index] };
+  return places[index] === heldUri ? HOME : { kind: "stash", before: others[index] };
 }
 
 export class StashEdge {

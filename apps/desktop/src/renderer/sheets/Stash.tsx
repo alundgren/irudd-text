@@ -1,12 +1,12 @@
 import type { DocumentUri } from "@irudd-text/core";
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { useArrangement, useDesk, useDeskState, useStage } from "../app/desk-context.ts";
-import { fileNameOf } from "../shared/file-names.ts";
 import { Icon } from "../shared/Icon.tsx";
 import { useStore } from "../shared/store.ts";
-import { stashOf, type Arrangement, type PartOfWindow } from "./arrangement.ts";
+import { stashOf } from "./arrangement.ts";
 import type { StashFrame } from "./stage.ts";
-import { putAt, useOnFrame } from "./use-on-frame.ts";
+import { useOnFrame } from "./use-on-frame.ts";
+import { WindowParts } from "./WindowParts.tsx";
 
 function moveWithStash(element: HTMLElement | null, { openness }: StashFrame): void {
   if (element) {
@@ -18,46 +18,11 @@ function useStashSearch(): { readonly words: string; readonly pickedUri: Documen
   return useStore(useDesk().stashSearch, (search) => search);
 }
 
-function shownFromStash({ sheets, shown }: Arrangement): readonly DocumentUri[] {
-  return sheets.filter(({ uri, stashed }) => stashed && shown.includes(uri)).map(({ uri }) => uri);
-}
-
-function EmptyPlace({ uri }: { readonly uri: DocumentUri }): ReactNode {
-  const desk = useDesk();
-  const place = useRef<HTMLButtonElement>(null);
-  const isPicked = useStashSearch().pickedUri === uri;
-  useOnFrame(() => putAt(place.current, desk.stage.stashFrame().placeOf(uri)));
-  return (
-    <button
-      ref={place}
-      type="button"
-      className="empty-place"
-      data-picked={isPicked || undefined}
-      data-over-desk
-      onClick={() => desk.takeDown(uri)}
-    >
-      <b>{fileNameOf(uri)}</b>
-      <span>In the window</span>
-    </button>
-  );
-}
-
 export function StashBack(): ReactNode {
   const { stage } = useDesk();
   const back = useRef<HTMLDivElement>(null);
-  const isOpen = useStage(({ isStashOpen }) => isStashOpen);
-  const arrangement = useArrangement((current) => current);
   useOnFrame(() => moveWithStash(back.current, stage.stashFrame()));
-  return (
-    <>
-      <div ref={back} className="stash-back" />
-      <div inert={!isOpen}>
-        {shownFromStash(arrangement).map((uri) => (
-          <EmptyPlace key={uri} uri={uri} />
-        ))}
-      </div>
-    </>
-  );
+  return <div ref={back} className="stash-back" />;
 }
 
 function stepFrom(index: number, key: string, columns: number): number | undefined {
@@ -111,8 +76,7 @@ function StashSearchField(): ReactNode {
     } else if (event.key === "Enter" && index !== -1 && pickedUri !== undefined) {
       event.preventDefault();
       if (event.shiftKey) {
-        desk.showAt(pickedUri, "right");
-        desk.leaveStash();
+        desk.showBeside(pickedUri);
       } else {
         desk.takeDown(pickedUri);
       }
@@ -147,57 +111,24 @@ function StashWords(): ReactNode {
   return (
     <p className="stash-empty">
       {words === ""
-        ? "Nothing here yet. Press Stash on a file to keep it here, or pull its top edge up to put it away."
+        ? "Nothing here. Press Stash on a file to put it here, or pull its top edge up."
         : "No file in the stash has that name."}
     </p>
-  );
-}
-
-function BarPart({
-  part,
-  name,
-}: {
-  readonly part: PartOfWindow;
-  readonly name: string;
-}): ReactNode {
-  const isHit = useStage(({ aimedAt }) => aimedAt === part);
-  return (
-    <div className="stash-bar-part" data-part={part} data-hit={isHit || undefined}>
-      <span>{name}</span>
-    </div>
   );
 }
 
 function StashBar(): ReactNode {
   const desk = useDesk();
   const bar = useRef<HTMLDivElement>(null);
-  const screen = useRef<HTMLButtonElement>(null);
-  const isEmpty = useArrangement(({ shown }) => shown.length === 0);
   useOnFrame(() => {
     const { layout } = desk.stage.stashFrame();
     bar.current
       ?.closest<HTMLElement>("[data-desk]")
       ?.style.setProperty("--stash-bar-height", `${layout.bar.height}px`);
-    putAt(screen.current, {
-      ...layout.screen,
-      top: layout.screen.top - layout.bar.top,
-    });
   });
   return (
     <div ref={bar} className="stash-bar">
-      <BarPart part="left" name="Left" />
-      <BarPart part="full" name="Full" />
-      <BarPart part="right" name="Right" />
-      <button
-        ref={screen}
-        type="button"
-        className="mini-screen"
-        data-over-desk
-        aria-label="Back to the files"
-        onClick={() => desk.leaveStash()}
-      >
-        {isEmpty && "Drag a file here"}
-      </button>
+      <WindowParts />
     </div>
   );
 }

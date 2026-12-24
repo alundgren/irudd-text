@@ -5,12 +5,19 @@ import { Store } from "../shared/store.ts";
 import {
   MOST_SHOWN,
   NOTHING_OPEN,
+  partOf,
   sheetAt,
   shownWith,
   type Arrangement,
   type PartOfWindow,
 } from "./arrangement.ts";
-import { targetInPair, targetInStash, targetInWindow, type DropTarget } from "./drop-targets.ts";
+import {
+  targetInBar,
+  targetInPair,
+  targetInStash,
+  targetInWindow,
+  type DropTarget,
+} from "./drop-targets.ts";
 import { Lens, pinchedZoom, steppedZoom } from "./lens.ts";
 import { HAND_RATE, easeTowards, easedPart, frameSeconds } from "./motion.ts";
 import { SheetInHand, type HandPoint } from "./sheet-in-hand.ts";
@@ -61,7 +68,7 @@ export interface StageView {
   readonly isStashOpen: boolean;
   readonly closeUp: { readonly uri: DocumentUri; readonly zoom: number } | undefined;
   readonly heldUri: DocumentUri | undefined;
-  readonly isHeldNew: boolean;
+  readonly isFromList: boolean;
   readonly dropping: DropTarget["kind"] | undefined;
   readonly aimedAt: PartOfWindow | undefined;
   readonly pulledUri: DocumentUri | undefined;
@@ -81,12 +88,12 @@ export interface StageOptions {
   readonly onDropped: (uri: DocumentUri, target: DropTarget) => void;
   readonly onPulledUp: (uri: DocumentUri) => void;
   readonly onShared: (share: number) => void;
+  readonly onStashLeft: () => void;
 }
 
 export interface StashFrame {
   readonly openness: number;
   readonly layout: StashLayout;
-  readonly placeOf: (uri: DocumentUri) => Box | undefined;
 }
 
 interface Sharing {
@@ -94,8 +101,12 @@ interface Sharing {
   share: number;
 }
 
+interface PlaceInWindow extends Slot {
+  readonly at: PartOfWindow;
+}
+
 interface Frame {
-  readonly slots: ReadonlyMap<DocumentUri, Slot>;
+  readonly slots: ReadonlyMap<DocumentUri, PlaceInWindow>;
   readonly order: readonly DocumentUri[];
   readonly layout: StashLayout;
 }
@@ -105,7 +116,7 @@ export class Stage {
     isStashOpen: false,
     closeUp: undefined,
     heldUri: undefined,
-    isHeldNew: false,
+    isFromList: false,
     dropping: undefined,
     aimedAt: undefined,
     pulledUri: undefined,
@@ -223,6 +234,9 @@ export class Stage {
 
   leaveStash(): void {
     this.putBack();
+    if (this.isStashOpen) {
+      this.options.onStashLeft();
+    }
     this.followArrangement();
     this.switchTo(false);
     this.wake();
@@ -327,7 +341,7 @@ export class Stage {
       onTarget: () => this.wake(),
     });
     this.isChanging = true;
-    this.view.patch({ heldUri: uri, isHeldNew: isNew });
+    this.view.patch({ heldUri: uri, isFromList: this.hand.isFromList });
     this.wake();
   }
 
@@ -449,15 +463,7 @@ export class Stage {
   }
 
   stashFrame(): StashFrame {
-    const { order, layout } = this.frame();
-    return {
-      openness: this.openness,
-      layout,
-      placeOf: (uri) => {
-        const index = order.indexOf(uri);
-        return index === -1 ? undefined : this.cardBox(layout, index);
-      },
-    };
+    return { openness: this.openness, layout: this.layOutStashNow() };
   }
 
   private cardBox(layout: StashLayout, index: number): Box {
@@ -465,32 +471,32 @@ export class Stage {
     return { ...box, top: box.top - this.scroll - (1 - this.openness) * this.window.height };
   }
 
-  private boxInWindow(slot: Slot): Box {
-    const { left, top, zoom, whole } = this.stanceInWindow(slot, this.layOutStashNow());
-    const height = heightOfSheet(this.window) * zoom;
-    return { left, top, width: whole * zoom, height };
+  private boxInWindow({ left, size, at }: PlaceInWindow): Box {
+    return this.isStashOpen
+      ? this.layOutStashNow().parts[at]
+      : { left, top: ROOM_ABOVE, width: size.whole, height: heightOfSheet(this.window) };
   }
 
   private targetUnder(hand: SheetInHand): DropTarget {
     const { x, y } = hand.point;
-    const { shown } = this.arrangement;
+    const { arrangement } = this;
+    const { shown } = arrangement;
     if (!this.isStashOpen) {
       if (hand.stashEdge.isReachedAt(y)) {
         return { kind: "away" };
       }
       const isOfPair = shown.length === MOST_SHOWN && shown.includes(hand.uri);
       const aim = isOfPair ? targetInPair : targetInWindow;
-      return aim(x / this.window.width, shown, hand.uri);
+      return aim(x / this.window.width, arrangement, hand.uri);
     }
     const layout = this.layOutStashNow();
     if (y >= layout.bar.top) {
-      return targetInWindow(x / this.window.width, shown, hand.uri);
+      return targetInBar(x / this.window.width, arrangement, hand.uri);
     }
     const places = this.options.stashOrder();
     const last = places.includes(hand.uri) ? places.length - 1 : places.length;
     const index = cardIndexAt(layout, x, y + this.scrollGoal, last);
-    const isHeldShown = shown.includes(hand.uri);
-    return targetInStash(index, { places, heldUri: hand.uri, isHeldShown });
+    return targetInStash(index, { places, heldUri: hand.uri });
   }
 
   private becomeTextNow(uri: DocumentUri): void {
@@ -633,7 +639,7 @@ export class Stage {
     this.isChanging = true;
     this.view.patch({
       heldUri: undefined,
-      isHeldNew: false,
+      isFromList: false,
       dropping: undefined,
       aimedAt: undefined,
     });
@@ -663,16 +669,23 @@ export class Stage {
     return layOutStash(places.length + (isAdded ? 1 : 0), this.window);
   }
 
-  private slotsNow(): ReadonlyMap<DocumentUri, Slot> {
-    const { arrangement, hand, window } = this;
-    const { shown } = arrangement;
+  private slotsNow(): ReadonlyMap<DocumentUri, PlaceInWindow> {
+    const { arrangement, hand } = this;
     const share = this.sharing?.share ?? arrangement.share;
-    const now = slotsIn(window.width, { shown, share }, this.options.hasNotes);
+    const now = this.placesIn({ ...arrangement, share });
     if (hand?.target?.kind !== "window") {
       return now;
     }
-    const next = shownWith(arrangement, hand.uri, hand.target.at);
-    return new Map([...now, ...slotsIn(window.width, next, this.options.hasNotes)]);
+    return new Map([...now, ...this.placesIn(shownWith(arrangement, hand.uri, hand.target.at))]);
+  }
+
+  private placesIn(
+    inWindow: Pick<Arrangement, "shown" | "share" | "loneAt">,
+  ): ReadonlyMap<DocumentUri, PlaceInWindow> {
+    const slots = slotsIn(this.window.width, inWindow, this.options.hasNotes);
+    return new Map(
+      [...slots].map(([uri, slot]) => [uri, { ...slot, at: partOf(inWindow, uri) ?? "full" }]),
+    );
   }
 
   private orderNow(): readonly DocumentUri[] {
@@ -803,16 +816,18 @@ export class Stage {
     };
   }
 
-  private stanceInWindow({ left, size }: Slot, { screen, screenZoom }: StashLayout): Stance {
-    return this.isStashOpen
-      ? {
-          ...size,
-          left: screen.left + left * screenZoom,
-          top: screen.top + ROOM_ABOVE * screenZoom,
-          zoom: screenZoom,
-          tilt: 0,
-        }
-      : { ...size, left, top: ROOM_ABOVE, zoom: 1, tilt: 0 };
+  private stanceInWindow({ left, size, at }: PlaceInWindow, { parts }: StashLayout): Stance {
+    if (!this.isStashOpen) {
+      return { ...size, left, top: ROOM_ABOVE, zoom: 1, tilt: 0 };
+    }
+    const part = parts[at];
+    return {
+      ...withNotes(PAGE_WIDTH, false),
+      left: part.left,
+      top: part.top,
+      zoom: part.width / PAGE_WIDTH,
+      tilt: 0,
+    };
   }
 
   private pulledUp(stance: Stance): Stance {
@@ -934,9 +949,14 @@ export class Stage {
     if (this.closeUpUri === uri) {
       return { zoom: 1, height: this.window.height };
     }
-    if (slots.has(uri)) {
-      const zoom = this.isStashOpen ? layout.screenZoom : 1;
-      return { zoom, height: heightOfSheet(this.window) };
+    const slot = slots.get(uri);
+    if (slot && this.isStashOpen) {
+      const { width, height } = layout.parts[slot.at];
+      const zoom = width / PAGE_WIDTH;
+      return { zoom, height: height / zoom };
+    }
+    if (slot) {
+      return { zoom: 1, height: heightOfSheet(this.window) };
     }
     return order.includes(uri)
       ? { zoom: layout.zoom, height: layout.card.height / layout.zoom }

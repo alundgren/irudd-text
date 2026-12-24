@@ -26,7 +26,6 @@ export type MenuAction =
   | "markSelection"
   | "stash"
   | "backToFiles"
-  | "keepInStash"
   | "putAway"
   | "previousFile"
   | "closeUp"
@@ -53,8 +52,7 @@ export const MENU_ACTION_ACCELERATORS = {
   markSelection: ["CmdOrCtrl+Shift+M"],
   stash: ["CmdOrCtrl+9"],
   backToFiles: ["CmdOrCtrl+0"],
-  keepInStash: ["CmdOrCtrl+D"],
-  putAway: ["CmdOrCtrl+Shift+D"],
+  putAway: ["CmdOrCtrl+D"],
   previousFile: ["CmdOrCtrl+J"],
   closeUp: ["CmdOrCtrl+E"],
   zoomIn: ["CmdOrCtrl+Plus", "CmdOrCtrl+="],

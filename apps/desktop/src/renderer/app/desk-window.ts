@@ -59,8 +59,9 @@ import {
   NOTHING_OPEN,
   activate,
   closeSheet,
+  fillWithLone,
   goBackTo,
-  keepInStash,
+  isFull,
   keptTogether,
   moveInStash,
   putAway,
@@ -197,6 +198,7 @@ export class DeskWindow {
       onDropped: (uri, target) => this.arrangeSheet(uri, target),
       onPulledUp: (uri) => this.putAway(uri),
       onShared: (share) => this.shareWindow(share),
+      onStashLeft: () => this.arrangement.set(fillWithLone(this.arrangement.get())),
     });
     this.glass = new Glass({
       bridge,
@@ -364,10 +366,16 @@ export class DeskWindow {
   }
 
   showAt(uri: DocumentUri, at: Side): void {
-    this.arrangeSheet(uri, { kind: "window", at });
-    if (this.arrangement.get().shown.length < MOST_SHOWN) {
+    if (this.arrangement.get().shown.every((other) => other === uri)) {
       this.openStash();
     }
+    this.arrangeSheet(uri, { kind: "window", at });
+  }
+
+  showBeside(uri: DocumentUri): void {
+    const at = this.arrangement.get().loneAt === "right" ? "left" : "right";
+    this.arrangeSheet(uri, { kind: "window", at });
+    this.leaveStash();
   }
 
   async showPrevious(): Promise<void> {
@@ -405,11 +413,6 @@ export class DeskWindow {
 
   focusText(uri: DocumentUri): void {
     this.surfaces.at(uri)?.surface.focus();
-  }
-
-  keepInStash(uri: DocumentUri, isKept = true): void {
-    const arrangement = keepInStash(this.arrangement.get(), uri, isKept);
-    this.rearrange({ arrangement, closed: [] });
   }
 
   putAway(uri: DocumentUri): void {
@@ -620,6 +623,7 @@ export class DeskWindow {
         sheets: uris.map((uri) => ({ uri, view: "text", stashed: true })),
         shown,
         share: EVEN_SHARE,
+        loneAt: "full",
         activeUri: shown[0],
       });
     });
@@ -798,7 +802,8 @@ export class DeskWindow {
     this.apply(change);
   }
 
-  private apply({ arrangement, closed }: Change): void {
+  private apply({ arrangement: wanted, closed }: Change): void {
+    const arrangement = this.stage.isStashOpen ? wanted : fillWithLone(wanted);
     if (arrangement !== this.arrangement.get()) {
       flushSync(() => this.arrangement.set(arrangement));
       this.stage.relayout();
@@ -834,8 +839,10 @@ export class DeskWindow {
   arrangeSheet(uri: DocumentUri, target: DropTarget): void {
     if (target.kind === "off") {
       this.requestClose(uri);
-    } else if (target.kind === "away") {
+    } else if (target.kind === "away" && sheetAt(this.arrangement.get(), uri)) {
       this.putAway(uri);
+    } else if (target.kind === "away") {
+      this.bringSheet(uri, { kind: "stash", before: undefined });
     } else if (target.kind !== "home") {
       this.bringSheet(uri, target);
     }
@@ -853,7 +860,7 @@ export class DeskWindow {
         ? showIn(before, sheet, target.at, this.mustKeep)
         : { arrangement: putInStash(before, sheet, target.before), closed: [] },
     );
-    if (target.kind === "window" && target.at === "full") {
+    if (target.kind === "window" && isFull(this.arrangement.get())) {
       this.stage.showWindow(uri);
     }
     if (known) {

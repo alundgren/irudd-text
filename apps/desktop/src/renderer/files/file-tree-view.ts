@@ -12,7 +12,6 @@ export interface FileTreeViewOptions {
   readonly container: HTMLElement;
   readonly model: FileTreeModel;
   readonly onOpenFile: (uri: DocumentUri) => void;
-  readonly onKeepFile: (uri: DocumentUri) => void;
   readonly onPressFile: (uri: DocumentUri, event: PointerEvent) => void;
 }
 
@@ -193,16 +192,6 @@ export class FileTreeView {
         const uri = this.findFile(event.target);
         if (event.button === 0 && uri !== undefined) {
           this.options.onPressFile(uri, event);
-        }
-      },
-      { signal },
-    );
-    this.content.addEventListener(
-      "dblclick",
-      (event) => {
-        const uri = this.findFile(event.target);
-        if (uri !== undefined) {
-          this.options.onKeepFile(uri);
         }
       },
       { signal },

@@ -14,8 +14,11 @@ export interface Arrangement {
   readonly sheets: readonly Sheet[];
   readonly shown: readonly DocumentUri[];
   readonly share: number;
+  readonly loneAt: PartOfWindow;
   readonly activeUri: DocumentUri | undefined;
 }
+
+type Shown = Pick<Arrangement, "shown" | "share" | "loneAt">;
 
 export interface Change {
   readonly arrangement: Arrangement;
@@ -32,6 +35,7 @@ export const NOTHING_OPEN: Arrangement = {
   sheets: [],
   shown: [],
   share: EVEN_SHARE,
+  loneAt: "full",
   activeUri: undefined,
 };
 
@@ -42,12 +46,36 @@ export function sheetAt(
   return sheets.find((sheet) => sheet.uri === uri);
 }
 
-export function stashOf({ sheets }: Pick<Arrangement, "sheets">): readonly DocumentUri[] {
+function placesInStash({ sheets }: Pick<Arrangement, "sheets">): readonly DocumentUri[] {
   return sheets.filter((sheet) => sheet.stashed).map(({ uri }) => uri);
+}
+
+export function stashOf(
+  arrangement: Pick<Arrangement, "sheets" | "shown">,
+): readonly DocumentUri[] {
+  return placesInStash(arrangement).filter((uri) => !arrangement.shown.includes(uri));
 }
 
 export function mateOf({ shown }: Arrangement, uri: DocumentUri): DocumentUri | undefined {
   return shown.includes(uri) ? shown.find((other) => other !== uri) : undefined;
+}
+
+export function partOf(
+  { shown, loneAt }: Pick<Arrangement, "shown" | "loneAt">,
+  uri: DocumentUri,
+): PartOfWindow | undefined {
+  if (!shown.includes(uri)) {
+    return undefined;
+  }
+  return shown.length < MOST_SHOWN ? loneAt : shown[0] === uri ? "left" : "right";
+}
+
+export function isFull({ shown, loneAt }: Arrangement): boolean {
+  return shown.length === MOST_SHOWN || (shown.length > 0 && loneAt === "full");
+}
+
+export function fillWithLone(arrangement: Arrangement): Arrangement {
+  return arrangement.loneAt === "full" ? arrangement : { ...arrangement, loneAt: "full" };
 }
 
 export function activate(arrangement: Arrangement, uri: DocumentUri): Arrangement {
@@ -64,15 +92,15 @@ function atTheEnd(sheets: readonly Sheet[], uri: DocumentUri): readonly Sheet[] 
   ];
 }
 
-function withoutPassing(arrangement: Arrangement, mustKeep: MustKeep): Change {
-  const passed = arrangement.sheets
+function withoutReplaced(arrangement: Arrangement, mustKeep: MustKeep): Change {
+  const replaced = arrangement.sheets
     .filter(({ uri, stashed }) => !stashed && !arrangement.shown.includes(uri))
     .map(({ uri }) => uri);
-  if (passed.length === 0) {
+  if (replaced.length === 0) {
     return { arrangement, closed: [] };
   }
-  const closed = passed.filter((uri) => !mustKeep(uri));
-  const sheets = passed
+  const closed = replaced.filter((uri) => !mustKeep(uri));
+  const sheets = replaced
     .filter(mustKeep)
     .reduce(atTheEnd, arrangement.sheets)
     .filter(({ uri }) => !closed.includes(uri));
@@ -80,29 +108,34 @@ function withoutPassing(arrangement: Arrangement, mustKeep: MustKeep): Change {
 }
 
 export function shownWith(
-  { shown, share }: Arrangement,
+  { shown, share, loneAt }: Arrangement,
   uri: DocumentUri,
   at: PartOfWindow,
-): Pick<Arrangement, "shown" | "share"> {
+): Shown {
+  const isPair = shown.length === MOST_SHOWN;
+  const takesPlaceOfLone = !isPair && loneAt === at;
   const others = shown.filter((other) => other !== uri);
   const mate = at === "left" ? others.at(-1) : others[0];
-  if (at === "full" || mate === undefined) {
-    return { shown: [uri], share: EVEN_SHARE };
+  if (at === "full" || mate === undefined || takesPlaceOfLone) {
+    return { shown: [uri], share: EVEN_SHARE, loneAt: at };
   }
   const next = at === "left" ? [uri, mate] : [mate, uri];
-  const isPair = shown.length === MOST_SHOWN;
   const hasSwapped = isPair && others.length === 1 && next[0] !== shown[0];
-  return { shown: next, share: hasSwapped ? 1 - share : isPair ? share : EVEN_SHARE };
+  return {
+    shown: next,
+    share: hasSwapped ? 1 - share : isPair ? share : EVEN_SHARE,
+    loneAt: "full",
+  };
 }
 
 function bringIn(
   arrangement: Arrangement,
   sheet: Sheet,
-  window: Pick<Arrangement, "shown" | "share">,
+  window: Shown,
   mustKeep: MustKeep,
 ): Change {
   const { sheets } = arrangement;
-  return withoutPassing(
+  return withoutReplaced(
     {
       sheets: sheetAt(arrangement, sheet.uri) ? sheets : [...sheets, sheet],
       ...window,
@@ -128,7 +161,7 @@ export function showInstead(arrangement: Arrangement, sheet: Sheet, mustKeep: Mu
   }
   const index = shown.findIndex((uri) => uri === activeUri);
   const next = shown.length < MOST_SHOWN ? [sheet.uri] : shown.with(Math.max(0, index), sheet.uri);
-  return bringIn(arrangement, sheet, { shown: next, share }, mustKeep);
+  return bringIn(arrangement, sheet, { shown: next, share, loneAt: "full" }, mustKeep);
 }
 
 function changeSheet(
@@ -154,21 +187,8 @@ export function setShare(arrangement: Arrangement, share: number): Arrangement {
     : { ...arrangement, share };
 }
 
-export function keepInStash(
-  arrangement: Arrangement,
-  uri: DocumentUri,
-  isKept = true,
-): Arrangement {
-  const sheet = sheetAt(arrangement, uri);
-  if (!sheet || sheet.stashed === isKept) {
-    return arrangement;
-  }
-  if (isKept) {
-    return { ...arrangement, sheets: atTheEnd(arrangement.sheets, uri) };
-  }
-  return arrangement.shown.includes(uri)
-    ? changeSheet(arrangement, uri, { stashed: false })
-    : arrangement;
+function loneAtOnceAlone(before: Arrangement, [left]: readonly DocumentUri[]): PartOfWindow {
+  return (left !== undefined && partOf(before, left)) || "full";
 }
 
 function withoutShown(arrangement: Arrangement, uri: DocumentUri): Arrangement {
@@ -177,11 +197,18 @@ function withoutShown(arrangement: Arrangement, uri: DocumentUri): Arrangement {
     return arrangement;
   }
   const left = shown.filter((other) => other !== uri);
-  return { ...arrangement, shown: left, activeUri: activeUri === uri ? left[0] : activeUri };
+  return {
+    ...arrangement,
+    shown: left,
+    loneAt: loneAtOnceAlone(arrangement, left),
+    activeUri: activeUri === uri ? left[0] : activeUri,
+  };
 }
 
 export function putAway(arrangement: Arrangement, uri: DocumentUri): Arrangement {
-  return withoutShown(keepInStash(arrangement, uri), uri);
+  const hasPlace = placesInStash(arrangement).includes(uri);
+  const sheets = hasPlace ? arrangement.sheets : atTheEnd(arrangement.sheets, uri);
+  return withoutShown({ ...arrangement, sheets }, uri);
 }
 
 export function moveInStash(
@@ -220,12 +247,10 @@ export function neighbourOf(
   uri: DocumentUri | undefined,
   step: 1 | -1,
 ): DocumentUri | undefined {
-  const stash = stashOf(arrangement);
-  const index = stash.findIndex((other) => other === uri);
-  if (index === -1) {
-    return step === 1 ? stash[0] : stash.at(-1);
-  }
-  return stash[index + step];
+  const places = placesInStash(arrangement);
+  const inOrder = step === 1 ? places : places.toReversed();
+  const index = inOrder.findIndex((other) => other === uri);
+  return inOrder.slice(index + 1).find((other) => !arrangement.shown.includes(other));
 }
 
 export function goBackTo(
@@ -244,11 +269,12 @@ export function goBackTo(
     .map((sheet) => ({ ...sheet, stashed: false }));
   const shown = earlier.shown.filter(isHere);
   const { share, activeUri } = earlier;
-  return withoutPassing(
+  return withoutReplaced(
     {
       sheets: [...back, ...later],
       shown,
       share,
+      loneAt: loneAtOnceAlone(earlier, shown),
       activeUri: activeUri !== undefined && shown.includes(activeUri) ? activeUri : shown[0],
     },
     mustKeep,
@@ -257,7 +283,7 @@ export function goBackTo(
 
 export function keptTogether(own: Arrangement, scene: Arrangement, mustKeep: MustKeep): Change {
   const added = scene.sheets.filter(({ uri }) => !sheetAt(own, uri));
-  return withoutPassing({ ...scene, sheets: [...own.sheets, ...added] }, mustKeep);
+  return withoutReplaced({ ...scene, sheets: [...own.sheets, ...added] }, mustKeep);
 }
 
 export function restoredFrom(
@@ -276,11 +302,12 @@ export function restoredFrom(
   const isOpen = (uri: DocumentUri): boolean => sheetAt({ sheets }, uri) !== undefined;
   const shown = saved.shown.filter(isOpen).slice(0, MOST_SHOWN);
   const { activeUri } = saved;
-  return withoutPassing(
+  return withoutReplaced(
     {
       sheets,
       shown,
       share: saved.share,
+      loneAt: "full",
       activeUri: activeUri !== undefined && shown.includes(activeUri) ? activeUri : shown[0],
     },
     () => true,

@@ -15,12 +15,11 @@ const WindowLookTool = Tool.make("window_look", {
 
 const WindowActTool = Tool.make("window_act", {
   description: [
-    "Do one thing in the irudd-text window, the way the user would by hand. One or two files fill the window. The stash above it holds the files that were kept, each in its own place; a file taken down from it keeps that place. A file that was only looked at is let go when another takes its place. editor_state lists them all. Uris are those of files in the window or the stash.",
+    "Do one thing in the irudd-text window, the way the user would by hand. One or two files fill the window. A file is either in the window or in the stash above it, never in both. When another file takes its place in the window, one that came from the stash goes back to where it was there, and any other is let go, unless it has something unsaved. editor_state lists them all. Uris are those of files in the window or the stash.",
     "show: bring a file into the window, also a picture from disk. at left or right lets it share the window with the file already there, and full gives it the whole window; without at it takes the place of the active file.",
     "close: close a file, also in the stash. One with unsaved text needs unsavedText.",
     "change_view: text, both, or preview, for Markdown, HTML and pictures.",
     "share_window: how much of the window the left one of two files gets, from 0.1 to 0.9.",
-    "keep_in_stash: give a file in the window a place in the stash, so it stays when another file is opened over it. isKept false takes the place back.",
     "put_away: take a file out of the window and into the stash.",
     "move_in_stash: place a file after another one in the stash, or first when after is null.",
     "undo_arranging: take back the last move, change of share or close.",

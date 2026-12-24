@@ -5,6 +5,7 @@ import { fileNameOf } from "../shared/file-names.ts";
 import { bindDeskGestures } from "./desk-gestures.ts";
 import { SheetCard } from "./SheetCard.tsx";
 import { StashBack, StashEdge, StashFront } from "./Stash.tsx";
+import { WindowBar } from "./WindowParts.tsx";
 import { putAt, useOnFrame } from "./use-on-frame.ts";
 
 export function DeskView({ children }: { readonly children?: ReactNode }): ReactNode {
@@ -16,6 +17,7 @@ export function DeskView({ children }: { readonly children?: ReactNode }): React
   const isCloseUp = useStage((stage) => stage.closeUp !== undefined);
   const isShareCaught = useStage((stage) => stage.isShareCaught);
   const dropping = useStage((stage) => stage.dropping);
+  const isFromList = useStage((stage) => stage.isFromList);
   const tool = useGlass((glass) => glass.tool);
   const inStableOrder = useMemo(
     () => sheets.toSorted((left, right) => (left.uri < right.uri ? -1 : 1)),
@@ -43,6 +45,7 @@ export function DeskView({ children }: { readonly children?: ReactNode }): React
       data-stash-open={isStashOpen || undefined}
       data-close-up={isCloseUp || undefined}
       data-dropping={dropping}
+      data-from-list={isFromList || undefined}
       data-share-caught={isShareCaught || undefined}
       data-tool={tool}
     >
@@ -56,7 +59,8 @@ export function DeskView({ children }: { readonly children?: ReactNode }): React
       <StashFront />
       <Pointers />
       <StashEdge />
-      <NewSheetInHand />
+      <WindowBar />
+      <NameInHand />
       {children}
     </main>
   );
@@ -79,10 +83,10 @@ function DropMarks(): ReactNode {
   );
 }
 
-function NewSheetInHand(): ReactNode {
+function NameInHand(): ReactNode {
   const { stage } = useDesk();
-  const uri = useStage(({ heldUri, isHeldNew, dropping }) =>
-    isHeldNew || dropping === "off" ? heldUri : undefined,
+  const uri = useStage(({ heldUri, isFromList, dropping }) =>
+    isFromList || dropping === "off" ? heldUri : undefined,
   );
   const card = useRef<HTMLDivElement>(null);
   useOnFrame(() => {

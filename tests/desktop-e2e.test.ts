@@ -327,7 +327,7 @@ describe("Electron 46 desktop shell E2E", () => {
       await sheetOf(page, "two.ts").waitFor();
       expect(await sheetOf(page, "one.ts").count()).toBe(0);
 
-      await sheetOf(page, "two.ts").getByRole("button", { name: "Keep in the stash" }).click();
+      await sheetOf(page, "two.ts").getByRole("button", { name: "Put in the stash" }).click();
       await page.keyboard.press(`${MOD_KEY}+p`);
       await page.getByRole("combobox", { name: "File name" }).fill("plan");
       await page.keyboard.press("Enter");
@@ -351,14 +351,13 @@ describe("Electron 46 desktop shell E2E", () => {
       await page.getByRole("button", { name: "Stash 2", pressed: false }).click();
       await page.getByRole("button", { name: "Stash 2", pressed: true }).waitFor();
       await plan.getByRole("heading", { name: "plan.md" }).click();
-      await page.getByRole("button", { name: "Stash 2", pressed: false }).waitFor();
+      await page.getByRole("button", { name: "Stash 1", pressed: false }).waitFor();
       await longSheet.waitFor({ state: "detached" });
 
       await page.keyboard.press(`${MOD_KEY}+9`);
       await page.waitForTimeout(600);
       await sheetOf(page, "two.ts").locator("header").click({ button: "right" });
       await page.getByRole("menuitem", { name: "Show on the right" }).click();
-      await page.keyboard.press("Escape");
       await sharing(page).waitFor();
       await waitForCondition(async () => {
         const { arrangement } = await first.agentClient.call("getEditorState", {});
@@ -459,7 +458,7 @@ describe("Electron 46 desktop shell E2E", () => {
         dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath: target });
       }, savedPath);
       const sum = sheetOf(page, "sum.ts");
-      await sum.getByRole("button", { name: "Keep in the stash" }).click();
+      await sum.getByRole("button", { name: "Put in the stash" }).click();
       await page.getByRole("button", { name: "New file" }).click();
       const fresh = page.getByRole("region", { name: "New file" });
       await fresh.waitFor();
@@ -489,9 +488,7 @@ describe("Electron 46 desktop shell E2E", () => {
       const page = await app.firstWindow();
       await page.waitForSelector(READY_WINDOW_SELECTOR);
       await sheetOf(page, "sum.ts").waitFor();
-      const sum = sheetOf(page, "sum.ts");
-      await sum.getByRole("button", { name: "Keep in the stash" }).click();
-      await page.getByRole("button", { name: "Stash 1" }).click();
+      await page.getByRole("button", { name: "Stash 0" }).click();
       await page.waitForSelector("[data-desk][data-stash-open]");
       await page.getByRole("radio", { name: "Mark a box" }).click();
       await page.waitForSelector("[data-desk]:not([data-stash-open])");

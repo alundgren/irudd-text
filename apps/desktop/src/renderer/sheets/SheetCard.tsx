@@ -40,7 +40,7 @@ function useFileStatus(uri: DocumentUri): {
 
 function SheetHeader({ sheet }: { readonly sheet: Sheet }): ReactNode {
   const desk = useDesk();
-  const { uri, view, stashed } = sheet;
+  const { uri, view } = sheet;
   const name = fileNameOf(uri);
   const rootUri = useDeskState((state) => state.folder?.rootUri);
   const { isUnsaved, isReadOnly } = useFileStatus(uri);
@@ -54,15 +54,6 @@ function SheetHeader({ sheet }: { readonly sheet: Sheet }): ReactNode {
       {isReadOnly && <span className="sheet-state">Can't be edited</span>}
       {isUnsaved && <em className="sheet-state">Unsaved</em>}
       <div className="sheet-actions">
-        <Button
-          className="key icon-key stash-toggle"
-          aria-label="Keep in the stash"
-          aria-pressed={stashed}
-          title={`${stashed ? "Kept in the stash" : "Keep in the stash"}  ${shortcutText("keepInStash")}`}
-          onClick={() => desk.keepInStash(uri, !stashed)}
-        >
-          <Icon name="stash" />
-        </Button>
         {canPreview && (
           <SegmentedControl
             className="choice"
@@ -77,6 +68,15 @@ function SheetHeader({ sheet }: { readonly sheet: Sheet }): ReactNode {
           </SegmentedControl>
         )}
         {hasCloseUp(uri) && <CloseUpControls uri={uri} />}
+        <Button
+          className="key stash-key"
+          aria-label="Put in the stash"
+          title={`Put in the stash  ${shortcutText("putAway")}`}
+          onClick={() => desk.putAway(uri)}
+        >
+          <Icon name="stash" />
+          <span>Stash</span>
+        </Button>
         <IconButton
           icon="close"
           name={`Close ${name}`}
@@ -96,10 +96,9 @@ function SheetMenu({
   readonly children: ReactNode;
 }): ReactNode {
   const desk = useDesk();
-  const { uri, stashed } = sheet;
+  const { uri } = sheet;
   const isShown = useArrangement(({ shown }) => shown.includes(uri));
   const actions: Readonly<Record<string, () => void>> = {
-    keep: () => desk.keepInStash(uri, !stashed),
     away: () => desk.putAway(uri),
     full: () => desk.fillWindow(uri),
     left: () => desk.showAt(uri, "left"),
@@ -125,10 +124,7 @@ function SheetMenu({
         <MenuSeparator />
         {isShown && (
           <>
-            <MenuItem value="keep">
-              {stashed ? "Take out of the stash" : "Keep in the stash"}
-            </MenuItem>
-            <MenuItem value="away">Put away</MenuItem>
+            <MenuItem value="away">Put in the stash</MenuItem>
             <MenuSeparator />
           </>
         )}
@@ -217,7 +213,7 @@ function SheetBody({ sheet }: { readonly sheet: Sheet }): ReactNode {
 export function SheetCard({ sheet }: { readonly sheet: Sheet }): ReactNode {
   const desk = useDesk();
   const element = useRef<HTMLElement>(null);
-  const { uri, view, stashed } = sheet;
+  const { uri, view } = sheet;
   const isActive = useArrangement(({ activeUri }) => activeUri === uri);
   const isShown = useArrangement(({ shown }) => shown.includes(uri));
   const isReadable = useStage(({ isStashOpen }) => !isStashOpen) && isShown;
@@ -238,7 +234,6 @@ export function SheetCard({ sheet }: { readonly sheet: Sheet }): ReactNode {
       data-view={view}
       data-active={isActive || undefined}
       data-shown={isShown || undefined}
-      data-passing={!stashed || undefined}
       data-picked={isPicked || undefined}
       data-held={isHeld || undefined}
       data-close-up={isCloseUp || undefined}

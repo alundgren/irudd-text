@@ -28,6 +28,7 @@ export interface SheetInHandOptions {
 export class SheetInHand {
   readonly uri: DocumentUri;
   readonly isNew: boolean;
+  readonly isFromList: boolean;
   readonly grabbedAt: { readonly x: number; readonly y: number };
   readonly stashEdge: StashEdge;
   point: HandPoint;
@@ -42,10 +43,11 @@ export class SheetInHand {
     this.options = options;
     this.uri = options.uri;
     this.isNew = options.isNew;
+    this.isFromList = options.isNew || options.point.isOverList;
     this.grabbedAt = options.grabbedAt;
     this.point = options.point;
     this.stashEdge = new StashEdge(options.point.y);
-    this.hasTravelled = options.isNew;
+    this.hasTravelled = this.isFromList;
     this.aim();
   }
 
@@ -65,7 +67,7 @@ export class SheetInHand {
     const { point: start } = this.options;
     this.hasTravelled ||= Math.hypot(x - start.x, y - start.y) > ARMED_AFTER;
     if (isOverList) {
-      this.want(this.isNew ? undefined : { kind: "off" });
+      this.want(this.isFromList ? undefined : { kind: "off" });
       return;
     }
     const target = this.options.aimAt(this);

@@ -19,8 +19,7 @@ const KEYS: readonly (readonly [string, readonly (readonly [string, string])[]])
     "Stash",
     [
       ["Open or close the stash", "stash"],
-      ["Keep a file in the stash", "keepInStash"],
-      ["Put a file away", "putAway"],
+      ["Put a file in the stash", "putAway"],
       ["Next file in the stash", "nextInStash"],
       ["Previous file in the stash", "previousInStash"],
     ],
@@ -44,13 +43,13 @@ const KEYS: readonly (readonly [string, readonly (readonly [string, string])[]])
 ];
 
 const MOUSE: readonly (readonly [string, string])[] = [
-  ["Put a file away in the stash", "Drag its top edge up. Settings has quicker ways"],
+  ["Put a file in the stash", "Drag its top edge up. Settings has quicker ways"],
   ["Open the stash and go back", `Pinch, or ${IS_MAC ? "⌘" : "Ctrl"} + wheel`],
   ["Zoom in a close-up", `Pinch, or ${IS_MAC ? "⌘" : "Ctrl"} + wheel`],
   ["Move the message box", "Drag it. Double-click puts it back"],
   ["Take a file from the stash", "Click it, or drag it to Left, Full or Right"],
   ["Pick a file by name", "Type in the open stash, then Enter. Shift + Enter shows it beside"],
-  ["Let two files share the window", "Drag one from the file list to the left or right"],
+  ["Let two files share the window", "Drag one from the file list to Left or Right"],
   ["Share the window differently", "Drag the middle between the two"],
   ["Close a file", "Drag it to the file list"],
   ["Undo a move", `${IS_MAC ? "⌘" : "Ctrl"} + Z in the stash`],

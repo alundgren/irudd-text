@@ -20,7 +20,6 @@ export function FileTree(): ReactNode {
       container,
       model: desk.tree.model,
       onOpenFile: (uri) => void desk.openUri(uri),
-      onKeepFile: (uri) => desk.keepInStash(uri),
       onPressFile: (uri, event) => dragFromList(desk, uri, event),
     });
     shown.current = view;

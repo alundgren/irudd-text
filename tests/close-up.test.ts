@@ -15,7 +15,7 @@ const PICTURE = `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="90
 const DIAGRAM = `<!doctype html><style>
 body { margin: 0; font: 16px sans-serif }
 .row { display: flex; flex-wrap: wrap; gap: 20px; padding: 20px }
-.card { width: 300px; height: 160px; background: #dde }
+.card { width: 280px; height: 160px; background: #dde }
 .tall { height: 3000px }
 </style><div class="row">${["one", "two", "three", "four"]
   .map((name) => `<div class="card" id="${name}">${name}</div>`)
@@ -93,7 +93,7 @@ function sheet(page: Page, name: string): Locator {
 async function open(page: Page, name: string): Promise<Locator> {
   await page.getByRole("treeitem", { name, exact: true }).click();
   const opened = sheet(page, name);
-  await opened.getByRole("button", { name: "Keep in the stash" }).click();
+  await opened.and(page.locator("[data-shown]")).waitFor();
   return opened;
 }
 
@@ -130,11 +130,11 @@ it.concurrent("fills the window with a page for a while, zooms where you point, 
 }) => {
   await withFolderOpen(async (page) => {
     const shown = await open(page, "page.md");
+    await shown.getByRole("button", { name: "Put in the stash" }).click();
     await open(page, "code.ts");
     await page.getByRole("button", { name: /^Stash/ }).click();
     await shown.locator("header").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Show on the right" }).click();
-    await page.keyboard.press("Escape");
     await shown.getByRole("radio", { name: "Text" }).click();
     const code = await stillBoxOf(sheet(page, "code.ts"));
     const before = await stillBoxOf(shown);

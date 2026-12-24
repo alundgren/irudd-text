@@ -74,7 +74,7 @@ describe("an agent using the window", () => {
     expect(await ask("editor_state")).toMatchObject({ windowAttached: true, buffers: [] });
 
     await inFileList("first.txt").click();
-    await sheet("first.txt").getByRole("button", { name: "Keep in the stash" }).click();
+    await sheet("first.txt").getByRole("button", { name: "Put in the stash" }).click();
     const two = path.join(root, "two");
     const second = path.join(two, "deep", "er", "second.txt");
     await ask("editor_open", { folderPath: two, filePath: second, line: 2 });
@@ -135,21 +135,27 @@ describe("an agent using the window", () => {
     const one = path.join(root, "one", "first.txt");
     const two = path.join(root, "two", "other", "third.txt");
     const first = (await ask("editor_open", { filePath: one }))["file"] as { uri: string };
-    await ask("window_act", { action: { kind: "keep_in_stash", uri: first.uri } });
+    await ask("window_act", { action: { kind: "put_away", uri: first.uri } });
     const third = (await ask("editor_open", { filePath: two }))["file"] as { uri: string };
     const act = (action: Record<string, unknown>) => ask("window_act", { action });
     const arrangement = async () => (await ask("editor_state"))["arrangement"];
-    const stashed = async () =>
-      ((await arrangement()) as { sheets: { uri: string; stashed: boolean }[] }).sheets
-        .filter((sheet) => sheet.stashed)
-        .map(({ uri }) => uri);
+    const stashed = async () => {
+      const { sheets, shown } = (await arrangement()) as {
+        readonly sheets: readonly { readonly uri: string }[];
+        readonly shown: readonly string[];
+      };
+      return sheets.map(({ uri }) => uri).filter((uri) => !shown.includes(uri));
+    };
 
     await expect.poll(arrangement).toMatchObject({ shown: [third.uri] });
+    expect(await stashed()).toEqual([first.uri]);
     await act({ kind: "show", uri: first.uri, at: "left" });
     await act({ kind: "share_window", leftPart: 0.7 });
     expect(await arrangement()).toMatchObject({ shown: [first.uri, third.uri], share: 0.7 });
     await act({ kind: "put_away", uri: third.uri });
     expect(await arrangement()).toMatchObject({ shown: [first.uri] });
+    expect(await stashed()).toEqual([third.uri]);
+    await act({ kind: "put_away", uri: first.uri });
     expect(await stashed()).toEqual([first.uri, third.uri]);
     await act({ kind: "move_in_stash", uri: third.uri, after: null });
     expect(await stashed()).toEqual([third.uri, first.uri]);

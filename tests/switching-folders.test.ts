@@ -153,6 +153,7 @@ describe("switching folders", () => {
       sheets: [{ uri: UNSAVED_FILE, view: "text", stashed: false }],
       shown: [UNSAVED_FILE],
       share: 0.5,
+      loneAt: "full",
       activeUri: UNSAVED_FILE,
     });
     const status = { uri: UNSAVED_FILE, dirty: true, hasDiskConflict: false };

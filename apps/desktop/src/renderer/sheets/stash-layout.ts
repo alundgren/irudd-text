@@ -1,3 +1,4 @@
+import type { PartOfWindow } from "./arrangement.ts";
 import { PAGE_WIDTH, type Box, type Size } from "./window-layout.ts";
 
 const WIDEST_CARD = 330;
@@ -7,11 +8,11 @@ const GAP = 26;
 const SIDE_ROOM = 34;
 const ROOM_FOR_SEARCH = 76;
 const ROOM_ABOVE_BAR = 24;
-const BAR_PART = 0.27;
-const LOWEST_BAR = 128;
-const HIGHEST_BAR = 250;
-const ROOM_ABOVE_SCREEN = 14;
-const ROOM_FOR_PART_NAME = 32;
+const BAR_PART = 0.135;
+const LOWEST_BAR = 84;
+const HIGHEST_BAR = 125;
+const ROOM_IN_BAR = 10;
+const PARTS_IN_BAR = 3;
 
 export interface StashLayout {
   readonly columns: number;
@@ -20,8 +21,7 @@ export interface StashLayout {
   readonly grid: Box;
   readonly height: number;
   readonly bar: Box;
-  readonly screen: Box;
-  readonly screenZoom: number;
+  readonly parts: Readonly<Record<PartOfWindow, Box>>;
 }
 
 function widthOfCard(columns: number, room: number): number {
@@ -46,6 +46,17 @@ function chooseColumns(count: number, room: Size): number {
   return best ?? most;
 }
 
+function partsOf(bar: Box): StashLayout["parts"] {
+  const width = (bar.width - ROOM_IN_BAR * (PARTS_IN_BAR + 1)) / PARTS_IN_BAR;
+  const partAt = (index: number): Box => ({
+    left: ROOM_IN_BAR + index * (width + ROOM_IN_BAR),
+    top: bar.top + ROOM_IN_BAR,
+    width,
+    height: bar.height - 2 * ROOM_IN_BAR,
+  });
+  return { left: partAt(0), full: partAt(1), right: partAt(2) };
+}
+
 export function layOutStash(count: number, window: Size): StashLayout {
   const barHeight = Math.max(LOWEST_BAR, Math.min(HIGHEST_BAR, window.height * BAR_PART));
   const bar: Box = {
@@ -54,9 +65,6 @@ export function layOutStash(count: number, window: Size): StashLayout {
     width: window.width,
     height: barHeight,
   };
-  const screenHeight = barHeight - ROOM_ABOVE_SCREEN - ROOM_FOR_PART_NAME;
-  const screenZoom = screenHeight / Math.max(1, window.height);
-  const screenWidth = window.width * screenZoom;
   const room = {
     width: Math.max(NARROWEST_CARD, window.width - 2 * SIDE_ROOM),
     height: Math.max(0, bar.top - ROOM_FOR_SEARCH - ROOM_ABOVE_BAR),
@@ -77,13 +85,7 @@ export function layOutStash(count: number, window: Size): StashLayout {
     },
     height: heightOf(count, columns, cardWidth),
     bar,
-    screen: {
-      left: (window.width - screenWidth) / 2,
-      top: bar.top + ROOM_ABOVE_SCREEN,
-      width: screenWidth,
-      height: screenHeight,
-    },
-    screenZoom,
+    parts: partsOf(bar),
   };
 }
 

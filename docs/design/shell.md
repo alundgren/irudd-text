@@ -6,36 +6,37 @@ and an agent both read, write and point at the same sheets.
 
 ## The window and the stash
 
-- **Where a file is says whether it is kept.** The window is for now, the stash
-  is for keeping. There are no tabs and no list of open files to tend.
+- **A file is in the window or in the stash, never in both.** So there are two
+  ways to be done with one: put it in the stash or close it. They stand beside
+  each other on the file. There are no tabs and no list of open files to tend.
 - **At most two files share the window.** They fill it together, so what one
   gains the other gives, by dragging the middle.
 - **Clicking a file in the list shows it in place of the one you were in.** That
-  one goes back to its place in the stash, or is gone if it had none. A file
-  with unsaved text, unsent marks or a conflict goes to the stash instead, so
-  looking around never loses anything.
+  one goes back to the stash, where it was, if it came from there, and is gone
+  if not. A file with unsaved text, unsent marks or a conflict goes to the stash
+  instead, so looking around never loses anything.
 - **The stash only holds what was put there,** by you, by an agent, or because it
   would otherwise be lost. It stays in the order you laid it out. Nothing in it
   is sorted, grouped or removed for you.
-- **A file taken down keeps its place.** The stash shows an empty outline where it
-  belongs, and it goes back there. It leaves the stash only when you close it or
-  take it out.
 - **The stash fills the window while it is open.** Typing filters it. Along its
-  bottom lies what the window shows, small, between a left and a right part to
-  drop files on.
+  bottom lie the places in the window: left, full and right. A file in the window
+  stands in the one it has.
 - **Taking down.** Clicking a file fills the window with it and closes the stash.
-  Dropping it on the left or right part shares the window and leaves the stash
-  open, so the second file can follow.
-- **Two ways to put a file there.** Keeping it changes nothing you see, it only
-  gives the file a place. Putting it away takes it out of the window as well: pull
-  its top edge up. The stash stays shut meanwhile and only shows its edge, so
-  putting away never takes you anywhere. When the window is left empty, the stash
+  Dropping it on the full place does the same. Dropped on the left or right it
+  stays there, and the stash closes once the other side has a file too. Closing
+  the stash before that lets the one file fill the window.
+- **Putting a file there never takes you anywhere.** The stash stays shut
+  meanwhile and only shows its edge. When the window is left empty, the stash
   opens.
+- **Dragging from the file list shows the same three places,** along the bottom,
+  each saying what it does: beside which file, or instead of which. The pointer
+  need not go down there, being over that part of the window is enough. The
+  stash is along the top.
 - **One quick gesture for putting away, chosen in the settings.** Hands and
   devices differ, so there are a few to pick from. Dragging works with all of
   them.
-- **You see where it lands before you let go.** Every point means something and
-  nothing else moves while you aim. Dropping it on its old place, Escape or a
+- **You see where it lands before you let go.** Every point means something, and
+  a file that stays makes room while you aim. Dropping it on its old place, Escape or a
   right click leaves everything as it was. Dropping it on the file list closes it.
 - **Arranging can be undone in the stash.** In the window, undo always means the
   text.

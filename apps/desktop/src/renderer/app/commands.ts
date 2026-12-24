@@ -1,6 +1,5 @@
 import type { MenuAction } from "../../ipc.contract.ts";
-import type { DocumentUri } from "@irudd-text/core";
-import { neighbourOf, sheetAt } from "../sheets/arrangement.ts";
+import { neighbourOf } from "../sheets/arrangement.ts";
 import { leaveCloseUp, toggleCloseUp, toggleFileList } from "./close-up.ts";
 import type { DeskWindow } from "./desk-window.ts";
 
@@ -31,10 +30,10 @@ function closeOne(desk: DeskWindow): void {
   desk.requestClose(desk.stage.isStashOpen ? pickedUri : undefined);
 }
 
-function changeActive(desk: DeskWindow, change: (uri: DocumentUri, isKept: boolean) => void): void {
-  const active = sheetAt(desk.arrangement.get(), desk.arrangement.get().activeUri);
-  if (active) {
-    change(active.uri, active.stashed);
+function putAway(desk: DeskWindow): void {
+  const { activeUri } = desk.arrangement.get();
+  if (activeUri !== undefined) {
+    desk.putAway(activeUri);
   }
 }
 
@@ -72,8 +71,7 @@ const COMMANDS: Readonly<Record<MenuAction, (desk: DeskWindow) => void>> = {
     desk.stage.zoomCloseUpTo(1);
     desk.leaveStash();
   },
-  keepInStash: (desk) => changeActive(desk, (uri, isKept) => desk.keepInStash(uri, !isKept)),
-  putAway: (desk) => changeActive(desk, (uri) => desk.putAway(uri)),
+  putAway,
   previousFile: (desk) => void desk.showPrevious(),
   closeUp: toggleCloseUp,
   zoomIn: (desk) => {

@@ -104,14 +104,6 @@ function putAway(desk: DeskWindow, { uri }: ActionOf<"put_away">): void {
   desk.putAway(uri);
 }
 
-function keepInStash(desk: DeskWindow, { uri, isKept = true }: ActionOf<"keep_in_stash">): void {
-  requireSheet(desk, uri);
-  if (!isKept && !desk.arrangement.get().shown.includes(uri)) {
-    throw new Error(`${uri} is only in the stash. Close it to take it out.`);
-  }
-  desk.keepInStash(uri, isKept);
-}
-
 function moveInStash(desk: DeskWindow, { uri, after }: ActionOf<"move_in_stash">): void {
   requireSheet(desk, uri);
   const stash = stashOf(desk.arrangement.get());
@@ -172,7 +164,6 @@ const RUNNERS: ActionRunners = {
     desk.changeView(uri, view);
   },
   share_window: shareWindow,
-  keep_in_stash: keepInStash,
   put_away: putAway,
   move_in_stash: moveInStash,
   undo_arranging: (desk) => desk.undoArranging(),

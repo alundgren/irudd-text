@@ -104,12 +104,16 @@ describe("the stash", () => {
     expect(scrollToSee(layout, 0, 500)).toBe(0);
   });
 
-  it("has a mini screen shaped like the window", () => {
-    const { screen, bar } = layOutStash(4, SIZE);
+  it("has three equal places beside each other along the bottom", () => {
+    const { parts, bar } = layOutStash(4, SIZE);
+    const { left, full, right } = parts;
 
-    expect(screen.width / screen.height).toBeCloseTo(SIZE.width / SIZE.height);
-    expect(screen.top).toBeGreaterThan(bar.top);
-    expect(screen.left + screen.width / 2).toBeCloseTo(SIZE.width / 2);
+    expect(new Set([left, full, right].map(({ width }) => width)).size).toBe(1);
+    expect(left.left + left.width).toBeLessThan(full.left);
+    expect(full.left + full.width / 2).toBeCloseTo(SIZE.width / 2);
+    expect(right.left + right.width).toBeLessThan(SIZE.width);
+    expect(full.top).toBeGreaterThan(bar.top);
+    expect(full.top + full.height).toBeLessThan(SIZE.height);
   });
 });
 

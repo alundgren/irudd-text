@@ -38,11 +38,6 @@ export const WindowActionSchema = Schema.Union([
     kind: Schema.Literal("share_window"),
     leftPart: Schema.Number.check(Schema.isBetween({ minimum: 0.1, maximum: 0.9 })),
   }),
-  Schema.Struct({
-    kind: Schema.Literal("keep_in_stash"),
-    ...onSheet,
-    isKept: Schema.optional(Schema.Boolean),
-  }),
   Schema.Struct({ kind: Schema.Literal("put_away"), ...onSheet }),
   Schema.Struct({
     kind: Schema.Literal("move_in_stash"),

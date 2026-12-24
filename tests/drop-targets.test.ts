@@ -2,6 +2,7 @@ import type { DocumentUri } from "../packages/core/src/index.ts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   StashEdge,
+  targetInBar,
   targetInPair,
   targetInStash,
   targetInWindow,
@@ -13,6 +14,10 @@ import type { WheelStep } from "../apps/desktop/src/renderer/sheets/wheel-steps.
 
 const uriOf = (name: string): DocumentUri => `file:///${name}`;
 const [A, B, C] = [uriOf("a"), uriOf("b"), uriOf("c")];
+
+function inWindow(...shown: readonly DocumentUri[]) {
+  return { shown, loneAt: "full" } as const;
+}
 
 function describeTarget(target: DropTarget): string {
   if (target.kind === "window") {
@@ -28,7 +33,7 @@ describe("what a file in hand is over", () => {
   const PARTS = [0, 0.3, 0.5, 0.7, 1];
 
   it("is the left, the whole or the right of the window", () => {
-    expect(PARTS.map((part) => describeTarget(targetInWindow(part, [A], B)))).toEqual([
+    expect(PARTS.map((part) => describeTarget(targetInWindow(part, inWindow(A), B)))).toEqual([
       "left",
       "left",
       "full",
@@ -38,10 +43,10 @@ describe("what a file in hand is over", () => {
   });
 
   it("is its own place when it already fills the window or holds that side", () => {
-    expect(PARTS.map((part) => describeTarget(targetInWindow(part, [A], A)))).toEqual(
+    expect(PARTS.map((part) => describeTarget(targetInWindow(part, inWindow(A), A)))).toEqual(
       PARTS.map(() => "home"),
     );
-    expect(PARTS.map((part) => describeTarget(targetInWindow(part, [A, B], B)))).toEqual([
+    expect(PARTS.map((part) => describeTarget(targetInWindow(part, inWindow(A, B), B)))).toEqual([
       "left",
       "left",
       "full",
@@ -51,7 +56,7 @@ describe("what a file in hand is over", () => {
   });
 
   it("is only ever the other side for one of two moved by its top edge", () => {
-    expect(PARTS.map((part) => describeTarget(targetInPair(part, [A, B], A)))).toEqual([
+    expect(PARTS.map((part) => describeTarget(targetInPair(part, inWindow(A, B), A)))).toEqual([
       "home",
       "home",
       "right",
@@ -60,9 +65,17 @@ describe("what a file in hand is over", () => {
     ]);
   });
 
+  it("is any other place at the bottom of the stash for a file that is alone in the window", () => {
+    const over = (loneAt: "left" | "full"): readonly string[] =>
+      [0, 0.5, 1].map((part) => describeTarget(targetInBar(part, { shown: [A], loneAt }, A)));
+
+    expect(over("full")).toEqual(["left", "home", "right"]);
+    expect(over("left")).toEqual(["home", "full", "right"]);
+  });
+
   it("is a place in the stash, between the others", () => {
-    const over = (index: number, heldUri: DocumentUri, isHeldShown = false): string =>
-      describeTarget(targetInStash(index, { places: [A, B, C], heldUri, isHeldShown }));
+    const over = (index: number, heldUri: DocumentUri): string =>
+      describeTarget(targetInStash(index, { places: [A, B, C], heldUri }));
 
     expect([0, 1, 2].map((index) => over(index, B))).toEqual([
       "before a",
@@ -74,7 +87,6 @@ describe("what a file in hand is over", () => {
       "before c",
       "before nothing",
     ]);
-    expect(over(1, B, true)).toBe("away");
   });
 });
 
