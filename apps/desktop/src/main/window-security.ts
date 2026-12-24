@@ -59,7 +59,7 @@ export function createLockedMainWindow(options: LockedMainWindowOptions): Browse
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      backgroundThrottling: !options.headlessTest,
+      backgroundThrottling: false,
       offscreen: options.headlessTest,
     },
   });

@@ -64,6 +64,7 @@ import type {
 } from "../ipc/authority-api.ts";
 import { Desk } from "../desk/desk.ts";
 import { Folders } from "../folders/folders.ts";
+import type { PlaceInFileList } from "../window/window-actions.ts";
 import { WindowLink } from "../window/window-link.ts";
 import { BackgroundWork } from "./background-work.ts";
 import { DeskStore } from "../persistence/desk-store.ts";
@@ -173,6 +174,13 @@ interface OpenFileOptions {
   readonly activate?: boolean | undefined;
 }
 
+function kindInFileList(isFolder: boolean, isOpen: boolean): PlaceInFileList["kind"] {
+  if (!isFolder) {
+    return "file";
+  }
+  return isOpen ? "open_folder" : "closed_folder";
+}
+
 export class AuthorityService {
   readonly desk: Desk;
   readonly folders: Folders;
@@ -257,7 +265,7 @@ export class AuthorityService {
   async createFolder(folderPath: string, name: string): Promise<EntryOnDisk> {
     const created = await this.work.run(createFolderOnDisk(folderPath, name));
     if (this.window.isAttached) {
-      const place = { uri: created.uri, isFolder: true };
+      const place = { uri: created.uri, kind: "open_folder" as const };
       this.window.showInFileList(place).catch(() => undefined);
     }
     return created;
@@ -416,14 +424,14 @@ export class AuthorityService {
     this.emit({ kind: "entry_deleted", entryUri });
   }
 
-  async showInFileList(targetPath: string): Promise<void> {
+  async showInFileList(targetPath: string, isOpen = true): Promise<void> {
     const place = await this.work.run(
       resolveFileTarget(targetPath).pipe(
         Effect.flatMap((filePath) =>
           Effect.tryPromise({ try: () => fs.stat(filePath), catch: toFileError }).pipe(
             Effect.map((stats) => ({
               uri: filePathToDocumentUri(filePath),
-              isFolder: stats.isDirectory(),
+              kind: kindInFileList(stats.isDirectory(), isOpen),
             })),
           ),
         ),

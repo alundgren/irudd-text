@@ -8,7 +8,7 @@ import { createEditorMcpRegistrations } from "./tools.ts";
 const MCP_SERVER_NAME = "irudd-text";
 const MCP_SERVER_VERSION = "0.1.0";
 const MCP_SERVER_INSTRUCTIONS =
-  "See and do everything the user can in the running irudd-text editor. editor_state and window_look show what is there, window_act does things in the window. buffer_edit edits the in-memory buffer only and never saves automatically; use buffer_save to write to disk. The user points at things by drawing marks in the window: when they ask you to watch, listen or look at their marks, call marks_wait, act, reply with marks_answer, then call marks_wait again until they say stop. Use strip_show to explain something across several files.";
+  "See and do everything the user can in the running irudd-text editor. editor_state and window_look show what is there, window_act does things in the window. editor_open opens a folder or file, and file_list_show opens folders in the file list. buffer_edit edits the in-memory buffer only and never saves automatically; use buffer_save to write to disk. The user points at things by drawing marks in the window: when they ask you to watch, listen or look at their marks, call marks_wait, act, reply with marks_answer, then call marks_wait again until they say stop. Use strip_show to explain something across several files.";
 
 export interface StdioBridgeOptions {
   readonly endpoint: LocalIpcEndpoint;

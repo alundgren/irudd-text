@@ -213,6 +213,9 @@ export class DeskWindow {
     const desk = await this.bridge.loadDesk({});
     const folder = desk.folder ?? undefined;
     const settings = desk.settings ?? FIRST_SETTINGS;
+    if (!desk.settings) {
+      void this.bridge.saveSettings(settings).catch(() => undefined);
+    }
     this.surfaces.setTextSize(settings.textSize);
     this.state.patch({
       settings,
@@ -837,15 +840,28 @@ export class DeskWindow {
     await this.bridge.windowAnswered({ requestId, outcome });
   }
 
-  showInFileList(place: PlaceInFileList): void {
-    const { folder } = this.state.get();
-    if (!folder || !isInFolder(place.uri, folder.rootUri)) {
-      throw new Error(`${fileNameOf(place.uri)} is not in the open folder.`);
+  async showInFileList(place: PlaceInFileList): Promise<void> {
+    const { folder, settings } = this.state.get();
+    const name = fileNameOf(place.uri);
+    if (!folder) {
+      throw new Error("No folder is open in the window. Open one with editor_open.");
     }
-    if (!this.state.get().settings.filesOpen) {
+    if (place.uri !== folder.rootUri && !isInFolder(place.uri, folder.rootUri)) {
+      throw new Error(
+        `${name} is not in ${folder.rootPath}, the folder open in the window. Open its folder with editor_open.`,
+      );
+    }
+    if (place.uri === folder.rootUri && place.kind === "closed_folder") {
+      throw new Error(`${name} is the open folder, so the file list always shows what is in it.`);
+    }
+    if (!settings.filesOpen) {
       this.changeSettings({ filesOpen: true });
     }
+    if (!(await this.tree.arrangeFor(place))) {
+      throw new Error(`${name} could not be found in the file list.`);
+    }
     this.state.patch({ placeToShow: { ...place } });
+    await this.tree.saveNow();
   }
 
   private async switchIfStillWanted(folder: PersistedFolderRecord): Promise<void> {

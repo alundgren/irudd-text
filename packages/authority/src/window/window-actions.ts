@@ -83,7 +83,10 @@ export const WindowActionSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("finder"), page: Schema.NullOr(FinderPageSchema) }),
 ]);
 
-const PlaceInFileListSchema = Schema.Struct({ uri: DocumentUriSchema, isFolder: Schema.Boolean });
+const PlaceInFileListSchema = Schema.Struct({
+  uri: DocumentUriSchema,
+  kind: Schema.Literals(["file", "open_folder", "closed_folder"]),
+});
 
 const WindowRequestSchema = Schema.Union([
   WindowActionSchema,

@@ -1,4 +1,4 @@
-import type { PersistedFolderRecord } from "@irudd-text/authority";
+import type { PersistedFolderRecord, PlaceInFileList } from "@irudd-text/authority";
 import { isInFolder, uriAfterMove, type DocumentUri, type FileMove } from "@irudd-text/core";
 import type { DesktopBridge } from "../../ipc.contract.ts";
 import { pathInFolder } from "../shared/file-names.ts";
@@ -42,20 +42,36 @@ export class FolderTree {
     this.opened = this.expandedFolders.openFolder(folder).catch(() => undefined);
   }
 
-  async rowOf(
-    uri: DocumentUri,
-    { opensFolder = false }: { readonly opensFolder?: boolean } = {},
-  ): Promise<number | undefined> {
+  async rowOf(uri: DocumentUri): Promise<number | undefined> {
+    const names = await this.namesOf(uri);
+    return names?.length === 0 ? 0 : names && this.model.openFoldersAbove(names);
+  }
+
+  async arrangeFor({ uri, kind }: PlaceInFileList): Promise<boolean> {
+    const names = await this.namesOf(uri);
+    if (!names || names.length === 0) {
+      return names !== undefined;
+    }
+    if (kind === "open_folder") {
+      return (await this.model.openFolderAt(names)) !== undefined;
+    }
+    const rowIndex = await this.model.openFoldersAbove(names);
+    if (kind === "closed_folder") {
+      this.model.closeFolderAt(names);
+    }
+    return rowIndex !== undefined;
+  }
+
+  private async namesOf(uri: DocumentUri): Promise<readonly string[] | undefined> {
     const { folder } = this;
-    if (!folder || !isInFolder(uri, folder.rootUri)) {
+    if (!folder || (uri !== folder.rootUri && !isInFolder(uri, folder.rootUri))) {
       return undefined;
     }
     await this.opened;
     if (this.folder !== folder) {
       return undefined;
     }
-    const names = namesBelow(uri, folder.rootUri);
-    return opensFolder ? this.model.openFolderAt(names) : this.model.openFoldersAbove(names);
+    return uri === folder.rootUri ? [] : namesBelow(uri, folder.rootUri);
   }
 
   directoryChanged(directoryPath: string): void {
@@ -75,7 +91,7 @@ export class FolderTree {
     void this.model.refreshExpanded();
   }
 
-  saveNow(): void {
-    this.expandedFolders.saveNow();
+  saveNow(): Promise<void> {
+    return this.expandedFolders.saveNow();
   }
 }

@@ -10,6 +10,8 @@ import type {
 } from "./window-actions.ts";
 
 const LONGEST_ACTION_MS = 8_000;
+const NO_ANSWER =
+  "The window did not answer within 8 seconds. It may still finish; editor_state tells what it shows without asking the window.";
 
 interface Waiting {
   readonly finish: (outcome: WindowOutcome) => void;
@@ -82,7 +84,7 @@ export class WindowLink {
     const requestId = crypto.randomUUID();
     const outcome = await new Promise<WindowOutcome>((resolve) => {
       const timer = setTimeout(() => {
-        this.answered(requestId, { problem: "The window did not answer in time." });
+        this.answered(requestId, { problem: NO_ANSWER });
       }, LONGEST_ACTION_MS);
       this.waiting.set(requestId, { finish: resolve, timer });
       this.options.emit({ kind: "window_requested", requestId, request });

@@ -71,7 +71,7 @@ describe("making files and folders", () => {
     expect(events.at(-1)).toEqual({
       kind: "window_requested",
       requestId: expect.any(String),
-      request: { kind: "show_in_file_list", place: { uri: folder.uri, isFolder: true } },
+      request: { kind: "show_in_file_list", place: { uri: folder.uri, kind: "open_folder" } },
     });
   });
 

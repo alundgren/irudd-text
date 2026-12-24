@@ -96,6 +96,40 @@ describe("an agent using the window", () => {
     await sheet("second.txt").waitFor();
   });
 
+  it("opens and closes folders in the file list, and says what the list shows", async () => {
+    const fileList = async () => (await ask("editor_state"))["fileList"];
+    const two = path.join(root, "two");
+    const nothingOpen = { isShown: true, openFolders: [] };
+    expect(await fileList()).toEqual(nothingOpen);
+
+    await ask("window_act", {
+      action: { kind: "change_settings", settings: { filesOpen: false } },
+    });
+    await ask("editor_open", { folderPath: two });
+    expect(await fileList()).toEqual({ isShown: false, openFolders: [] });
+    expect(await ask("file_list_show", { path: two })).toEqual(nothingOpen);
+    await inFileList("other").waitFor();
+
+    const other = path.join(two, "other");
+    const otherOpen = { isShown: true, openFolders: ["other"] };
+    expect(await ask("file_list_show", { path: other })).toEqual(otherOpen);
+    expect(await fileList()).toEqual(otherOpen);
+    await inFileList("third.txt").waitFor();
+    expect(await ask("file_list_show", { path: other, isOpen: false })).toEqual(nothingOpen);
+    await inFileList("third.txt").waitFor({ state: "detached" });
+
+    const outside = await callTool(mcp, "file_list_show", { path: path.join(root, "one") });
+    expect(outside.result?.["isError"]).toBe(true);
+    expect(JSON.stringify(outside.result)).toContain("Open its folder with editor_open");
+  });
+
+  it("keeps drawing when other windows cover it, so a picture can be taken", async () => {
+    const isThrottled = await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]!.webContents.getBackgroundThrottling(),
+    );
+    expect(isThrottled).toBe(false);
+  });
+
   it("arranges, reads, marks and closes files as a person does by hand", async () => {
     const one = path.join(root, "one", "first.txt");
     const two = path.join(root, "two", "other", "third.txt");

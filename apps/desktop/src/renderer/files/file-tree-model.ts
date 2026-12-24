@@ -263,6 +263,13 @@ export class FileTreeModel {
     return rowOfEntry(parent, entryIndex);
   }
 
+  closeFolderAt(names: readonly string[]): void {
+    const folder = this.descend(names);
+    if (folder) {
+      this.collapseDirectory(folder.treePath);
+    }
+  }
+
   async followRename(names: readonly string[], newName: string): Promise<void> {
     const { root } = this;
     const parent = this.descend(names.slice(0, -1));

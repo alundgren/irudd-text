@@ -58,6 +58,7 @@ async function startWindowInFolderA() {
         viewport: undefined,
       }),
     getExpandedPaths: () => Promise.resolve([]),
+    saveSettings: () => Promise.resolve(),
     watchDirectory: ({ path }) => Promise.resolve({ path }),
     unwatchDirectory: () => Promise.resolve(),
     readDirectory: ({ path }) =>

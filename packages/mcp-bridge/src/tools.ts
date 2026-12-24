@@ -18,6 +18,7 @@ import {
   QuestionSchema,
   ViewportSnapshotSchema,
   type AuthorityIpcClient,
+  type AuthorityResult,
 } from "@irudd-text/authority";
 import { DESK_TOOLS, createDeskHandlers, introduceAgent } from "./desk-tools.ts";
 import { OpenedFileSchema, withoutSelection } from "./opened-file.ts";
@@ -27,9 +28,14 @@ import { WINDOW_TOOLS, createWindowHandlers } from "./window-tools.ts";
 
 const DEFAULT_DIRECTORY_READ_LIMIT = 500;
 
+const FileListSchema = Schema.Struct({
+  isShown: Schema.Boolean,
+  openFolders: Schema.Array(Schema.String),
+});
+
 const EditorOpenTool = Tool.make("editor_open", {
   description:
-    "Open a local folder and/or a file in irudd-text using absolute paths, optionally at a 1-based line and column. Both open in the window right away, as when the user opens them.",
+    "Open a local folder and/or a file in irudd-text using absolute paths, optionally at a 1-based line and column. Both open in the window right away, as when the user opens them. An opened folder fills the file list with what is directly in it; use file_list_show to bring the list into view or open folders in it.",
   parameters: Schema.Struct({
     folderPath: Schema.optionalKey(Schema.String),
     filePath: Schema.optionalKey(Schema.String),
@@ -45,9 +51,12 @@ const EditorOpenTool = Tool.make("editor_open", {
 
 const FileListShowTool = Tool.make("file_list_show", {
   description:
-    "Show a file or folder in the file list beside the open files: opens the folders above it, scrolls to it, and opens the folder itself when it is one. Takes an absolute path inside the folder that is open in the window. To make a folder the open one, use editor_open.",
-  parameters: Schema.Struct({ path: Schema.String }),
-  success: Schema.Struct({ shown: Schema.Literal(true) }),
+    "Show a file or folder in the file list (the file explorer) beside the open files. Brings the list into view if it is hidden, opens the folders above the path, scrolls to it, and opens (expands) the folder itself when it is one; isOpen false closes (collapses) it instead. Takes an absolute path: the folder open in the window, to show the list from its top, or anything inside it. To make another folder the open one, use editor_open. Returns the file list as it is afterwards.",
+  parameters: Schema.Struct({
+    path: Schema.String,
+    isOpen: Schema.optionalKey(Schema.Boolean),
+  }),
+  success: FileListSchema,
   failure: McpToolFailureSchema,
 });
 
@@ -173,11 +182,12 @@ const BufferSaveTool = Tool.make("buffer_save", {
 
 const EditorStateTool = Tool.make("editor_state", {
   description:
-    "Everything there is to see in the editor: the open folder and all folders opened before, open buffers and the active buffer URI, the user's strip (the files laid side by side in their window, in order; a sheet with shareWithNext fills the window together with the one after it), the marks not sent yet, the questions sent with their answers, the strips agents have shown, the attached window viewport snapshot (the text the human currently sees on screen), and the window settings. window_look takes a picture of it all.",
+    "Everything there is to see in the editor: the open folder and all folders opened before, the file list (whether it is shown, and which folders are open in it, relative to the open folder, whose own contents are always listed), open buffers and the active buffer URI, the user's strip (the files laid side by side in their window, in order; a sheet with shareWithNext fills the window together with the one after it), the marks not sent yet, the questions sent with their answers, the strips agents have shown, the attached window viewport snapshot (the text the human currently sees on screen), and the window settings. window_look takes a picture of it all.",
   parameters: Tool.EmptyParams,
   success: Schema.Struct({
     folder: Schema.optionalKey(FolderRecordSchema),
     folders: Schema.Array(FolderRecordSchema),
+    fileList: FileListSchema,
     buffers: Schema.Array(OpenBufferSummarySchema),
     activeUri: Schema.optionalKey(Schema.String),
     windowAttached: Schema.Boolean,
@@ -208,6 +218,16 @@ export const EditorMcpToolkit = Toolkit.make(
   ...WINDOW_TOOLS,
   ...DESK_TOOLS,
 );
+
+async function readFileList(
+  client: AuthorityIpcClient,
+  { folder, settings }: Pick<AuthorityResult<"loadDesk">, "folder" | "settings">,
+): Promise<typeof FileListSchema.Type> {
+  return {
+    isShown: settings?.filesOpen ?? false,
+    openFolders: folder ? await client.call("getExpandedPaths", { folderId: folder.folderId }) : [],
+  };
+}
 
 function handleEditorOpen(
   client: AuthorityIpcClient,
@@ -309,10 +329,10 @@ export function createEditorMcpRegistrations(
     editor_open: (params) =>
       introduceAgent(client).pipe(Effect.andThen(handleEditorOpen(client, params))),
 
-    file_list_show: ({ path }) =>
+    file_list_show: (params) =>
       inTheWindow(async () => {
-        await client.call("showInFileList", { path });
-        return { shown: true as const };
+        await client.call("showInFileList", params);
+        return readFileList(client, await client.call("loadDesk", {}));
       }),
 
     file_create: (params) =>
@@ -382,6 +402,7 @@ export function createEditorMcpRegistrations(
           return {
             ...(folder ? { folder } : {}),
             folders: [...snapshot.folders],
+            fileList: await readFileList(client, { folder, settings }),
             buffers: [...snapshot.buffers],
             ...(snapshot.activeUri ? { activeUri: snapshot.activeUri } : {}),
             windowAttached: snapshot.windowAttached,

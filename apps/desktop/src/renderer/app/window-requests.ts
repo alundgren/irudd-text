@@ -5,6 +5,10 @@ import { boxAround, type TextGrid } from "../glass/mark-geometry.ts";
 import { indexOfPlace, placesOf, sheetAt, type DropTarget } from "../strip/strip-model.ts";
 import type { DeskWindow } from "./desk-window.ts";
 
+const LONGEST_WAIT_FOR_DRAWING_MS = 4_000;
+const NOT_DRAWING =
+  "The window is not being drawn right now, as when the screen is locked or asleep, so there is no picture to take. editor_state still tells what it shows.";
+
 type ActionOf<Kind extends WindowAction["kind"]> = Extract<WindowAction, { readonly kind: Kind }>;
 
 interface TextRange {
@@ -209,8 +213,14 @@ function runAction<Kind extends WindowAction["kind"]>(
   return RUNNERS[action.kind](desk, action);
 }
 
+function afterTooLongWithoutDrawing(): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    setTimeout(() => reject(new Error(NOT_DRAWING)), LONGEST_WAIT_FOR_DRAWING_MS);
+  });
+}
+
 async function takePicture(desk: DeskWindow): Promise<WindowOutcome> {
-  await desk.stage.whenStill();
+  await Promise.race([desk.stage.whenStill(), afterTooLongWithoutDrawing()]);
   const [picturePath] = await desk.bridge.takePictures({
     areas: [{ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }],
   });
@@ -225,7 +235,7 @@ export async function runWindowRequest(
     return takePicture(desk);
   }
   if (request.kind === "show_in_file_list") {
-    desk.showInFileList(request.place);
+    await desk.showInFileList(request.place);
   } else {
     await runAction(desk, request);
   }

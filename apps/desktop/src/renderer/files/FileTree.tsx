@@ -54,10 +54,10 @@ export function FileTree(): ReactNode {
 
   useEffect(() => {
     if (placeToShow) {
-      const { uri, isFolder } = placeToShow;
-      void desk.tree.rowOf(uri, { opensFolder: isFolder }).then((rowIndex) => {
+      const { uri, kind } = placeToShow;
+      void desk.tree.rowOf(uri).then((rowIndex) => {
         if (rowIndex !== undefined) {
-          shown.current?.showRow(rowIndex, isFolder ? "top" : "nearest");
+          shown.current?.showRow(rowIndex, kind === "open_folder" ? "top" : "nearest");
         }
         if (desk.state.get().placeToShow === placeToShow) {
           desk.state.patch({ placeToShow: undefined });

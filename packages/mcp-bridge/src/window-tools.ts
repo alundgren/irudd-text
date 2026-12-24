@@ -7,7 +7,7 @@ import { McpToolFailureSchema, toToolFailure } from "./tool-failure.ts";
 
 const WindowLookTool = Tool.make("window_look", {
   description:
-    "Take a picture of the whole irudd-text window as the user sees it now, once it has stopped moving. Returns the absolute path of a PNG file to open.",
+    "Take a picture of the whole irudd-text window as it is now, once it has stopped moving, also when it lies behind other windows or is minimised. Returns the absolute path of a PNG file to open.",
   parameters: Tool.EmptyParams,
   success: Schema.Struct({ picturePath: Schema.String }),
   failure: McpToolFailureSchema,
@@ -29,7 +29,7 @@ const WindowActTool = Tool.make("window_act", {
     "find: highlight text in a file; null text closes the search.",
     "mark: draw a box around lines with words beside it. send_marks sends all unsent marks, with an optional message, to the agent that waits for them. wipe_unsent_marks removes them.",
     "leave_shown_strip: go back from a strip shown with strip_show to the user's own, taking its files along when keepsFiles is true.",
-    "change_settings: text size, calm motion, and whether the file list is open and how wide it is.",
+    "change_settings: text size, calm motion, and whether the file list is shown and how wide it is. To open a folder in the list, use file_list_show.",
     "drawer and finder: open one of their pages, or close with null.",
   ].join("\n"),
   parameters: Schema.Struct({ action: WindowActionSchema }),

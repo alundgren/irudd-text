@@ -23,7 +23,7 @@ export class ExpandedFolders {
     if (folder?.folderId === this.folder?.folderId) {
       return;
     }
-    this.saveNow();
+    void this.saveNow();
     this.hasUnsavedChange = false;
     this.folder = folder;
     this.restoring = folder !== undefined;
@@ -42,16 +42,16 @@ export class ExpandedFolders {
   saveSoon(): void {
     this.hasUnsavedChange = true;
     clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => this.saveNow(), SAVE_DELAY_MS);
+    this.saveTimer = setTimeout(() => void this.saveNow(), SAVE_DELAY_MS);
   }
 
-  saveNow(): void {
+  async saveNow(): Promise<void> {
     clearTimeout(this.saveTimer);
     if (!this.folder || !this.hasUnsavedChange || this.restoring) {
       return;
     }
     this.hasUnsavedChange = false;
-    void this.calls
+    await this.calls
       .saveExpandedPaths({
         folderId: this.folder.folderId,
         expandedPaths: this.model.getExpandedPaths(),

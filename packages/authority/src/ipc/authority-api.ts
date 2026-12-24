@@ -277,9 +277,9 @@ const AUTHORITY_CALLS = {
     run: (authority, { path }) => authority.deleteEntry(path),
   }),
   showInFileList: defineCall({
-    params: Schema.Struct({ path: Schema.String }),
+    params: Schema.Struct({ path: Schema.String, isOpen: Schema.optional(Schema.Boolean) }),
     result: Schema.Void,
-    run: (authority, { path }) => authority.showInFileList(path),
+    run: (authority, { path, isOpen }) => authority.showInFileList(path, isOpen),
   }),
   actInWindow: defineCall({
     params: WindowActionSchema,
