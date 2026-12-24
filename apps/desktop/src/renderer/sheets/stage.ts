@@ -211,8 +211,8 @@ export class Stage {
     this.wake();
   }
 
-  startAt(isStashOpen: boolean): void {
-    this.options.renderNow(() => this.view.patch({ isStashOpen }));
+  startInWindow(): void {
+    this.options.renderNow(() => this.view.patch({ isStashOpen: false }));
     this.followArrangement();
     this.moveEverything(0, 1);
     this.drawEverything(true);

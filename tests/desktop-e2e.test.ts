@@ -459,7 +459,7 @@ describe("Electron 46 desktop shell E2E", () => {
       }, savedPath);
       const sum = sheetOf(page, "sum.ts");
       await sum.getByRole("button", { name: "Put in the stash" }).click();
-      await page.getByRole("button", { name: "New file" }).click();
+      await page.getByRole("button", { name: "New file", exact: true }).click();
       const fresh = page.getByRole("region", { name: "New file" });
       await fresh.waitFor();
       await page.keyboard.type("fresh text");
@@ -467,7 +467,7 @@ describe("Electron 46 desktop shell E2E", () => {
       await fresh.getByRole("button", { name: "Save and close" }).click();
       await fresh.waitFor({ state: "detached" });
       expect(await fs.readFile(savedPath, "utf8")).toBe("fresh text");
-      expect(await sheetOf(page, "sum.ts").count()).toBe(1);
+      await page.getByRole("button", { name: "Stash 1" }).waitFor();
       await sheetOf(page, "fresh.txt").waitFor({ state: "detached" });
     } finally {
       await agent.close();

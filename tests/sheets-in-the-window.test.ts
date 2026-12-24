@@ -61,7 +61,8 @@ async function putInStash(page: Page, ...names: readonly string[]): Promise<void
     const sheet = await openFromList(page, name);
     await sheet.getByRole("button", { name: "Put in the stash" }).click();
   }
-  await expectStash(page, true);
+  await expectStash(page, false);
+  await openStash(page);
 }
 
 function shortNames(sheets: Locator): Promise<string> {
@@ -270,6 +271,65 @@ it.concurrent("keeps the first of two files on the side you drop it, and goes do
   });
 });
 
+it.concurrent("takes files down with a click on the places along the bottom of a card", async ({
+  expect,
+}) => {
+  await withFolderOpen(async (page) => {
+    const partOn = (name: string, part: "left" | "full window" | "right"): Locator =>
+      sheetIn(page, name).getByRole("button", { name: new RegExp(`${part}$`) });
+    const seen = (part: Locator): Promise<string> =>
+      part.evaluate((element) => getComputedStyle(element.parentElement!).opacity);
+    await putInStash(page, "looking.txt", "other.txt", "third.txt");
+
+    await page.mouse.move(4, 4);
+    await expect.poll(() => seen(partOn("other.txt", "left"))).toBe("0");
+    await sheetIn(page, "other.txt").locator("h2").hover();
+    await expect.poll(() => seen(partOn("other.txt", "left"))).toBe("1");
+    expect(await seen(partOn("third.txt", "left"))).toBe("0");
+
+    await partOn("other.txt", "right").dblclick();
+    await expect.poll(() => inWindow(page)).toBe("other");
+    expect(await stashIsOpen(page)).toBe(true);
+    expect(await partOn("other.txt", "left").count()).toBe(0);
+    await partOn("third.txt", "left").click();
+    await expectStash(page, false);
+    await expect.poll(() => inWindow(page)).toBe("third other");
+    await sheetIn(page, "third.txt").locator(":focus").waitFor({ state: "attached" });
+
+    await openStash(page);
+    const wobbly = (await partOn("looking.txt", "full window").boundingBox())!;
+    const at = { x: wobbly.x + wobbly.width / 2, y: wobbly.y + wobbly.height / 2 };
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x + 9, at.y + 5, { steps: 3 });
+    await page.mouse.up();
+    await expectStash(page, false);
+    await expect.poll(() => inWindow(page)).toBe("looking");
+
+    await openStash(page);
+    await partOn("other.txt", "full window").hover();
+    await page.mouse.down();
+    await moveOverBar(page, "right");
+    await page.locator('.stash-bar [data-part="right"][data-hit]').waitFor();
+    await page.mouse.up();
+    await expectStash(page, false);
+    await expect.poll(() => inWindow(page)).toBe("looking other");
+  });
+});
+
+it.concurrent("leaves the window empty when the last file in it is closed", async ({ expect }) => {
+  await withFolderOpen(async (page) => {
+    await putInStash(page, "other.txt");
+    const looking = await openFromList(page, "looking.txt");
+    await looking.getByRole("button", { name: "Close looking.txt" }).click();
+    await expectStash(page, false);
+    expect(await inWindow(page)).toBe("");
+    expect(await inStash(page)).toBe("other");
+    await openFromList(page, "third.txt");
+    expect(await inWindow(page)).toBe("third");
+  });
+});
+
 it.concurrent("puts a file away when you pull its top edge up, and lets go of it on Escape", async ({
   expect,
 }) => {
@@ -291,7 +351,7 @@ it.concurrent("puts a file away when you pull its top edge up, and lets go of it
     await page.mouse.move(at.x, at.y + 140, { steps: 5 });
     await page.mouse.move(at.x, at.y - 10, { steps: 5 });
     await page.mouse.up();
-    await expectStash(page, true);
+    await expectStash(page, false);
     await expect.poll(() => inWindow(page)).toBe("");
     await expect.poll(() => inStash(page)).toBe("other looking");
   });
@@ -320,6 +380,10 @@ it.concurrent("puts a file away by the quick gesture chosen in the settings, and
       await page.waitForTimeout(LONGEST_MOTION_MS);
       await expect.poll(() => inWindow(page)).toBe("looking");
     };
+    const isPutAway = async (): Promise<void> => {
+      await expectStash(page, false);
+      await expect.poll(() => inWindow(page)).toBe("");
+    };
     const looking = await shareLooking();
     const header = looking.locator("header");
     const body = looking.locator(".text-host");
@@ -328,17 +392,18 @@ it.concurrent("puts a file away by the quick gesture chosen in the settings, and
     await header.dblclick({ position: { x: 80, y: 20 } });
     await staysHere();
     await swipeUpOver(page, header);
-    await expectStash(page, true);
-    await expect.poll(() => inWindow(page)).toBe("");
+    await isPutAway();
 
+    await openStash(page);
     await looking.click();
     await expectStash(page, false);
     await choose("Double-click the top edge");
     await swipeUpOver(page, header);
     await staysHere();
     await header.dblclick({ position: { x: 80, y: 20 } });
-    await expectStash(page, true);
+    await isPutAway();
 
+    await openStash(page);
     await looking.click();
     await expectStash(page, false);
     await choose(process.platform === "darwin" ? "Option and swipe" : "Alt and swipe");
@@ -347,7 +412,7 @@ it.concurrent("puts a file away by the quick gesture chosen in the settings, and
     await page.keyboard.down("Alt");
     await swipeUpOver(page, body);
     await page.keyboard.up("Alt");
-    await expectStash(page, true);
+    await isPutAway();
   });
 });
 

@@ -1,4 +1,5 @@
 import type { DocumentUri } from "@irudd-text/core";
+import { Button } from "@ui-sdk/react/button";
 import { useRef, type ReactNode } from "react";
 import { useArrangement, useDesk, useStage } from "../app/desk-context.ts";
 import { fileNameOf } from "../shared/file-names.ts";
@@ -58,6 +59,42 @@ export function WindowParts({
       words={heldUri && whatHappens(arrangement, heldUri, part)}
     />
   ));
+}
+
+const NAMES_ON_CARD: Readonly<Record<PartOfWindow, (name: string) => string>> = {
+  left: (name) => `Show ${name} on the left`,
+  full: (name) => `Show ${name} in the full window`,
+  right: (name) => `Show ${name} on the right`,
+};
+
+export function PartsOnCard({ uri }: { readonly uri: DocumentUri }): ReactNode {
+  const desk = useDesk();
+  const arrangement = useArrangement((current) => current);
+  const show = (part: PartOfWindow, clicks: number): void => {
+    if (clicks > 1) {
+      return;
+    }
+    if (part === "full") {
+      desk.takeDown(uri);
+    } else {
+      desk.showAt(uri, part);
+    }
+  };
+  return (
+    <div className="parts-on-card" data-parts-on-card>
+      {PARTS.map(([part, name]) => (
+        <Button
+          key={part}
+          className="part-on-card"
+          aria-label={NAMES_ON_CARD[part](fileNameOf(uri))}
+          title={arrangement.shown.length > 0 ? whatHappens(arrangement, uri, part) : undefined}
+          onClick={(event) => show(part, event.detail)}
+        >
+          <span>{name}</span>
+        </Button>
+      ))}
+    </div>
+  );
 }
 
 export function WindowBar(): ReactNode {

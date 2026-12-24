@@ -237,9 +237,9 @@ it.concurrent("puts an HTML page away by a swipe over it, when that is the chose
 
     await turnWheelInside(card, { deltaY: farEnough, altKey: false });
     await stillBoxOf(card);
-    expect(await page.locator("[data-desk][data-stash-open]").count()).toBe(0);
+    expect(await page.getByRole("button", { name: "Stash 0" }).count()).toBe(1);
     await turnWheelInside(card, { deltaY: farEnough, altKey: true });
-    await page.locator("[data-desk][data-stash-open]").waitFor();
+    await page.getByRole("button", { name: "Stash 1" }).waitFor();
   });
 });
 

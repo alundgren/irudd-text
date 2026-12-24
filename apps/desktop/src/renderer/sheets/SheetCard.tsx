@@ -23,6 +23,7 @@ import { CloseUpControls } from "./CloseUpControls.tsx";
 import type { Sheet } from "./arrangement.ts";
 import { TextPane } from "./TextPane.tsx";
 import { SheetEdge } from "./SheetEdge.tsx";
+import { PartsOnCard } from "./WindowParts.tsx";
 
 function useFileStatus(uri: DocumentUri): {
   readonly isUnsaved: boolean;
@@ -216,7 +217,8 @@ export function SheetCard({ sheet }: { readonly sheet: Sheet }): ReactNode {
   const { uri, view } = sheet;
   const isActive = useArrangement(({ activeUri }) => activeUri === uri);
   const isShown = useArrangement(({ shown }) => shown.includes(uri));
-  const isReadable = useStage(({ isStashOpen }) => !isStashOpen) && isShown;
+  const isStashOpen = useStage((stage) => stage.isStashOpen);
+  const isReadable = !isStashOpen && isShown;
   const isPicked = useStore(desk.stashSearch, ({ pickedUri }) => pickedUri === uri);
   const isCloseUp = useStage((stage) => stage.closeUp?.uri === uri);
   const isHeld = useStage((stage) => stage.heldUri === uri);
@@ -256,6 +258,7 @@ export function SheetCard({ sheet }: { readonly sheet: Sheet }): ReactNode {
             <SheetBody sheet={sheet} />
           </div>
         </div>
+        {isStashOpen && !isShown && <PartsOnCard uri={uri} />}
       </div>
       <Notes uri={uri} />
       <SheetEdge uri={uri} />

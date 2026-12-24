@@ -122,9 +122,9 @@ function StashBar(): ReactNode {
   const bar = useRef<HTMLDivElement>(null);
   useOnFrame(() => {
     const { layout } = desk.stage.stashFrame();
-    bar.current
-      ?.closest<HTMLElement>("[data-desk]")
-      ?.style.setProperty("--stash-bar-height", `${layout.bar.height}px`);
+    const style = bar.current?.closest<HTMLElement>("[data-desk]")?.style;
+    style?.setProperty("--stash-bar-height", `${layout.bar.height}px`);
+    style?.setProperty("--card-zoom", `${layout.zoom}`);
   });
   return (
     <div ref={bar} className="stash-bar">

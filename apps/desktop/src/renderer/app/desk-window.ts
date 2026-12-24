@@ -816,12 +816,10 @@ export class DeskWindow {
   }
 
   private followWindow(): void {
-    const { sheets, shown, activeUri } = this.arrangement.get();
+    const { sheets, activeUri } = this.arrangement.get();
     this.session.makeActive(activeUri);
     if (sheets.length === 0) {
       this.leaveStash();
-    } else if (shown.length === 0) {
-      this.openStash();
     } else if (!this.stage.isStashOpen) {
       this.focusActiveText();
     }
@@ -898,13 +896,12 @@ export class DeskWindow {
     this.stashSearch.set(NO_SEARCH);
     flushSync(() => this.arrangement.set(arrangement));
     await this.loadOpenFiles();
-    const { sheets, shown, activeUri } = arrangement;
-    this.stage.startAt(shown.length === 0 && sheets.length > 0);
+    this.stage.startInWindow();
     if (askedUri !== undefined && !askedUri.startsWith("untitled:")) {
       await this.showOpened(askedUri, {});
       return;
     }
-    this.session.makeActive(activeUri);
+    this.session.makeActive(arrangement.activeUri);
     this.focusActiveText();
   }
 

@@ -4,9 +4,11 @@ import { carrySheet, pickUpSheet } from "./hand-gestures.ts";
 import { LINE_SCROLL_PIXELS, msUntilOver } from "./wheel-steps.ts";
 
 const DRAG_STARTS_AFTER = 4;
+const DRAG_STARTS_ON_BUTTON_AFTER = 24;
 const LEFT_BUTTON = 0;
 const MIDDLE_BUTTON = 1;
 const CONTROLS = "button, input, textarea, [role='radiogroup'], [role='menu']";
+const PARTS_ON_CARD = "[data-parts-on-card]";
 
 type Held = "sheet" | "middle" | "page";
 
@@ -15,6 +17,7 @@ interface Press {
   readonly pointerId: number;
   readonly startX: number;
   readonly startY: number;
+  readonly dragsAfter: number;
   readonly sheetUri: DocumentUri | undefined;
   lastX: number;
   lastY: number;
@@ -73,7 +76,7 @@ export function bindDeskGestures(viewport: HTMLElement, desk: DeskWindow): () =>
     if (target.closest("[data-sheet-edge]")) {
       return "middle";
     }
-    if (target.closest(CONTROLS)) {
+    if (target.closest(CONTROLS) && !target.closest(PARTS_ON_CARD)) {
       return undefined;
     }
     return stage.isStashOpen || target.closest("[data-sheet-handle]") ? "sheet" : undefined;
@@ -85,12 +88,14 @@ export function bindDeskGestures(viewport: HTMLElement, desk: DeskWindow): () =>
     if (press || kind === undefined) {
       return;
     }
+    const target = event.target as Element;
     press = {
       held: kind,
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
-      sheetUri: kind === "page" ? undefined : sheetUriAt(event.target as Element),
+      dragsAfter: target.closest(PARTS_ON_CARD) ? DRAG_STARTS_ON_BUTTON_AFTER : DRAG_STARTS_AFTER,
+      sheetUri: kind === "page" ? undefined : sheetUriAt(target),
       lastX: event.clientX,
       lastY: event.clientY,
       isDragging: false,
@@ -129,7 +134,7 @@ export function bindDeskGestures(viewport: HTMLElement, desk: DeskWindow): () =>
       return;
     }
     const travelled = Math.hypot(event.clientX - press.startX, event.clientY - press.startY);
-    if (!press.isDragging && travelled < DRAG_STARTS_AFTER) {
+    if (!press.isDragging && travelled < press.dragsAfter) {
       return;
     }
     if (!press.isDragging) {
@@ -176,7 +181,8 @@ export function bindDeskGestures(viewport: HTMLElement, desk: DeskWindow): () =>
     const target = event.target as Element;
     const isOnControl = target.closest(`${CONTROLS}, [data-over-desk]`) !== null;
     const uri = sheetUriAt(target);
-    if (stage.isStashOpen && !isOnControl && uri !== undefined) {
+    const isFirstClick = event.detail <= 1;
+    if (stage.isStashOpen && !isOnControl && isFirstClick && uri !== undefined) {
       desk.takeDown(uri);
     }
   };

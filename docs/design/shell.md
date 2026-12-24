@@ -25,9 +25,12 @@ and an agent both read, write and point at the same sheets.
   Dropping it on the full place does the same. Dropped on the left or right it
   stays there, and the stash closes once the other side has a file too. Closing
   the stash before that lets the one file fill the window.
+- **Every drag there has a click beside it.** Pointing at a file in the stash
+  hints at the three places along its bottom edge. Pointing at those makes them
+  buttons that do what dropping it there does.
 - **Putting a file there never takes you anywhere.** The stash stays shut
-  meanwhile and only shows its edge. When the window is left empty, the stash
-  opens.
+  meanwhile and only shows its edge, and a window left empty stays empty. The
+  stash opens when you ask for it.
 - **Dragging from the file list shows the same three places,** along the bottom,
   each saying what it does: beside which file, or instead of which. The pointer
   need not go down there, being over that part of the window is enough. The
