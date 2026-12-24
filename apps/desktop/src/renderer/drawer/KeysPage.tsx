@@ -21,6 +21,9 @@ const KEYS: readonly (readonly [string, readonly (readonly [string, string])[]])
     [
       ["Overview", "overview"],
       ["Back to the files", "normalView"],
+      ["Close-up of a preview or picture", "closeUp"],
+      ["Zoom in on the close-up", "zoomIn"],
+      ["Zoom out", "zoomOut"],
     ],
   ],
   [
@@ -35,6 +38,8 @@ const KEYS: readonly (readonly [string, readonly (readonly [string, string])[]])
 const MOUSE: readonly (readonly [string, string])[] = [
   ["Move along the strip", "Shift + wheel, or drag the desk"],
   ["Overview and back", `Pinch, or ${IS_MAC ? "⌘" : "Ctrl"} + wheel`],
+  ["Zoom in a close-up", `Pinch, or ${IS_MAC ? "⌘" : "Ctrl"} + wheel`],
+  ["Move the message box", "Drag it. Double-click puts it back"],
   ["Move a file", "Drag its top edge, or any part of it in the overview"],
   ["Let two files share the window", "Drag one onto the left or right half of the other"],
   ["Change how wide a file is", "Drag its right edge, or the middle between two that share"],

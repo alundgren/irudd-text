@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { resolveLocalIpcEndpoint } from "@irudd-text/authority";
@@ -220,6 +221,38 @@ describe("an agent using the window", () => {
     await ask("editor_open", { filePath: path.join(root, "one", "renamed.txt") });
     await sheet("renamed.txt").waitFor();
     expect(await search.count()).toBe(0);
+  });
+
+  it("looks at a picture in close-up, and moves the message box off what it covers", async () => {
+    const picture = path.join(root, "one", "dot.svg");
+    await fs.writeFile(
+      picture,
+      '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300"/></svg>',
+    );
+    const { file } = (await ask("editor_open", { filePath: picture })) as { file: { uri: string } };
+    const act = (action: Record<string, unknown>) => ask("window_act", { action });
+    const image = sheet("dot.svg").getByRole("img");
+
+    await act({ kind: "close_up", uri: file.uri, zoom: 4, middle: { x: 0.5, y: 0.5 } });
+    await page.waitForFunction(
+      () => (document.querySelector("img.picture")?.getBoundingClientRect().width ?? 0) > 1_590,
+    );
+    await act({ kind: "close_up", uri: null });
+    await expect.poll(async () => (await image.boundingBox())?.width ?? 0).toBeLessThan(401);
+    const first = pathToFileURL(path.join(root, "one", "first.txt")).href;
+    const refused = await callTool(mcp, "window_act", {
+      action: { kind: "close_up", uri: first },
+    });
+    expect(refused.result?.["isError"]).toBe(true);
+
+    await ask("editor_open", { filePath: path.join(root, "one", "first.txt") });
+    await act({ kind: "mark", uri: first, line: 1, words: "look" });
+    const box = page.getByRole("form", { name: "Message to the agent" });
+    const before = (await box.boundingBox())!;
+    await act({ kind: "move_message_box", to: { x: 0, y: 0 } });
+    const after = (await box.boundingBox())!;
+    expect(after.x).toBeLessThan(before.x);
+    expect(after.y).toBeLessThan(before.y);
   });
 
   it("is told apart from no agent, and connecting one stays clear of the window's buttons", async () => {

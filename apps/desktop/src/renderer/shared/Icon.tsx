@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 const SHAPES = {
   files: "M3 4h6l1.5 2H17v10H3zM3 8.5h14",
   plus: "M10 4v12M4 10h12",
+  closeUp: "M11.5 4H16v4.500M16 4l-5 5M8.500 16H4v-4.500M4 16l5-5",
   less: "M4 10h12",
   cursor: "M5 3l10 7.5-4.6.7L13 16l-2 .9-2.4-4.7L5 15z",
   box: "M3.5 5h13v10h-13z",

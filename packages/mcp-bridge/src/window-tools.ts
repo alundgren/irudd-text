@@ -25,6 +25,8 @@ const WindowActTool = Tool.make("window_act", {
     "change_width: half, window or a number of pixels; without width it fits its text.",
     "undo_arranging: take back the last move, resize or close.",
     "overview: show all files at once, or go back to reading.",
+    "close_up: let the preview of a Markdown or HTML file, or a picture, fill the window for a while, whatever view the file is in; null uri goes back. zoom (1 to 8) enlarges it further, and middle says which part of what shows at zoom 1 comes to the middle, as x and y from 0 to 1.",
+    "move_message_box: move the box that marks and messages are sent from when it covers something. x goes from 0 (left) to 1 (right) and y from 0 (top) to 1 (bottom); it starts at 0.5, 1.",
     "select: select text by 1-based lines and columns, and scroll to it. A line and column alone place the cursor.",
     "find: highlight text in a file; null text closes the search.",
     "mark: draw a box around lines with words beside it. send_marks sends all unsent marks, with an optional message, to the agent that waits for them. wipe_unsent_marks removes them.",

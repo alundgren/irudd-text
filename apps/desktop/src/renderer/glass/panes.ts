@@ -11,7 +11,7 @@ export interface Pane {
   readonly scrollTop: () => number;
   readonly scrollTo: (top: number) => void;
   readonly grid: () => TextGrid | undefined;
-  readonly place: (mark: Mark) => PlacedMark;
+  readonly place: (mark: Mark) => PlacedMark | undefined;
   readonly topOfOffset: (offset: number) => number | undefined;
   readonly lineAtTop: () => number | undefined;
   readonly topOfLine: (line: number) => number | undefined;

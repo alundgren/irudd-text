@@ -8,6 +8,7 @@ import {
   SegmentedControlItem,
 } from "@ui-sdk/react/segmented-control";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { hasCloseUp } from "../app/close-up.ts";
 import { useDesk, useDeskState, useStage, useStrip } from "../app/desk-context.ts";
 import { fileNameOf, folderPathOf, hasNoText, previewKindOf } from "../shared/file-names.ts";
 import { FindBar } from "../find/FindBar.tsx";
@@ -16,6 +17,7 @@ import { PagePane } from "../preview/PagePane.tsx";
 import { IconButton } from "../shared/IconButton.tsx";
 import { useStore } from "../shared/store.ts";
 import { scrollTogether } from "./scroll-together.ts";
+import { CloseUpControls } from "./CloseUpControls.tsx";
 import type { Sheet } from "./strip-model.ts";
 import { TextPane } from "./TextPane.tsx";
 import { SheetEdge } from "./SheetEdge.tsx";
@@ -68,6 +70,7 @@ function SheetHeader({ sheet }: { readonly sheet: Sheet }): ReactNode {
             <SegmentedControlItem value="preview">Preview</SegmentedControlItem>
           </SegmentedControl>
         )}
+        {hasCloseUp(uri) && <CloseUpControls uri={uri} />}
         <IconButton
           icon="close"
           name={`Close ${name}`}
@@ -173,8 +176,11 @@ function SheetBody({ sheet }: { readonly sheet: Sheet }): ReactNode {
   const text = surfaces.at(sheet.uri);
   const isPicture = hasNoText(sheet.uri);
   const { uri } = sheet;
+  const isCloseUp = useStage((stage) => stage.closeUp?.uri === uri);
+  const showsText = sheet.view !== "preview";
+  const showsPage = isPicture || isCloseUp || sheet.view !== "text";
   const scrollsTogether =
-    text?.isText === true && sheet.view === "both" && previewKindOf(uri) === "markdown";
+    text?.isText === true && showsText && showsPage && previewKindOf(uri) === "markdown";
 
   useEffect(
     () => (scrollsTogether ? scrollTogether(desk, uri) : undefined),
@@ -189,8 +195,8 @@ function SheetBody({ sheet }: { readonly sheet: Sheet }): ReactNode {
   }
   return (
     <>
-      {text && sheet.view !== "preview" && <TextPane uri={sheet.uri} text={text} />}
-      {(isPicture || sheet.view !== "text") && <PagePane uri={sheet.uri} />}
+      {text && showsText && <TextPane uri={sheet.uri} text={text} />}
+      {showsPage && <PagePane uri={sheet.uri} />}
     </>
   );
 }
@@ -200,6 +206,7 @@ export function SheetCard({ sheet }: { readonly sheet: Sheet }): ReactNode {
   const element = useRef<HTMLElement>(null);
   const { uri, view, loose } = sheet;
   const isActive = useStrip((strip) => strip.activeUri === uri);
+  const isCloseUp = useStage((stage) => stage.closeUp?.uri === uri);
   const isHeld = useStage((stage) => stage.heldUri === uri);
 
   useLayoutEffect(
@@ -216,6 +223,7 @@ export function SheetCard({ sheet }: { readonly sheet: Sheet }): ReactNode {
       data-active={isActive || undefined}
       data-loose={loose || undefined}
       data-held={isHeld || undefined}
+      data-close-up={isCloseUp || undefined}
       aria-label={fileNameOf(uri)}
       onPointerDownCapture={() => {
         if (!desk.stage.isOverview) {

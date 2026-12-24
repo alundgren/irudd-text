@@ -1,12 +1,14 @@
 import { Button } from "@ui-sdk/react/button";
 import { Fragment, type ReactNode } from "react";
 import { useDesk, useDeskState, useGlass } from "../app/desk-context.ts";
+import { useMessagePlace } from "./message-place.ts";
 import { MarkdownPage } from "../preview/MarkdownPage.tsx";
 import { AnswerPicture } from "./AnswerPicture.tsx";
 import { useNoteLinks } from "./Notes.tsx";
 
 export function Reply(): ReactNode {
   const desk = useDesk();
+  const place = useMessagePlace();
   const links = useNoteLinks();
   const openReplyId = useDeskState((state) => state.openReplyId);
   const question = useGlass((state) =>
@@ -17,7 +19,7 @@ export function Reply(): ReactNode {
   }
   const close = (): void => desk.state.patch({ openReplyId: undefined });
   return (
-    <section className="reply" aria-label="Answer to your message" data-over-desk>
+    <section className="reply" aria-label="Answer to your message" data-over-desk {...place}>
       <h3>{question.message}</h3>
       <div className="reply-text">
         {question.answers

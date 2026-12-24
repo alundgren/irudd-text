@@ -1,5 +1,6 @@
 import type { Anchor, Mark, Point } from "@irudd-text/authority";
 import { anchorForLines, linesOfAnchor, type Text } from "@irudd-text/core";
+import type { Box } from "../strip/stage.ts";
 
 export type MarkTool = "box" | "line" | "arrow" | "text";
 
@@ -139,6 +140,19 @@ export function placeShape(kind: MarkTool, points: readonly Point[]): PlacedMark
     text: () => "",
   };
   return { ...bounds, path: paths[kind]() };
+}
+
+function pointInBox({ x, y }: Point, { left, top, width, height }: Box): Point {
+  return { x: (x - left) / Math.max(1, width), y: (y - top) / Math.max(1, height) };
+}
+
+export function pointsInBox(points: readonly Point[], box: Box): readonly Point[] {
+  return points.map((point) => pointInBox(point, box));
+}
+
+export function placeInBox(mark: Mark, { left, top, width, height }: Box): PlacedMark {
+  const points = mark.points.map(({ x, y }) => ({ x: left + x * width, y: top + y * height }));
+  return placeShape(mark.kind, points);
 }
 
 export interface NoteToPlace {

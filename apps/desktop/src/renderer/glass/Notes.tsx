@@ -10,7 +10,7 @@ import { sheetAt } from "../strip/strip-model.ts";
 import { AnswerPicture } from "./AnswerPicture.tsx";
 import { markAnswered, sheetOfAnswer } from "./glass.ts";
 import { stackNotes } from "./mark-geometry.ts";
-import { toPanePoint, type Pane, type Panes } from "./panes.ts";
+import { toClientPoint, toPanePoint, type Pane, type Panes } from "./panes.ts";
 import { drawnScaleOf } from "@irudd-text/editor-view";
 
 const NOTE_GAP = 12;
@@ -75,8 +75,8 @@ interface NotePlace {
 
 function findPlace(panes: Panes, uri: DocumentUri, note: NoteToShow): NotePlace | undefined {
   const own = note.mark ? panes.at(uri, note.mark.space) : undefined;
-  if (own && note.mark) {
-    const placed = own.place(note.mark);
+  const placed = note.mark && own?.place(note.mark);
+  if (own && note.mark && placed) {
     const words = own.element
       .querySelector<HTMLElement>(`[data-mark="${note.mark.markId}"] .mark-words`)
       ?.getBoundingClientRect();
@@ -99,13 +99,12 @@ function inSheet(pane: Pane, top: number, right: number | undefined): NotePlace 
   }
   const scale = drawnScaleOf(sheet);
   const bounds = sheet.getBoundingClientRect();
-  const origin = pane.origin();
+  const at = toClientPoint(pane, { x: right ?? 0, y: top });
   const paneRight = pane.element.getBoundingClientRect().right;
   const toSheetX = (clientX: number): number => (clientX - bounds.left) / scale;
   return {
-    top: (origin.y - bounds.top) / scale + top,
-    right:
-      right === undefined ? undefined : Math.min(toSheetX(paneRight), toSheetX(origin.x) + right),
+    top: (at.y - bounds.top) / scale,
+    right: right === undefined ? undefined : toSheetX(Math.min(paneRight, at.x)),
   };
 }
 

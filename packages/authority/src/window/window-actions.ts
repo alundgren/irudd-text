@@ -19,6 +19,10 @@ export const DrawerPageSchema = Schema.Literals([
 
 export const FinderPageSchema = Schema.Literals(["files", "text"]);
 
+const PartSchema = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }));
+
+const PartOfWholeSchema = Schema.Struct({ x: PartSchema, y: PartSchema });
+
 export const WindowActionSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("show"), ...onSheet }),
   Schema.Struct({
@@ -47,6 +51,13 @@ export const WindowActionSchema = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("undo_arranging") }),
   Schema.Struct({ kind: Schema.Literal("overview"), isShown: Schema.Boolean }),
+  Schema.Struct({
+    kind: Schema.Literal("close_up"),
+    uri: Schema.NullOr(DocumentUriSchema),
+    zoom: Schema.optional(Schema.Number.check(Schema.isBetween({ minimum: 1, maximum: 8 }))),
+    middle: Schema.optional(PartOfWholeSchema),
+  }),
+  Schema.Struct({ kind: Schema.Literal("move_message_box"), to: PartOfWholeSchema }),
   Schema.Struct({
     kind: Schema.Literal("select"),
     ...onSheet,

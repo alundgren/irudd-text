@@ -3,6 +3,7 @@ import type { DocumentUri } from "@irudd-text/core";
 import { fileNameOf, hasNoText } from "../shared/file-names.ts";
 import { boxAround, type TextGrid } from "../glass/mark-geometry.ts";
 import { indexOfPlace, placesOf, sheetAt, type DropTarget } from "../strip/strip-model.ts";
+import { leaveCloseUp, showCloseUp } from "./close-up.ts";
 import type { DeskWindow } from "./desk-window.ts";
 
 const LONGEST_WAIT_FOR_DRAWING_MS = 4_000;
@@ -172,6 +173,16 @@ const RUNNERS: ActionRunners = {
   },
   undo_arranging: (desk) => desk.undoArranging(),
   overview: (desk, { isShown }) => (isShown ? desk.showOverview() : desk.leaveOverview()),
+  close_up: (desk, { uri, zoom = 1, middle }) => {
+    if (uri === null) {
+      leaveCloseUp(desk);
+      return;
+    }
+    requireSheet(desk, uri);
+    showCloseUp(desk, uri);
+    desk.stage.zoomCloseUpTo(zoom, middle);
+  },
+  move_message_box: (desk, { to }) => desk.messagePlace.set(to),
   select: (desk, { uri, ...range }) => {
     const span = spanOf(requireText(desk, uri), range);
     desk.goTo(uri);

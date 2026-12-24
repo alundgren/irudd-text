@@ -28,6 +28,7 @@ export const MarkSchema = Schema.Struct({
   anchor: Schema.optional(AnchorSchema),
   quote: Schema.optional(Schema.String),
   element: Schema.optional(Schema.String),
+  elementPath: Schema.optional(Schema.String),
   head: Schema.optional(PlaceSchema),
 });
 

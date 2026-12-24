@@ -11,8 +11,8 @@ and point at the same sheets.
   what you look through.
 - **Two views, nothing between.** Normal is for reading and writing, Overview
   for arranging. There is no zoom level to tend. Pinching, or the wheel with
-  Ctrl or Command, switches between the two, and clicking a sheet in the
-  Overview opens it.
+  Ctrl or Command, switches between the two on the strip, and clicking a sheet
+  in the Overview opens it.
 - **At most two files share the window.** They fill it together, so what one
   gains the other gives. A third file never squeezes in: it goes beside them.
   There are no layouts to choose from.
@@ -72,15 +72,26 @@ Formats with a preview show Text, Both, or Preview, chosen in the sheet's
 header. Both is one wide sheet, not two, so it moves and closes as one. Text is
 always editable. There is no separate mode for viewing.
 
+- **A close-up for looking.** A preview or picture can fill the window for a
+  while, whatever view its file is in. The strip and the file list wait where
+  they were, and Escape or the same button goes back to them.
+- **Zoom lives in the close-up only.** There, pinching or the wheel with Ctrl or
+  Command enlarges the page around the pointer. It is forgotten when you go
+  back, so the strip still has no zoom level to tend.
+
 ## The glass
 
 - **Over everything.** You can mark text and previews.
 - **Marks stay until wiped.** They follow the lines they were drawn on when
-  you or an agent edits.
+  you or an agent edits, and what they were drawn on in a page or picture that
+  is shown at another size.
 - **Marks are sent together.** They collect in one message box, with room for
   words about all of them, until you send them as one question. Agent turns are
   slow, so you can go on reading and mark new things. A message can also be only
   words, and its answer opens in a card of its own.
+- **The box gives way.** The message box, and a card in its place, can be
+  dragged off what they cover. They stay where you put them, inside the strip,
+  and a double-click sends them back.
 - **Answers land beside the mark.** The view never moves by itself. An answer
   is announced, and opens when you ask for it. It takes its room from its own
   sheet, not from the others. In a narrow sheet it lies over the text.

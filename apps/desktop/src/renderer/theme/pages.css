@@ -6,6 +6,7 @@
   overflow: hidden auto;
   user-select: text;
   cursor: auto;
+  transform-origin: 0 0;
 }
 
 .page-pane:focus-visible {
@@ -15,6 +16,17 @@
 .sheet[data-view="both"] .page-pane {
   flex: 0 0 min(780px, 56%);
   border-left: 1px solid var(--groove);
+}
+
+.sheet[data-close-up] .page-pane {
+  flex: 1;
+  border-left: 0;
+}
+
+.sheet[data-close-up] .text-pane {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
 }
 
 .page-content {
@@ -191,6 +203,18 @@
   display: grid;
   place-items: center;
   padding: 30px;
+}
+
+.sheet[data-close-up] .picture-pane {
+  cursor: grab;
+}
+
+.sheet[data-close-up] .picture-pane .page-content {
+  max-width: none;
+}
+
+.sheet[data-close-up] .picture {
+  max-height: calc(100vh - var(--bar-height) - 104px);
 }
 
 .picture {

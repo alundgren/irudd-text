@@ -14,8 +14,9 @@ import { useDesk, useDeskState, useText } from "../app/desk-context.ts";
 import { fileNameOf, previewKindOf } from "../shared/file-names.ts";
 import { bindDrawing, type AboutDrawing } from "../glass/drawing.ts";
 import { MarkLayer } from "../glass/MarkLayer.tsx";
-import { placeShape, type PlacedMark } from "../glass/mark-geometry.ts";
+import { placeInBox, placeShape, type PlacedMark } from "../glass/mark-geometry.ts";
 import type { Pane } from "../glass/panes.ts";
+import type { Box } from "../strip/stage.ts";
 import { PAGE_WIDTH } from "../strip/strip-layout.ts";
 import { FramePage } from "./FramePage.tsx";
 import type { PageLinks } from "./InlineContent.tsx";
@@ -23,8 +24,11 @@ import { MarkdownPage } from "./MarkdownPage.tsx";
 import { isLinkToFile, whereLinkGoes } from "./links.ts";
 import { usePreviewUrl } from "./use-preview-url.ts";
 
-function absolutePlace(mark: Mark): PlacedMark {
-  return placeShape(mark.kind, mark.points);
+type PlaceMark = (mark: Mark) => PlacedMark | undefined;
+
+function boxOf(picture: HTMLImageElement): Box {
+  const { offsetLeft: left, offsetTop: top, offsetWidth: width, offsetHeight: height } = picture;
+  return { left, top, width, height };
 }
 
 function blockElements(content: HTMLElement): readonly HTMLElement[] {
@@ -95,14 +99,20 @@ function describeOnPage(content: HTMLElement, points: readonly Point[]): AboutDr
   };
 }
 
-function useMarkdownPane(uri: DocumentUri): {
+function useScrolledPane(
+  uri: DocumentUri,
+  picture?: React.RefObject<HTMLImageElement | null>,
+): {
   readonly scroller: React.RefObject<HTMLDivElement | null>;
   readonly content: React.RefObject<HTMLDivElement | null>;
-  readonly place: (mark: Mark) => PlacedMark;
+  readonly width: number;
+  readonly place: PlaceMark;
 } {
   const desk = useDesk();
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  const [, setLayouts] = useState(0);
 
   const pane = useMemo((): Omit<Pane, "element"> => {
     const topOfOffset = (offset: number): number | undefined => {
@@ -132,6 +142,10 @@ function useMarkdownPane(uri: DocumentUri): {
         content.current?.querySelector<HTMLElement>(":scope > *")?.offsetHeight ?? 0,
       topOfLine: (line) => (content.current && line > 1 ? heightOfLine(content.current, line) : 0),
       place: (mark) => {
+        if (picture) {
+          const { current } = picture;
+          return current?.offsetHeight ? placeInBox(mark, boxOf(current)) : undefined;
+        }
         const top = mark.anchor ? (topOfOffset(mark.anchor.from) ?? 0) : 0;
         const width = mark.anchor ? (content.current?.offsetWidth ?? PAGE_WIDTH) : PAGE_WIDTH;
         return placeShape(
@@ -140,7 +154,7 @@ function useMarkdownPane(uri: DocumentUri): {
         );
       },
     };
-  }, [desk, uri]);
+  }, [desk, picture, uri]);
 
   useLayoutEffect(() => {
     const element = scroller.current;
@@ -153,8 +167,12 @@ function useMarkdownPane(uri: DocumentUri): {
       desk,
       pane: whole,
       surface: element,
-      describe: (points) =>
-        Promise.resolve(content.current ? describeOnPage(content.current, points) : {}),
+      describe: (points) => {
+        if (picture?.current) {
+          return Promise.resolve({ box: boxOf(picture.current) });
+        }
+        return Promise.resolve(content.current ? describeOnPage(content.current, points) : {});
+      },
     });
     element.addEventListener("scroll", desk.panes.moved, { passive: true });
     return () => {
@@ -162,9 +180,28 @@ function useMarkdownPane(uri: DocumentUri): {
       stopDrawing();
       removePane();
     };
-  }, [desk, pane]);
+  }, [desk, pane, picture]);
 
-  return { scroller, content, place: pane.place };
+  useLayoutEffect(() => {
+    const element = content.current;
+    if (!element) {
+      return undefined;
+    }
+    const observer = new ResizeObserver(() => {
+      setWidth(element.offsetWidth);
+      setLayouts((count) => count + 1);
+      desk.panes.moved();
+    });
+    observer.observe(element);
+    if (picture?.current) {
+      observer.observe(picture.current);
+    }
+    return () => {
+      observer.disconnect();
+    };
+  }, [desk, picture]);
+
+  return { scroller, content, width, place: pane.place };
 }
 
 function usePageLinks(uri: DocumentUri, scroller: React.RefObject<HTMLElement | null>): PageLinks {
@@ -198,29 +235,11 @@ function usePageLinks(uri: DocumentUri, scroller: React.RefObject<HTMLElement | 
 }
 
 function MarkdownPane({ uri }: { readonly uri: DocumentUri }): ReactNode {
-  const { scroller, content, place } = useMarkdownPane(uri);
-  const desk = useDesk();
+  const { scroller, content, width, place } = useScrolledPane(uri);
   const text = useDeferredValue(useText(uri));
   const markdown = useMemo(() => text?.toString() ?? "", [text]);
   const links = usePageLinks(uri, scroller);
   const [, setLayouts] = useState(0);
-  const [width, setWidth] = useState(0);
-
-  useLayoutEffect(() => {
-    const element = content.current;
-    if (!element) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(() => {
-      setWidth(element.offsetWidth);
-      setLayouts((count) => count + 1);
-      desk.panes.moved();
-    });
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-    };
-  }, [content, desk]);
 
   useEffect(() => {
     setLayouts((count) => count + 1);
@@ -238,22 +257,27 @@ function MarkdownPane({ uri }: { readonly uri: DocumentUri }): ReactNode {
 
 function PicturePane({ uri }: { readonly uri: DocumentUri }): ReactNode {
   const url = usePreviewUrl(uri);
-  const { scroller, content, place } = useMarkdownPane(uri);
-  const [width, setWidth] = useState(0);
+  const picture = useRef<HTMLImageElement>(null);
+  const { scroller, content, width, place } = useScrolledPane(uri, picture);
   const { stage } = useDesk();
   return (
-    <div ref={scroller} className="page-pane picture-pane" data-pane="page" data-scrolls>
+    <div
+      ref={scroller}
+      className="page-pane picture-pane"
+      data-pane="page"
+      data-scrolls
+      data-grab
+      tabIndex={0}
+    >
       <div ref={content} className="page-content">
         {url && (
           <img
+            ref={picture}
             className="picture"
             src={url}
             alt={fileNameOf(uri)}
             draggable={false}
-            onLoad={(event) => {
-              setWidth(event.currentTarget.width);
-              stage.wake();
-            }}
+            onLoad={() => stage.wake()}
           />
         )}
         <MarkLayer uri={uri} space="page" width={width} place={place} />
@@ -270,7 +294,7 @@ export function PagePane({ uri }: { readonly uri: DocumentUri }): ReactNode {
     case "picture":
       return <PicturePane uri={uri} />;
     case "page":
-      return <FramePage uri={uri} place={absolutePlace} />;
+      return <FramePage uri={uri} />;
     case undefined:
       return null;
   }

@@ -20,6 +20,7 @@ export function StripView({ children }: { readonly children?: ReactNode }): Reac
   const world = useRef<HTMLDivElement>(null);
   const sheets = useStrip((strip) => strip.sheets);
   const isOverview = useStage((stage) => stage.isOverview);
+  const isCloseUp = useStage((stage) => stage.closeUp !== undefined);
   const dropping = useStage((stage) => stage.dropping);
   const isCaught = useStage((stage) => stage.caught !== undefined);
   const tool = useGlass((glass) => glass.tool);
@@ -47,6 +48,7 @@ export function StripView({ children }: { readonly children?: ReactNode }): Reac
       aria-label="Open files"
       data-strip
       data-overview={isOverview || undefined}
+      data-close-up={isCloseUp || undefined}
       data-dropping={dropping}
       data-caught={isCaught || undefined}
       data-tool={tool}

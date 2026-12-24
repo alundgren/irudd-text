@@ -8,7 +8,7 @@ const LEFT_BUTTON = 0;
 
 export type AboutDrawing = Pick<
   FinishedDrawing,
-  "sourceLines" | "blockTop" | "pageWidth" | "element"
+  "sourceLines" | "blockTop" | "pageWidth" | "element" | "elementPath" | "box"
 >;
 
 export interface DrawingOptions {

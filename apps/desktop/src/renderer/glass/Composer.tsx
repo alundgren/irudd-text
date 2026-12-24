@@ -2,6 +2,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
 import type { KeyboardEvent, ReactNode } from "react";
 import { useDesk, useDeskState, useGlass } from "../app/desk-context.ts";
+import { useMessagePlace } from "./message-place.ts";
 import { fileNameOf } from "../shared/file-names.ts";
 import { Icon } from "../shared/Icon.tsx";
 import { shortcutText } from "../shared/shortcut-text.ts";
@@ -12,6 +13,7 @@ export function Composer(): ReactNode {
   const drafts = useGlass((state) => state.drafts);
   const message = useGlass((state) => state.message);
   const isWritingToAgent = useGlass((state) => state.isWritingToAgent);
+  const place = useMessagePlace();
   const isSending = useGlass((state) => state.isSending);
   const hasAgent = useDeskState((state) => state.presence.agents.length > 0);
   if (drafts.length === 0 && !isWritingToAgent && message.length === 0) {
@@ -32,6 +34,7 @@ export function Composer(): ReactNode {
       className="composer"
       aria-label="Message to the agent"
       data-over-desk
+      {...place}
       data-sending={isSending || undefined}
       onSubmit={(event) => {
         event.preventDefault();

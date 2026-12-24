@@ -7,6 +7,7 @@ import type {
   FolderFiles,
   PersistedFolderRecord,
   PlaceInFileList,
+  Point,
   Scene,
   SheetView,
   Strip,
@@ -34,6 +35,7 @@ import { withinFilesWidth } from "../files/files-width.ts";
 import { FindInSheet } from "../find/find-in-sheet.ts";
 import { Glass, markAnswered, sheetOfAnswer, type Tool } from "../glass/glass.ts";
 import { boxAround } from "../glass/mark-geometry.ts";
+import { AT_HOME } from "../glass/message-place.ts";
 import { Panes } from "../glass/panes.ts";
 import { DesktopSession } from "../session/desktop-session.ts";
 import type { FileStatus, JumpTarget } from "../session/open-file.ts";
@@ -130,6 +132,7 @@ export class DeskWindow {
   });
   readonly strip = new Store<StripState>(EMPTY_STRIP);
   readonly fileStatus = new Store<ReadonlyMap<DocumentUri, FileStatus>>(new Map());
+  readonly messagePlace = new Store<Point>(AT_HOME);
   readonly panes = new Panes();
   readonly surfaces: TextSurfaces;
   readonly glass: Glass;
@@ -172,6 +175,9 @@ export class DeskWindow {
       scrollerAt: (clientX, clientY) => this.panes.containing(clientX, clientY),
       showAsPicture: (uri, isPicture) => this.showAsPicture(uri, isPicture),
       isCalm: () => this.state.get().settings.calmMotion,
+      pageAt: (uri) => this.panes.at(uri, "page")?.element,
+      onPageMoved: this.panes.moved,
+      renderNow: (change) => flushSync(change),
       onDropped: (uri, target) => this.arrangeSheet(uri, target),
       onResized: (uri, size) => this.resizeSheet(uri, size),
     });
@@ -330,6 +336,7 @@ export class DeskWindow {
     if (!sheet || !this.surfaces.at(uri)) {
       return false;
     }
+    this.stage.leaveCloseUp();
     if (sheet.view === "preview") {
       this.changeView(uri, "text");
     } else if (this.stage.isOverview) {
@@ -429,6 +436,7 @@ export class DeskWindow {
   }
 
   changeView(uri: DocumentUri, view: SheetView): void {
+    this.stage.leaveCloseUp();
     flushSync(() => this.strip.set(setView(this.strip.get(), uri, view)));
     this.stage.show(uri);
   }

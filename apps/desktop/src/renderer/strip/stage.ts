@@ -1,4 +1,4 @@
-import type { SheetWidth } from "@irudd-text/authority";
+import type { Point, SheetWidth } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
 import { Store } from "../shared/store.ts";
 import { dropZones } from "./drop-zones.ts";
@@ -15,6 +15,7 @@ import {
   type Moving,
 } from "./motion.ts";
 import { SheetInHand, type HandPoint } from "./sheet-in-hand.ts";
+import { Lens, pinchedZoom, steppedZoom } from "./lens.ts";
 import { nextPaint } from "../shared/next-paint.ts";
 import { SidewaysWheel } from "./sideways-wheel.ts";
 import { StandingSheet, type LaidOutAt, type Stance } from "./standing-sheet.ts";
@@ -98,6 +99,7 @@ export interface CaughtWidth {
 
 export interface StageView {
   readonly isOverview: boolean;
+  readonly closeUp: { readonly uri: DocumentUri; readonly zoom: number } | undefined;
   readonly heldUri: DocumentUri | undefined;
   readonly isHeldNew: boolean;
   readonly dropping: DropTarget["kind"] | undefined;
@@ -118,6 +120,9 @@ export interface StageOptions {
   readonly scrollerAt: (clientX: number, clientY: number) => Scroller | undefined;
   readonly showAsPicture: (uri: DocumentUri, isPicture: boolean) => void;
   readonly isCalm: () => boolean;
+  readonly pageAt: (uri: DocumentUri) => HTMLElement | undefined;
+  readonly onPageMoved: () => void;
+  readonly renderNow: (change: () => void) => void;
   readonly onDropped: (uri: DocumentUri, target: DropTarget) => void;
   readonly onResized: (uri: DocumentUri, size: NewSize) => void;
 }
@@ -147,6 +152,13 @@ interface WidenedSheet {
   size: NewSize | undefined;
 }
 
+interface CloseUp {
+  readonly uri: DocumentUri;
+  readonly left: number;
+  readonly sheets: readonly Sheet[];
+  readonly windowWidth: number;
+}
+
 interface ShownOverview {
   readonly layout: LaidOut;
   readonly mark: Spot | undefined;
@@ -166,6 +178,7 @@ function isSameArrangement(one: readonly Sheet[], other: readonly Sheet[]): bool
 export class Stage {
   readonly view = new Store<StageView>({
     isOverview: false,
+    closeUp: undefined,
     heldUri: undefined,
     isHeldNew: false,
     dropping: undefined,
@@ -191,6 +204,8 @@ export class Stage {
   private normalLeft = SIDE_ROOM;
   private overviewLeft = OVERVIEW_SIDE_ROOM;
   private cameFrom: { readonly left: number; readonly sheets: readonly Sheet[] } | undefined;
+  private closeUp: CloseUp | undefined;
+  private inFront: { readonly uri: DocumentUri; readonly lens: Lens } | undefined;
   private hand: SheetInHand | undefined;
   private arriving: { readonly uri: DocumentUri; readonly stance: Stance } | undefined;
   private widened: WidenedSheet | undefined;
@@ -214,7 +229,12 @@ export class Stage {
   attach(viewport: HTMLElement, world: HTMLElement): () => void {
     this.viewport = viewport;
     this.world = world;
-    const observer = new ResizeObserver(() => this.windowResized());
+    const observer = new ResizeObserver(() => {
+      const { width, height } = this.window;
+      if (width !== viewport.clientWidth || height !== viewport.clientHeight) {
+        this.windowResized();
+      }
+    });
     observer.observe(viewport);
     this.windowResized();
     return () => {
@@ -275,6 +295,9 @@ export class Stage {
 
   show(uri: DocumentUri): void {
     this.followStrip();
+    if (this.closeUp?.uri !== uri) {
+      this.leaveCloseUp();
+    }
     const index = indexOfPlace(this.places, uri);
     const spot = this.layoutInNormal().places[index];
     if (!spot) {
@@ -313,7 +336,73 @@ export class Stage {
       now && { ...line, line: line.scroller.scrollTop() + line.below / now.zoom };
   }
 
+  showCloseUp(uri: DocumentUri): void {
+    this.putBack();
+    this.stopWidening(true);
+    this.show(uri);
+    if (this.closeUp || !sheetAt(this.strip, uri)) {
+      return;
+    }
+    this.closeUp = {
+      uri,
+      left: this.normalLeft,
+      sheets: this.strip.sheets,
+      windowWidth: this.window.width,
+    };
+    this.putInFront({ uri, lens: new Lens() });
+    this.changeRoom(() => this.view.patch({ closeUp: { uri, zoom: 1 } }));
+    this.wake();
+  }
+
+  leaveCloseUp(): boolean {
+    const { closeUp } = this;
+    if (!closeUp) {
+      return false;
+    }
+    this.closeUp = undefined;
+    this.inFront?.lens.putAway();
+    this.changeRoom(() => this.view.patch({ closeUp: undefined }));
+    this.normalLeft = closeUp.left;
+    const isSameRoom = closeUp.windowWidth === this.window.width;
+    if (!isSameRoom || !isSameArrangement(closeUp.sheets, this.strip.sheets)) {
+      this.lookAt(closeUp.uri, closeUp.left);
+    }
+    this.settle();
+    return true;
+  }
+
+  pinchCloseUp(pixels: number, clientX: number, clientY: number): void {
+    this.changeLens((lens, page) => {
+      const corner = lens.cornerOf(page);
+      const at = { x: clientX - corner.x, y: clientY - corner.y };
+      lens.zoomTo(pinchedZoom(lens.zoom, pixels), at, roomOf(page));
+    });
+  }
+
+  stepCloseUp(direction: 1 | -1): void {
+    this.changeLens((lens, page) => {
+      lens.zoomTo(steppedZoom(lens.zoom, direction), middleOf(page), roomOf(page));
+    });
+  }
+
+  zoomCloseUpTo(zoom: number, middle: Point = { x: 0.5, y: 0.5 }): void {
+    this.changeLens((lens, page) => {
+      const room = roomOf(page);
+      lens.zoomTo(zoom, middleOf(page), room);
+      lens.lookAt(middle, room);
+    });
+  }
+
+  moveCloseUp(across: number, down: number): Point {
+    let left: Point = { x: across, y: down };
+    this.changeLens((lens, page) => {
+      left = lens.moveBy(across, down, roomOf(page));
+    });
+    return left;
+  }
+
   showOverview(): void {
+    this.leaveCloseUp();
     if (!this.isOverview && !this.widened) {
       this.followStrip();
       this.measure();
@@ -397,7 +486,7 @@ export class Stage {
   }
 
   scrollSideways(distance: number, atMs: number, isWheelStep: boolean): void {
-    if (!this.hand && !this.widened) {
+    if (!this.hand && !this.widened && !this.closeUp) {
       this.followStrip();
       this.stopMoving();
       this.wheel.turn(distance, atMs, isWheelStep);
@@ -623,6 +712,11 @@ export class Stage {
       return;
     }
     this.putBack();
+    if (this.closeUp) {
+      this.measureRoom();
+      this.wake();
+      return;
+    }
     const before = this.placedFrom(this.normalLeft);
     this.window = { width: this.viewport.clientWidth, height: this.viewport.clientHeight };
     const first = Math.max(
@@ -643,6 +737,51 @@ export class Stage {
     this.settle();
   }
 
+  private measureRoom(): void {
+    if (this.viewport) {
+      this.window = { width: this.viewport.clientWidth, height: this.viewport.clientHeight };
+      this.measure();
+    }
+  }
+
+  private changeRoom(change: () => void): void {
+    const leftOf = (): number => this.viewport?.getBoundingClientRect().left ?? 0;
+    const before = leftOf();
+    this.stopMoving();
+    this.options.renderNow(change);
+    this.left.value += before - leftOf();
+    this.measureRoom();
+  }
+
+  private changeLens(change: (lens: Lens, page: HTMLElement) => void): void {
+    const { closeUp, inFront } = this;
+    const page = closeUp && this.options.pageAt(closeUp.uri);
+    if (!closeUp || !inFront || !page) {
+      return;
+    }
+    change(inFront.lens, page);
+    const { zoom } = inFront.lens;
+    if (zoom !== this.view.get().closeUp?.zoom) {
+      this.view.patch({ closeUp: { uri: closeUp.uri, zoom } });
+    }
+    this.wake();
+  }
+
+  private putInFront(next: { readonly uri: DocumentUri; readonly lens: Lens } | undefined): void {
+    const { inFront } = this;
+    if (inFront) {
+      this.standing.get(inFront.uri)?.element.removeAttribute("data-in-front");
+      const page = this.options.pageAt(inFront.uri);
+      if (page) {
+        new Lens().draw(page);
+      }
+    }
+    this.inFront = next;
+    if (next) {
+      this.standing.get(next.uri)?.element.setAttribute("data-in-front", "");
+    }
+  }
+
   private followStrip(): void {
     const strip = this.options.strip.get();
     if (strip === this.strip) {
@@ -652,6 +791,9 @@ export class Stage {
     const layout = this.layoutInNormal();
     this.strip = strip;
     this.measure();
+    if (this.closeUp && !sheetAt(strip, this.closeUp.uri)) {
+      this.leaveCloseUp();
+    }
     if (isSameArrangement(before.sheets, strip.sheets)) {
       return;
     }
@@ -999,6 +1141,7 @@ export class Stage {
         ? Object.assign(this.bounce, still()).value !== 0
         : !this.isDragged && springTowards(this.bounce, 0, SLIDING, seconds),
       this.hand?.slowDown(isCalm ? 1 : seconds) ?? false,
+      this.moveLens(part),
     ];
     const layout = this.isOverview ? undefined : this.layoutInNormal();
     const shown = this.isOverview ? this.shownOverview() : undefined;
@@ -1012,6 +1155,18 @@ export class Stage {
       }
     }
     return results.includes(true);
+  }
+
+  private moveLens(part: number): boolean {
+    const { closeUp, inFront } = this;
+    const page = inFront && this.options.pageAt(inFront.uri);
+    if (!inFront || !page) {
+      return false;
+    }
+    if (closeUp) {
+      inFront.lens.stayFilled(roomOf(page));
+    }
+    return inFront.lens.ease(part);
   }
 
   private startOf(uri: DocumentUri, goal: Stance): Stance {
@@ -1035,6 +1190,10 @@ export class Stage {
     }
     if (this.hand?.uri === uri) {
       return this.stanceInHand(this.hand, size);
+    }
+    if (this.closeUp?.uri === uri) {
+      const filled = withNotes(this.window.width, size.notes > 0);
+      return { ...filled, left: -this.left.value, top: 0, zoom: 1, tilt: 0 };
     }
     return {
       ...size,
@@ -1063,7 +1222,7 @@ export class Stage {
   }
 
   private moveStrip(part: number, seconds: number): boolean {
-    if (this.isDragged) {
+    if (this.isDragged || this.closeUp) {
       return false;
     }
     if (this.isGliding && !this.isOverview) {
@@ -1092,6 +1251,7 @@ export class Stage {
     for (const [uri, standing] of this.standing) {
       standing.draw(this.left.value, this.hand?.uri === uri ? 0 : this.bounce.value);
     }
+    this.drawLens(isAtRest);
     for (const uri of becomeText) {
       this.options.showAsPicture(uri, false);
     }
@@ -1105,6 +1265,17 @@ export class Stage {
     }
     for (const listener of this.frameListeners) {
       listener();
+    }
+  }
+
+  private drawLens(isAtRest: boolean): void {
+    const page = this.inFront && this.options.pageAt(this.inFront.uri);
+    if (page) {
+      this.inFront?.lens.draw(page);
+      this.options.onPageMoved();
+    }
+    if (isAtRest && !this.closeUp) {
+      this.putInFront(undefined);
     }
   }
 
@@ -1156,6 +1327,9 @@ export class Stage {
     if (this.hand?.uri === uri) {
       return this.laidOutInHand(uri);
     }
+    if (this.closeUp?.uri === uri) {
+      return { zoom: 1, height: this.window.height };
+    }
     return this.isOverview
       ? this.laidOutInOverview(uri)
       : { zoom: 1, height: heightInNormal(this.window) };
@@ -1180,6 +1354,14 @@ export class Stage {
       scroller.scrollTo(Math.max(0, line - (below + sheetTop - now.top) / now.zoom));
     }
   }
+}
+
+function roomOf(page: HTMLElement): Size {
+  return { width: page.offsetWidth, height: page.offsetHeight };
+}
+
+function middleOf(page: HTMLElement): Point {
+  return { x: page.offsetWidth / 2, y: page.offsetHeight / 2 };
 }
 
 function around(boxes: readonly Box[]): Box {

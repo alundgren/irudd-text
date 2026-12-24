@@ -107,6 +107,9 @@ export class WindowLink {
         after: action.after && currentUriOf(action.after),
       };
     }
-    return "uri" in action ? { ...action, uri: currentUriOf(action.uri) } : action;
+    if (!("uri" in action) || action.uri === null) {
+      return action;
+    }
+    return { ...action, uri: currentUriOf(action.uri) };
   }
 }

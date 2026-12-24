@@ -12,6 +12,7 @@ import type { Tool } from "../glass/glass.ts";
 import { Icon, type IconName } from "../shared/Icon.tsx";
 import { IconButton } from "../shared/IconButton.tsx";
 import { shortcutText } from "../shared/shortcut-text.ts";
+import { toggleFileList } from "./close-up.ts";
 import { useDesk, useDeskState, useGlass, useStage, useStrip } from "./desk-context.ts";
 
 const FOLDERS_IN_MENU = 8;
@@ -134,16 +135,17 @@ function AgentButton(): ReactNode {
 
 export function TopBar(): ReactNode {
   const desk = useDesk();
-  const filesOpen = useDeskState((state) => state.settings.filesOpen);
+  const isInCloseUp = useStage((stage) => stage.closeUp !== undefined);
+  const isShown = useDeskState((state) => state.settings.filesOpen) && !isInCloseUp;
   return (
     <header className="top-bar">
       <div className="bar-group">
         <Button
           className="key icon-key"
           aria-label="Files"
-          aria-pressed={filesOpen}
+          aria-pressed={isShown}
           title={`Files  ${shortcutText("toggleFiles")}`}
-          onClick={() => desk.changeSettings({ filesOpen: !filesOpen })}
+          onClick={() => toggleFileList(desk)}
         >
           <Icon name="files" />
         </Button>

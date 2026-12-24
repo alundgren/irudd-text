@@ -1,5 +1,6 @@
 import type { MenuAction } from "../../ipc.contract.ts";
 import { neighbourOf } from "../strip/strip-model.ts";
+import { leaveCloseUp, toggleCloseUp, toggleFileList } from "./close-up.ts";
 import type { DeskWindow } from "./desk-window.ts";
 
 const FIELD_ACTIONS: ReadonlySet<MenuAction> = new Set(["undo", "redo", "selectAll"]);
@@ -43,12 +44,27 @@ const COMMANDS: Readonly<Record<MenuAction, (desk: DeskWindow) => void>> = {
   find,
   findInFolder: (desk) => desk.state.patch({ finderPage: "text" }),
   goToFile: (desk) => desk.state.patch({ finderPage: "files" }),
-  toggleFiles: (desk) => desk.changeSettings({ filesOpen: !desk.state.get().settings.filesOpen }),
+  toggleFiles: toggleFileList,
   toggleDrawer: (desk) => desk.toggleDrawer(),
   sendMarks: (desk) => void desk.glass.send(),
   markSelection: (desk) => desk.markSelection(),
   overview: (desk) => desk.showOverview(),
-  normalView: (desk) => desk.leaveOverview(),
+  normalView: (desk) => {
+    desk.stage.zoomCloseUpTo(1);
+    desk.leaveOverview();
+  },
+  closeUp: toggleCloseUp,
+  zoomIn: (desk) => {
+    desk.stage.stepCloseUp(1);
+    desk.leaveOverview();
+  },
+  zoomOut: (desk) => {
+    if (desk.stage.view.get().closeUp) {
+      desk.stage.stepCloseUp(-1);
+    } else {
+      desk.showOverview();
+    }
+  },
   nextSheet: (desk) => goToNeighbour(desk, 1),
   previousSheet: (desk) => goToNeighbour(desk, -1),
 };
@@ -72,6 +88,9 @@ export function stepBack(desk: DeskWindow): boolean {
   }
   if (desk.glass.state.get().tool !== "cursor") {
     desk.glass.choose("cursor");
+    return true;
+  }
+  if (leaveCloseUp(desk)) {
     return true;
   }
   if (desk.stage.isOverview) {

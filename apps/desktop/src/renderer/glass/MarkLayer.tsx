@@ -13,7 +13,7 @@ const WORDS_GAP = 12;
 export interface MarkLayerProps {
   readonly uri: DocumentUri;
   readonly space: Mark["space"];
-  readonly place: (mark: Mark) => PlacedMark;
+  readonly place: (mark: Mark) => PlacedMark | undefined;
   readonly width: number;
 }
 
@@ -104,11 +104,10 @@ export function MarkLayer({ uri, space, place, width }: MarkLayerProps): ReactNo
   useDeskState((state) => state.settings.textSize);
   const isHere = (mark: Mark): boolean => mark.uri === uri && mark.space === space;
   const sent = questions.flatMap((question) => question.marks).filter(isHere);
-  const shown = [...sent, ...drafts.filter(isHere)].map((mark) => ({
-    mark,
-    isSent: sent.includes(mark),
-    placed: place(mark),
-  }));
+  const shown = [...sent, ...drafts.filter(isHere)].flatMap((mark) => {
+    const placed = place(mark);
+    return placed ? [{ mark, isSent: sent.includes(mark), placed }] : [];
+  });
   if (shown.length === 0) {
     return null;
   }

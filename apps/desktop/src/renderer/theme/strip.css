@@ -32,14 +32,21 @@
   transform-origin: 0 0;
 }
 
-.world[data-lifted] .sheet,
-.world[data-lifted] .sheet header,
-.world[data-lifted] .sheet-below {
+.world[data-lifted] .sheet:not([data-in-front]),
+.world[data-lifted] .sheet:not([data-in-front]) :is(header, .sheet-below) {
   will-change: transform;
 }
 
-.sheet[data-held] {
+.sheet:is([data-held], [data-in-front]) {
   z-index: 3;
+}
+
+.strip[data-close-up] :is(.sheet-edge, .pointers > g) {
+  display: none;
+}
+
+.strip[data-close-up] .sheet header {
+  cursor: auto;
 }
 
 .paper {
@@ -72,6 +79,10 @@
 
 .sheet[data-loose] .paper {
   border-radius: 5px 26px 5px 5px;
+}
+
+.sheet[data-close-up] .paper {
+  border-radius: 0;
 }
 
 .sheet-edge {
@@ -130,6 +141,11 @@
   pointer-events: none;
 }
 
+.strip[data-dragging="page"],
+.strip[data-dragging="page"] * {
+  cursor: grabbing !important;
+}
+
 .strip[data-dragging="edge"],
 .strip[data-dragging="edge"] * {
   cursor: ew-resize !important;
@@ -184,7 +200,7 @@
 }
 
 .sheet-folder {
-  flex: 0 1 auto;
+  flex: 0 1000 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--soft);
@@ -210,6 +226,26 @@
 .sheet-actions .key {
   min-height: 28px;
   padding: 0 10px;
+}
+
+.sheet-actions .icon-key {
+  width: 30px;
+  padding: 0;
+}
+
+.close-up-zoom {
+  display: flex;
+  align-items: center;
+}
+
+.close-up-zoom .quiet {
+  min-width: 58px;
+  padding: 0 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.close-up-zoom button:disabled {
+  opacity: 0.45;
 }
 
 .sheet-actions .choice {
@@ -279,6 +315,7 @@
 
 .sheet-body {
   position: relative;
+  overflow: clip;
   display: flex;
   flex: 1;
   min-height: 0;

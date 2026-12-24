@@ -201,20 +201,37 @@
 
 .composer,
 .reply {
+  --edge-room: 14px;
   position: absolute;
-  bottom: 32px;
-  left: 50%;
+  top: calc(var(--edge-room) + var(--y) * (100% - 2 * var(--edge-room)));
+  left: calc(var(--edge-room) + var(--x) * (100% - 2 * var(--edge-room)));
   display: grid;
   gap: 9px;
   width: min(560px, calc(100% - 40px));
-  padding: 12px 12px 10px 16px;
-  translate: -50%;
+  padding: 16px 12px 10px 16px;
+  translate: calc(var(--x) * -100%) calc(var(--y) * -100%);
   border-radius: 14px;
   background: linear-gradient(#e9e4d9, #d5cec1);
   box-shadow: var(--floating);
-  cursor: auto;
-  user-select: text;
+  cursor: grab;
+  touch-action: none;
   z-index: 6;
+}
+
+:is(.composer, .reply):active:not(:has(:active)) {
+  cursor: grabbing;
+}
+
+:is(.composer, .reply)::before {
+  position: absolute;
+  top: 6px;
+  left: calc(50% - 18px);
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--groove);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.5);
+  content: "";
 }
 
 .reply h3 {
@@ -223,6 +240,8 @@
 }
 
 .reply-text {
+  cursor: auto;
+  user-select: text;
   max-height: 46vh;
   overflow: auto;
 }

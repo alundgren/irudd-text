@@ -11,7 +11,14 @@ import {
 import type { DesktopBridge, PictureArea } from "../../ipc.contract.ts";
 import { Store } from "../shared/store.ts";
 import { PAGE_WIDTH } from "../strip/strip-layout.ts";
-import { anchorAt, toTextPoints, type MarkTool, type TextGrid } from "./mark-geometry.ts";
+import type { Box } from "../strip/stage.ts";
+import {
+  anchorAt,
+  pointsInBox,
+  toTextPoints,
+  type MarkTool,
+  type TextGrid,
+} from "./mark-geometry.ts";
 
 export type Tool = "cursor" | MarkTool;
 
@@ -37,6 +44,8 @@ export interface FinishedDrawing {
   readonly blockTop?: number | undefined;
   readonly pageWidth?: number | undefined;
   readonly element?: string | undefined;
+  readonly elementPath?: string | undefined;
+  readonly box?: Box | undefined;
   readonly arrowHead?:
     | { readonly uri: DocumentUri; readonly grid: TextGrid; readonly point: Point }
     | undefined;
@@ -297,9 +306,13 @@ export class Glass {
     });
   }
 
-  private placeDrawing(drawing: FinishedDrawing): Pick<Mark, "points" | "anchor" | "head"> {
-    const { tool, points, grid, arrowHead, sourceLines, element } = drawing;
+  private placeDrawing(drawing: FinishedDrawing): Partial<Mark> & Pick<Mark, "points"> {
+    const { tool, points, grid, arrowHead, sourceLines, element, elementPath, box } = drawing;
     const about = element === undefined ? {} : { element };
+    if (box) {
+      const where = elementPath === undefined ? {} : { elementPath };
+      return { points: pointsInBox(points, box), ...about, ...where };
+    }
     if (drawing.space === "page" || !grid) {
       const anchor =
         grid && sourceLines
