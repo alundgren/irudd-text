@@ -11,7 +11,7 @@ const SHAPES = {
   line: "M3 14c3-9 5-9 6-4s3 5 8-4",
   text: "M5 5h10M10 5v11",
   close: "M5 5l10 10M15 5L5 15",
-  keep: "M7 3h6l-1 5 3 3H5l3-3zM10 11v6",
+  stash: "M3 10h14v7H3zM7 13.500h6M10 7.500V2M7.500 4.500L10 2l2.500 2.500",
   send: "M3 10L17 3l-4 14-3.5-5.5z",
   menu: "M4 6h12M4 10h12M4 14h12",
   search: "M9 4a5 5 0 1 0 0 10A5 5 0 1 0 9 4M12.7 12.7L17 17",

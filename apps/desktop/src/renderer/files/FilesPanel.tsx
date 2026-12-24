@@ -26,7 +26,7 @@ export function FilesPanel(): ReactNode {
       )}
       {takesFile && (
         <p className="take-off" data-hit={isOverIt || undefined}>
-          Drop here to take it off the strip
+          Drop here to close it
         </p>
       )}
       <FilesEdge panel={panel} width={width} />

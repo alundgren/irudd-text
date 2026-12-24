@@ -10,17 +10,25 @@ const KEYS: readonly (readonly [string, readonly (readonly [string, string])[]])
       ["Find in this file", "find"],
       ["Find in all files", "findInFolder"],
       ["Show or hide the files", "toggleFiles"],
-      ["Next file", "nextSheet"],
-      ["Previous file", "previousSheet"],
+      ["Back to the file before", "previousFile"],
       ["Save", "save"],
       ["Close", "close"],
     ],
   ],
   [
+    "Stash",
+    [
+      ["Open or close the stash", "stash"],
+      ["Keep a file in the stash", "keepInStash"],
+      ["Put a file away", "putAway"],
+      ["Next file in the stash", "nextInStash"],
+      ["Previous file in the stash", "previousInStash"],
+    ],
+  ],
+  [
     "Looking",
     [
-      ["Overview", "overview"],
-      ["Back to the files", "normalView"],
+      ["Back to the files", "backToFiles"],
       ["Close-up of a preview or picture", "closeUp"],
       ["Zoom in on the close-up", "zoomIn"],
       ["Zoom out", "zoomOut"],
@@ -36,16 +44,16 @@ const KEYS: readonly (readonly [string, readonly (readonly [string, string])[]])
 ];
 
 const MOUSE: readonly (readonly [string, string])[] = [
-  ["Move along the strip", "Shift + wheel, or drag the desk"],
-  ["Overview and back", `Pinch, or ${IS_MAC ? "⌘" : "Ctrl"} + wheel`],
+  ["Put a file away in the stash", "Drag its top edge up. Settings has quicker ways"],
+  ["Open the stash and go back", `Pinch, or ${IS_MAC ? "⌘" : "Ctrl"} + wheel`],
   ["Zoom in a close-up", `Pinch, or ${IS_MAC ? "⌘" : "Ctrl"} + wheel`],
   ["Move the message box", "Drag it. Double-click puts it back"],
-  ["Move a file", "Drag its top edge, or any part of it in the overview"],
-  ["Let two files share the window", "Drag one onto the left or right half of the other"],
-  ["Change how wide a file is", "Drag its right edge, or the middle between two that share"],
-  ["Add or take away a file", "Drag it from the file list, or back to it"],
-  ["Undo a move", `${IS_MAC ? "⌘" : "Ctrl"} + Z in the overview`],
-  ["Keep a file on the strip", "Double-click its top edge"],
+  ["Take a file from the stash", "Click it, or drag it to Left, Full or Right"],
+  ["Pick a file by name", "Type in the open stash, then Enter. Shift + Enter shows it beside"],
+  ["Let two files share the window", "Drag one from the file list to the left or right"],
+  ["Share the window differently", "Drag the middle between the two"],
+  ["Close a file", "Drag it to the file list"],
+  ["Undo a move", `${IS_MAC ? "⌘" : "Ctrl"} + Z in the stash`],
   ["Mark without choosing a tool", `${IS_MAC ? "⌥" : "Alt"} + drag`],
 ];
 

@@ -70,11 +70,11 @@ afterEach(async () => {
 });
 
 describe("an agent using the window", () => {
-  it("opens folders, files and strips there without asking", async () => {
+  it("opens folders and files there, and lays files out without asking", async () => {
     expect(await ask("editor_state")).toMatchObject({ windowAttached: true, buffers: [] });
 
     await inFileList("first.txt").click();
-    await sheet("first.txt").getByRole("button", { name: "Keep" }).click();
+    await sheet("first.txt").getByRole("button", { name: "Keep in the stash" }).click();
     const two = path.join(root, "two");
     const second = path.join(two, "deep", "er", "second.txt");
     await ask("editor_open", { folderPath: two, filePath: second, line: 2 });
@@ -86,7 +86,7 @@ describe("an agent using the window", () => {
     await ask("file_list_show", { path: path.join(two, "other") });
     await inFileList("third.txt").waitFor();
 
-    await ask("strip_show", {
+    await ask("files_show", {
       title: "Both",
       sheets: [{ filePath: second }, { filePath: path.join(two, "other", "third.txt") }],
       pointers: [],
@@ -135,30 +135,26 @@ describe("an agent using the window", () => {
     const one = path.join(root, "one", "first.txt");
     const two = path.join(root, "two", "other", "third.txt");
     const first = (await ask("editor_open", { filePath: one }))["file"] as { uri: string };
-    await ask("window_act", { action: { kind: "keep", uri: first.uri } });
+    await ask("window_act", { action: { kind: "keep_in_stash", uri: first.uri } });
     const third = (await ask("editor_open", { filePath: two }))["file"] as { uri: string };
     const act = (action: Record<string, unknown>) => ask("window_act", { action });
-    const strip = async () =>
-      ((await ask("editor_state"))["strip"] as { uri: string; shareWithNext?: number }[]).map(
-        ({ uri, shareWithNext }) => [path.basename(uri), shareWithNext],
-      );
+    const arrangement = async () => (await ask("editor_state"))["arrangement"];
+    const stashed = async () =>
+      ((await arrangement()) as { sheets: { uri: string; stashed: boolean }[] }).sheets
+        .filter((sheet) => sheet.stashed)
+        .map(({ uri }) => uri);
 
-    await act({ kind: "move", uri: third.uri, after: null });
-    expect(await strip()).toEqual([
-      ["third.txt", undefined],
-      ["first.txt", undefined],
-    ]);
-    await act({
-      kind: "put_beside",
-      uri: third.uri,
-      beside: first.uri,
-      side: "right",
-      share: 0.3,
-    });
-    expect(await strip()).toEqual([
-      ["first.txt", 0.7],
-      ["third.txt", undefined],
-    ]);
+    await expect.poll(arrangement).toMatchObject({ shown: [third.uri] });
+    await act({ kind: "show", uri: first.uri, at: "left" });
+    await act({ kind: "share_window", leftPart: 0.7 });
+    expect(await arrangement()).toMatchObject({ shown: [first.uri, third.uri], share: 0.7 });
+    await act({ kind: "put_away", uri: third.uri });
+    expect(await arrangement()).toMatchObject({ shown: [first.uri] });
+    expect(await stashed()).toEqual([first.uri, third.uri]);
+    await act({ kind: "move_in_stash", uri: third.uri, after: null });
+    expect(await stashed()).toEqual([third.uri, first.uri]);
+    await act({ kind: "undo_arranging" });
+    expect(await stashed()).toEqual([first.uri, third.uri]);
 
     await act({ kind: "select", uri: first.uri, line: 2, column: 2, endLine: 2, endColumn: 4 });
     await expect
@@ -180,10 +176,10 @@ describe("an agent using the window", () => {
     await ask("marks_wipe", { questionId: question.questionId });
     expect((await ask("editor_state"))["questions"]).toEqual([]);
 
-    await act({ kind: "overview", isShown: true });
+    await act({ kind: "stash", isOpen: true, words: "thi" });
     const { picturePath } = (await ask("window_look")) as { picturePath: string };
     expect((await fs.stat(picturePath)).size).toBeGreaterThan(0);
-    await act({ kind: "overview", isShown: false });
+    await act({ kind: "stash", isOpen: false });
 
     await act({ kind: "drawer", page: "settings" });
     await page.getByRole("dialog", { name: "Drawer" }).waitFor();
@@ -202,7 +198,7 @@ describe("an agent using the window", () => {
     })) as { uri: string };
     await act({ kind: "close", uri: saved.uri });
     await act({ kind: "close", uri: first.uri });
-    expect(await strip()).toEqual([["third.txt", undefined]]);
+    expect(await stashed()).toEqual([third.uri]);
   });
 
   it("sees a picture as a picture, and keeps the search in a file that gets a new name", async () => {

@@ -12,8 +12,9 @@ import type { Tool } from "../glass/glass.ts";
 import { Icon, type IconName } from "../shared/Icon.tsx";
 import { IconButton } from "../shared/IconButton.tsx";
 import { shortcutText } from "../shared/shortcut-text.ts";
+import { stashOf } from "../sheets/arrangement.ts";
 import { toggleFileList } from "./close-up.ts";
-import { useDesk, useDeskState, useGlass, useStage, useStrip } from "./desk-context.ts";
+import { useDesk, useDeskState, useGlass, useStage, useArrangement } from "./desk-context.ts";
 
 const FOLDERS_IN_MENU = 8;
 
@@ -65,7 +66,7 @@ function FolderMenu(): ReactNode {
 function MarkTools(): ReactNode {
   const desk = useDesk();
   const tool = useGlass((state) => state.tool);
-  const hasSheets = useStrip((strip) => strip.sheets.length > 0);
+  const hasSheets = useArrangement(({ sheets }) => sheets.length > 0);
   if (!hasSheets) {
     return null;
   }
@@ -86,21 +87,25 @@ function MarkTools(): ReactNode {
   );
 }
 
-function OverviewKey(): ReactNode {
+function StashButton(): ReactNode {
   const desk = useDesk();
-  const isOverview = useStage((view) => view.isOverview);
-  const hasSheets = useStrip((strip) => strip.sheets.length > 0);
-  if (!hasSheets && !isOverview) {
+  const isOpen = useStage((view) => view.isStashOpen);
+  const hasSheets = useArrangement(({ sheets }) => sheets.length > 0);
+  const count = useArrangement((arrangement) => stashOf(arrangement).length);
+  if (!hasSheets && !isOpen) {
     return null;
   }
   return (
     <Button
-      className="key"
-      aria-pressed={isOverview}
-      title={shortcutText(isOverview ? "normalView" : "overview")}
-      onClick={() => (isOverview ? desk.leaveOverview() : desk.showOverview())}
+      className="key stash-button"
+      aria-pressed={isOpen}
+      title={shortcutText(isOpen ? "backToFiles" : "stash")}
+      onClick={() => (isOpen ? desk.leaveStash() : desk.openStash())}
     >
-      Overview
+      Stash{" "}
+      <span key={count} className="stash-count">
+        {count}
+      </span>
     </Button>
   );
 }
@@ -116,6 +121,7 @@ function AgentButton(): ReactNode {
     if (answerId !== undefined) {
       desk.goToAnswer(answerId);
     } else if (status.mood === "calm") {
+      desk.leaveStash();
       desk.glass.writeToAgent(true);
     } else {
       desk.state.patch({ drawerPage: "agent" });
@@ -165,7 +171,7 @@ export function TopBar(): ReactNode {
       </div>
       <div className="bar-group bar-middle">
         <MarkTools />
-        <OverviewKey />
+        <StashButton />
       </div>
       <div className="bar-group bar-end">
         <AgentButton />

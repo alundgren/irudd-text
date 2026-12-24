@@ -6,7 +6,7 @@ import {
   pinchedZoom,
   steppedZoom,
   zoomAround,
-} from "../apps/desktop/src/renderer/strip/lens.ts";
+} from "../apps/desktop/src/renderer/sheets/lens.ts";
 
 const ROOM = { width: 1_000, height: 600 };
 

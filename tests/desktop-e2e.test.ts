@@ -305,8 +305,8 @@ describe("Electron 46 desktop shell E2E", () => {
     }
   });
 
-  it.concurrent("finds files, keeps them, moves them along the strip and comes back to them", async () => {
-    const root = await makeTempDir("irudd-desktop-strip-");
+  it.concurrent("finds files, keeps them in the stash, shows two together and comes back to them", async () => {
+    const root = await makeTempDir("irudd-desktop-stash-");
     const folder = path.join(root, "work");
     await fs.mkdir(path.join(folder, "notes"), { recursive: true });
     await fs.writeFile(path.join(folder, "notes", "plan.md"), "# The plan\n\nFirst *this*.\n");
@@ -321,38 +321,19 @@ describe("Electron 46 desktop shell E2E", () => {
     try {
       const page = await first.app.firstWindow();
       await page.waitForSelector(READY_WINDOW_SELECTOR);
-      const stripOrder = () =>
-        page
-          .getByRole("main", { name: "Open files" })
-          .getByRole("region")
-          .evaluateAll((sheets) =>
-            sheets
-              .toSorted(
-                (one, other) =>
-                  one.getBoundingClientRect().left - other.getBoundingClientRect().left,
-              )
-              .map((sheet) => sheet.getAttribute("aria-label")),
-          );
-      const expectStripOrder = (...names: string[]) =>
-        waitForCondition(async () => (await stripOrder()).join() === names.join());
-
       await page.getByRole("treeitem", { name: "one.ts" }).click();
       await sheetOf(page, "one.ts").waitFor();
       await page.getByRole("treeitem", { name: "two.ts" }).click();
       await sheetOf(page, "two.ts").waitFor();
       expect(await sheetOf(page, "one.ts").count()).toBe(0);
 
-      await sheetOf(page, "two.ts").getByRole("button", { name: "Keep" }).click();
+      await sheetOf(page, "two.ts").getByRole("button", { name: "Keep in the stash" }).click();
       await page.keyboard.press(`${MOD_KEY}+p`);
       await page.getByRole("combobox", { name: "File name" }).fill("plan");
       await page.keyboard.press("Enter");
       const plan = sheetOf(page, "plan.md");
       await plan.getByRole("heading", { name: "The plan" }).waitFor();
-      await expectStripOrder("two.ts", "plan.md");
-
-      await plan.locator("header").click({ button: "right" });
-      await page.getByRole("menuitem", { name: "Move left" }).click();
-      await expectStripOrder("plan.md", "two.ts");
+      await page.getByRole("button", { name: "Stash 1" }).waitFor();
 
       await plan.getByRole("radio", { name: "Both" }).click();
       await plan.locator(".irudd-editor-line-text").first().click();
@@ -367,34 +348,21 @@ describe("Electron 46 desktop shell E2E", () => {
       await page.getByRole("treeitem", { name: longName }).click();
       const longSheet = sheetOf(page, longName);
       await longSheet.waitFor();
-      await page.getByRole("button", { name: "Overview" }).click();
-      await page.getByRole("button", { name: "Overview", pressed: true }).waitFor();
-      await longSheet.getByRole("heading", { name: longName }).click();
-      await page.getByRole("button", { name: "Overview", pressed: false }).waitFor();
-
-      await page.getByRole("treeitem", { name: "one.ts" }).click();
+      await page.getByRole("button", { name: "Stash 2", pressed: false }).click();
+      await page.getByRole("button", { name: "Stash 2", pressed: true }).waitFor();
+      await plan.getByRole("heading", { name: "plan.md" }).click();
+      await page.getByRole("button", { name: "Stash 2", pressed: false }).waitFor();
       await longSheet.waitFor({ state: "detached" });
-      await sheetOf(page, "one.ts").getByRole("button", { name: "Close one.ts" }).click();
 
-      await page.getByRole("treeitem", { name: "two.ts" }).click();
+      await page.keyboard.press(`${MOD_KEY}+9`);
       await page.waitForTimeout(600);
-      const twoBox = (await sheetOf(page, "two.ts").boundingBox())!;
-      const planBox = (await plan.boundingBox())!;
-      await page.mouse.move(twoBox.x + twoBox.width - 90, twoBox.y + 20);
-      await page.mouse.down();
-      await page.mouse.move(twoBox.x + twoBox.width - 110, twoBox.y + 40, { steps: 4 });
-      await page.getByRole("button", { name: "Overview", pressed: true }).waitFor();
-      await waitForCondition(
-        async () => ((await plan.boundingBox())?.width ?? Infinity) < planBox.width / 2,
-      );
-      await page.waitForTimeout(400);
-      const target = (await plan.boundingBox())!;
-      await page.mouse.move(target.x + target.width * 0.75, target.y + 80, { steps: 5 });
-      await page.mouse.up();
+      await sheetOf(page, "two.ts").locator("header").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Show on the right" }).click();
+      await page.keyboard.press("Escape");
       await sharing(page).waitFor();
       await waitForCondition(async () => {
-        const { strip } = await first.agentClient.call("getEditorState", {});
-        return strip?.sheets[0]?.shareWithNext === 0.5;
+        const { arrangement } = await first.agentClient.call("getEditorState", {});
+        return arrangement?.shown.length === 2 && arrangement.share === 0.5;
       });
       await page.waitForTimeout(600);
     } finally {
@@ -490,6 +458,8 @@ describe("Electron 46 desktop shell E2E", () => {
       await app.evaluate(({ dialog }, target) => {
         dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath: target });
       }, savedPath);
+      const sum = sheetOf(page, "sum.ts");
+      await sum.getByRole("button", { name: "Keep in the stash" }).click();
       await page.getByRole("button", { name: "New file" }).click();
       const fresh = page.getByRole("region", { name: "New file" });
       await fresh.waitFor();
@@ -519,10 +489,12 @@ describe("Electron 46 desktop shell E2E", () => {
       const page = await app.firstWindow();
       await page.waitForSelector(READY_WINDOW_SELECTOR);
       await sheetOf(page, "sum.ts").waitFor();
-      const overview = page.getByRole("button", { name: "Overview" });
-      await overview.click();
+      const sum = sheetOf(page, "sum.ts");
+      await sum.getByRole("button", { name: "Keep in the stash" }).click();
+      await page.getByRole("button", { name: "Stash 1" }).click();
+      await page.waitForSelector("[data-desk][data-stash-open]");
       await page.getByRole("radio", { name: "Mark a box" }).click();
-      await page.waitForSelector("[data-strip]:not([data-overview])");
+      await page.waitForSelector("[data-desk]:not([data-stash-open])");
       await page.waitForTimeout(600);
 
       await markFirstLine(page, sheetOf(page, "sum.ts"), "Why one?");

@@ -8,7 +8,8 @@ import { READY_WINDOW_SELECTOR, launchHiddenDesktopApp } from "../tools/hidden-d
 
 const STEP_TIMEOUT_MS = 8_000;
 const MOST_REQUESTS_PER_FRAME = 4;
-const SHEETS_THAT_NEED_ROOM = 5;
+const SWIPE_UP = -100;
+const LONGEST_MOTION_MS = 900;
 
 async function withFolderOpen(
   work: (page: Page, app: ElectronApplication) => Promise<void>,
@@ -44,51 +45,90 @@ async function widthOf(sheet: Locator): Promise<number> {
   return sheet.evaluate((element: HTMLElement) => element.offsetWidth);
 }
 
-async function grabRightEdge(page: Page, sheet: Locator): Promise<{ x: number; y: number }> {
-  const edge = sheet.locator("[data-sheet-edge]");
-  await edge.hover();
-  const box = (await edge.boundingBox())!;
-  const at = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+function sheetIn(page: Page, name: string): Locator {
+  return page.getByRole("region", { name, exact: true });
+}
+
+async function openFromList(page: Page, name: string): Promise<Locator> {
+  await page.getByRole("treeitem", { name }).click();
+  const sheet = sheetIn(page, name);
+  await sheet.and(page.locator("[data-shown]")).waitFor();
+  return sheet;
+}
+
+async function openAndKeep(page: Page, ...names: readonly string[]): Promise<void> {
+  for (const name of names) {
+    const sheet = await openFromList(page, name);
+    await sheet.getByRole("button", { name: "Keep in the stash" }).click();
+  }
+}
+
+function shortNames(sheets: Locator): Promise<string> {
+  return sheets.evaluateAll((elements) =>
+    elements
+      .map((element) => {
+        const { left, top } = element.getBoundingClientRect();
+        const name = element.getAttribute("aria-label") ?? element.textContent ?? "";
+        return { name: name.split(".")[0]!, left: Math.round(left), top: Math.round(top) };
+      })
+      .toSorted((one, other) => one.top - other.top || one.left - other.left)
+      .map(({ name }) => name)
+      .join(" "),
+  );
+}
+
+function inWindow(page: Page): Promise<string> {
+  return shortNames(page.locator("[data-sheet][data-shown]"));
+}
+
+function inStash(page: Page): Promise<string> {
+  return shortNames(page.locator("[data-sheet]:not([data-shown]), .empty-place"));
+}
+
+function stashIsOpen(page: Page): Promise<boolean> {
+  return page.locator("[data-desk][data-stash-open]").count().then(Boolean);
+}
+
+async function openStash(page: Page): Promise<void> {
+  await page.getByRole("button", { name: /^Stash \d/, pressed: false }).click();
+  await expectStash(page, true);
+}
+
+async function expectStash(page: Page, isOpen: boolean): Promise<void> {
+  const desk = isOpen ? "[data-desk][data-stash-open]" : "[data-desk]:not([data-stash-open])";
+  await page.locator(desk).waitFor();
+  await page.waitForTimeout(LONGEST_MOTION_MS);
+}
+
+async function pickUp(page: Page, what: Locator): Promise<{ x: number; y: number }> {
+  const box = (await what.boundingBox())!;
+  const at = { x: box.x + Math.min(60, box.width / 3), y: box.y + Math.min(16, box.height / 2) };
   await page.mouse.move(at.x, at.y);
   await page.mouse.down();
+  await page.mouse.move(at.x + 12, at.y + 12, { steps: 3 });
   return at;
 }
 
-async function namesFromTheLeft(page: Page): Promise<string> {
-  const sheets = await page.locator("[data-sheet]").evaluateAll((elements) =>
-    elements.map((element) => ({
-      name: element.getAttribute("aria-label") ?? "",
-      left: element.getBoundingClientRect().left,
-    })),
-  );
-  return sheets
-    .toSorted((one, other) => one.left - other.left)
-    .map(({ name }) => name.replace(".txt", ""))
-    .join(" ");
+async function moveOverWindow(page: Page, part: number): Promise<void> {
+  const desk = (await page.locator("[data-desk]").boundingBox())!;
+  await page.mouse.move(desk.x + desk.width * part, desk.y + desk.height / 2, { steps: 6 });
 }
 
-async function dragFromList(page: Page, name: string): Promise<void> {
-  const row = (await page.getByRole("treeitem", { name }).boundingBox())!;
-  const at = { x: row.x + row.width / 2, y: row.y + row.height / 2 };
-  await page.mouse.move(at.x, at.y);
-  await page.mouse.down();
-  await page.mouse.move(at.x + 20, at.y, { steps: 3 });
+async function moveOverBar(page: Page, part: "left" | "full" | "right"): Promise<void> {
+  const box = (await page.locator(`[data-part="${part}"]`).boundingBox())!;
+  const x = part === "full" ? box.x + 12 : box.x + box.width / 2;
+  await page.mouse.move(x, box.y + box.height / 2, { steps: 6 });
 }
 
-async function moveOver(page: Page, name: string, part: number): Promise<void> {
-  const sheet = page.getByRole("region", { name });
-  const stillFor = 300;
-  await page.waitForTimeout(stillFor);
-  const box = (await sheet.boundingBox())!;
-  await page.mouse.move(box.x + box.width * part, box.y + 70, { steps: 5 });
+async function swipeUpOver(page: Page, what: Locator): Promise<void> {
+  const box = (await what.boundingBox())!;
+  await page.mouse.move(box.x + 80, box.y + Math.min(20, box.height / 2));
+  await page.mouse.wheel(0, SWIPE_UP);
+  await page.mouse.wheel(0, SWIPE_UP);
 }
 
 function middleOf(page: Page): Locator {
   return page.getByRole("separator", { name: /^Between/ });
-}
-
-function overview(page: Page, pressed: boolean): Locator {
-  return page.getByRole("button", { name: "Overview", pressed });
 }
 
 function animationRequestsPerFrame(page: Page): Promise<number> {
@@ -108,88 +148,200 @@ function animationRequestsPerFrame(page: Page): Promise<number> {
   });
 }
 
-it.concurrent("adds a new file beside the one you were looking at, and marks the row you are on", async ({
+it.concurrent("shows the file you click in place of the last, unless the last is in the stash or unsaved", async ({
   expect,
 }) => {
   await withFolderOpen(async (page) => {
-    const looking = page.getByRole("region", { name: "looking.txt" });
+    const looking = sheetIn(page, "looking.txt");
     await looking.locator(".irudd-editor-line-text").nth(1).click();
     expect(await looking.locator(".irudd-editor-row[data-current-line]").allTextContents()).toEqual(
       ["2two"],
     );
+    await openFromList(page, "other.txt");
+    await looking.waitFor({ state: "detached" });
+    await expect.poll(() => inStash(page)).toBe("");
 
-    await page.getByRole("button", { name: "New file" }).click();
-    const added = page.getByRole("region", { name: "New file" });
-    await added.locator(":focus").waitFor({ state: "attached" });
-    await page.keyboard.type("words");
-    await added.getByText("Unsaved").waitFor();
+    await sheetIn(page, "other.txt").getByRole("button", { name: "Keep in the stash" }).click();
+    await page.getByRole("button", { name: "Stash 1" }).waitFor();
+    const third = await openFromList(page, "third.txt");
+    await expect.poll(() => inStash(page)).toBe("other");
 
-    expect(await looking.count()).toBe(1);
-    expect(await added.getByText(/saved/i).allTextContents()).toEqual(["Unsaved"]);
+    await third.locator(".irudd-editor-row").first().click();
+    await page.keyboard.type(" words");
+    await third.getByText("Unsaved").waitFor();
+    await openFromList(page, "looking.txt");
+    await page.getByRole("button", { name: "Stash 2" }).waitFor();
+    await expect.poll(() => inStash(page)).toBe("other third");
+
+    await page.keyboard.press("ControlOrMeta+j");
+    await expect.poll(() => inWindow(page)).toBe("third");
+    await page.keyboard.type(" more");
+    await expect
+      .poll(() => third.locator(".irudd-editor-line-text").first().textContent())
+      .toBe("one words more");
   });
 });
 
-it.concurrent("widens a sheet by its edge, past the window too, in one drawing loop", async ({
+it.concurrent("takes files down from the stash, one that fills the window or two that share it", async ({
   expect,
 }) => {
   await withFolderOpen(async (page) => {
-    const sheet = page.getByRole("region", { name: "looking.txt" });
-    const before = await widthOf(sheet);
-    const edge = await grabRightEdge(page, sheet);
-    await page.mouse.move(edge.x + 100, edge.y, { steps: 5 });
-    await expect
-      .poll(async () => Math.abs((await widthOf(sheet)) - before - 100))
-      .toBeLessThanOrEqual(1);
+    await openAndKeep(page, "looking.txt", "other.txt", "third.txt");
+    await openStash(page);
+    await expect.poll(() => inStash(page)).toBe("looking other third");
 
-    const windowWidth = await page.evaluate(() => window.innerWidth);
-    await page.mouse.move(windowWidth - 2, edge.y);
-    await expect.poll(() => widthOf(sheet), { timeout: 5_000 }).toBeGreaterThan(windowWidth);
+    await sheetIn(page, "other.txt").click();
+    await expectStash(page, false);
+    await expect.poll(() => inWindow(page)).toBe("other");
+
+    await openStash(page);
+    await expect.poll(() => inStash(page)).toBe("looking other third");
+    await pickUp(page, sheetIn(page, "third.txt"));
+    await moveOverBar(page, "left");
+    await page.locator('[data-part="left"][data-hit]').waitFor();
+    await page.mouse.up();
+    await expect.poll(() => inWindow(page)).toBe("third other");
+    expect(await stashIsOpen(page)).toBe(true);
+    await page.keyboard.press("Escape");
+    await expectStash(page, false);
+
+    const third = sheetIn(page, "third.txt");
+    const other = sheetIn(page, "other.txt");
+    await expect.poll(async () => (await widthOf(other)) - (await widthOf(third))).toBe(0);
+    const half = await widthOf(third);
+    await middleOf(page).hover();
+    const middle = (await middleOf(page).boundingBox())!;
+    const y = middle.y + middle.height / 2;
+    await page.mouse.down();
+    await page.mouse.move(middle.x + middle.width / 2 + 60, y, { steps: 4 });
     expect(await animationRequestsPerFrame(page)).toBeLessThan(MOST_REQUESTS_PER_FRAME);
     await page.mouse.up();
+    await expect.poll(() => widthOf(third)).toBeGreaterThan(half + 50);
+    expect((await widthOf(other)) + (await widthOf(third))).toBe(2 * half);
 
-    expect(await sheet.getByRole("button", { name: "Keep", exact: true }).count()).toBe(0);
+    await openStash(page);
+    await pickUp(page, sheetIn(page, "looking.txt"));
+    await moveOverBar(page, "full");
+    await page.mouse.up();
+    await expectStash(page, false);
+    await expect.poll(() => inWindow(page)).toBe("looking");
   });
 });
 
-it.concurrent("leaves as little room beside a full sheet as above it, and holds still when you pull its edge in", async ({
+it.concurrent("puts a file away when you pull its top edge up, and lets go of it on Escape", async ({
   expect,
 }) => {
   await withFolderOpen(async (page) => {
-    const sheet = page.getByRole("region", { name: "looking.txt" });
-    const spaceAround = async (): Promise<{ above: number; left: number; right: number }> => {
-      const desk = (await page.locator("[data-strip]").boundingBox())!;
-      const box = (await sheet.boundingBox())!;
-      return {
-        above: Math.round(box.y - desk.y),
-        left: Math.round(box.x - desk.x),
-        right: Math.round(desk.x + desk.width - box.x - box.width),
-      };
+    await openAndKeep(page, "other.txt");
+    const looking = await openFromList(page, "looking.txt");
+    const at = await pickUp(page, looking.locator("header"));
+    await page.mouse.move(at.x, at.y + 140, { steps: 5 });
+    await page.mouse.move(at.x, at.y - 10, { steps: 5 });
+    await page.locator(".stash-edge[data-hit]").waitFor();
+    expect(await stashIsOpen(page)).toBe(false);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await page.waitForTimeout(LONGEST_MOTION_MS);
+    await expect.poll(() => inWindow(page)).toBe("looking");
+
+    await pickUp(page, looking.locator("header"));
+    await page.mouse.move(at.x, at.y + 140, { steps: 5 });
+    await page.mouse.move(at.x, at.y - 10, { steps: 5 });
+    await page.mouse.up();
+    await expectStash(page, true);
+    await expect.poll(() => inWindow(page)).toBe("");
+    await expect.poll(() => inStash(page)).toBe("other looking");
+  });
+});
+
+it.concurrent("puts a file away by the quick gesture chosen in the settings, and by no other", async ({
+  expect,
+}) => {
+  await withFolderOpen(async (page) => {
+    const choose = async (gesture: string): Promise<void> => {
+      await page.getByRole("button", { name: "Drawer" }).click();
+      await page.getByRole("tab", { name: "Settings" }).click();
+      await page.getByRole("radio", { name: gesture }).click();
+      await page.getByRole("button", { name: "Close the drawer" }).click();
+      await page.getByRole("dialog", { name: "Drawer" }).waitFor({ state: "hidden" });
     };
-    const room = (await page.locator("[data-strip]").boundingBox())!.width;
-    const edge = await grabRightEdge(page, sheet);
-    const { above } = await spaceAround();
-    const toFill = room - 2 * above - (await widthOf(sheet));
-    await page.mouse.move(edge.x + toFill, edge.y, { steps: 5 });
-    await page.mouse.up();
-    await expect.poll(spaceAround).toEqual({ above, left: above, right: above });
+    const shareLooking = async (): Promise<Locator> => {
+      const looking = await openFromList(page, "looking.txt");
+      await looking.locator("header").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Show on the left" }).click();
+      await page.keyboard.press("Escape");
+      await expectStash(page, false);
+      return looking;
+    };
+    const staysHere = async (): Promise<void> => {
+      await page.waitForTimeout(LONGEST_MOTION_MS);
+      await expect.poll(() => inWindow(page)).toBe("looking");
+    };
+    await openAndKeep(page, "looking.txt");
+    const looking = await shareLooking();
+    const header = looking.locator("header");
+    const body = looking.locator(".text-host");
 
-    const pulledIn = 20;
-    const again = await grabRightEdge(page, sheet);
-    await page.mouse.move(again.x - pulledIn, again.y, { steps: 5 });
-    const longEnoughToSlide = 300;
-    await page.waitForTimeout(longEnoughToSlide);
-    expect(await spaceAround()).toEqual({ above, left: above, right: above + pulledIn });
-    await page.mouse.up();
+    await swipeUpOver(page, body);
+    await header.dblclick({ position: { x: 80, y: 20 } });
+    await staysHere();
+    await swipeUpOver(page, header);
+    await expectStash(page, true);
+    await expect.poll(() => inWindow(page)).toBe("");
+
+    await looking.click();
+    await expectStash(page, false);
+    await choose("Double-click the top edge");
+    await swipeUpOver(page, header);
+    await staysHere();
+    await header.dblclick({ position: { x: 80, y: 20 } });
+    await expectStash(page, true);
+
+    await looking.click();
+    await expectStash(page, false);
+    await choose(process.platform === "darwin" ? "Option and swipe" : "Alt and swipe");
+    await swipeUpOver(page, header);
+    await staysHere();
+    await page.keyboard.down("Alt");
+    await swipeUpOver(page, body);
+    await page.keyboard.up("Alt");
+    await expectStash(page, true);
   });
 });
 
-it.concurrent("opens a file at its start, draws it as a picture in the overview, and lets you type again close up", async ({
+it.concurrent("finds files in the stash as you type, and takes the one it picked down on Enter", async ({
   expect,
 }) => {
   await withFolderOpen(async (page) => {
-    const sheet = page.getByRole("region", { name: "looking.txt" });
+    await openAndKeep(page, "looking.txt", "other.txt", "third.txt");
+    await openStash(page);
+    const search = page.getByRole("textbox", { name: "Find in the stash" });
+    await page.keyboard.type("oth");
+    expect(await search.inputValue()).toBe("oth");
+    await sheetIn(page, "other.txt").and(page.locator("[data-picked]")).waitFor();
+    await page.keyboard.press("Enter");
+    await expectStash(page, false);
+    await expect.poll(() => inWindow(page)).toBe("other");
+    await sheetIn(page, "other.txt").locator(":focus").waitFor({ state: "attached" });
+
+    await openStash(page);
+    expect(await search.inputValue()).toBe("");
+    await page.keyboard.type("nothing like it");
+    await page.getByText("No file in the stash has that name.").waitFor();
+    await page.keyboard.press("Escape");
+    expect(await search.inputValue()).toBe("");
+    expect(await stashIsOpen(page)).toBe(true);
+    await page.keyboard.press("Escape");
+    await expectStash(page, false);
+  });
+});
+
+it.concurrent("draws files in the stash as pictures, and lets you type again in one you take down", async ({
+  expect,
+}) => {
+  await withFolderOpen(async (page) => {
+    const sheet = sheetIn(page, "looking.txt");
     const rows = sheet.locator(".irudd-editor-row:visible");
-    const picture = sheet.locator("canvas");
     await rows.first().waitFor();
     expect(
       await sheet
@@ -197,18 +349,13 @@ it.concurrent("opens a file at its start, draws it as a picture in the overview,
         .evaluate(({ scrollLeft, scrollTop }) => [scrollLeft, scrollTop]),
     ).toEqual([0, 0]);
 
-    const sheets = page.getByRole("region", { name: /looking\.txt|New file/ });
-    for (let count = 1; count < SHEETS_THAT_NEED_ROOM; count++) {
-      await expect.poll(() => sheets.count()).toBe(count);
-      await page.getByRole("button", { name: "New file", exact: true }).click();
-    }
-    await expect.poll(() => sheets.count()).toBe(SHEETS_THAT_NEED_ROOM);
-    await page.getByRole("button", { name: "Overview" }).click();
-    await picture.waitFor();
+    await openAndKeep(page, "looking.txt", "other.txt");
+    await openStash(page);
+    await sheet.locator("canvas").waitFor();
     expect(await rows.count()).toBe(0);
 
     await sheet.click();
-    await picture.waitFor({ state: "hidden" });
+    await sheet.locator("canvas").waitFor({ state: "hidden" });
     await sheet.locator(":focus").waitFor({ state: "attached" });
     await page.keyboard.press("Control+Home");
     await page.keyboard.type("zero ");
@@ -216,31 +363,64 @@ it.concurrent("opens a file at its start, draws it as a picture in the overview,
   });
 });
 
-it.concurrent("lets two files share the window, and trade room by the middle", async ({
-  expect,
-}) => {
+it.concurrent("lays the stash out by hand, and undoes each step in it", async ({ expect }) => {
   await withFolderOpen(async (page) => {
-    await dragFromList(page, "other.txt");
-    await overview(page, true).waitFor();
-    await moveOver(page, "looking.txt", 0.25);
-    await page.mouse.up();
-    await overview(page, false).waitFor();
-    await middleOf(page).waitFor();
-    await expect.poll(() => namesFromTheLeft(page)).toBe("other looking");
+    await openAndKeep(page, "looking.txt", "other.txt", "third.txt");
+    await openStash(page);
+    await sheetIn(page, "third.txt").waitFor();
+    const order = (names: string) => expect.poll(() => inStash(page)).toBe(names);
+    const look = (await sheetIn(page, "looking.txt").boundingBox())!;
 
-    const other = page.getByRole("region", { name: "other.txt" });
-    const looking = page.getByRole("region", { name: "looking.txt" });
-    await expect.poll(async () => (await widthOf(other)) - (await widthOf(looking))).toBe(0);
-    const half = await widthOf(other);
-
-    await middleOf(page).hover();
-    const middle = (await middleOf(page).boundingBox())!;
-    const y = middle.y + middle.height / 2;
-    await page.mouse.down();
-    await page.mouse.move(middle.x + middle.width / 2 + 60, y, { steps: 4 });
+    await pickUp(page, sheetIn(page, "other.txt"));
+    await page.mouse.move(look.x + 30, look.y + 40, { steps: 6 });
+    await page.keyboard.press("Escape");
     await page.mouse.up();
-    await expect.poll(() => widthOf(other)).toBeGreaterThan(half + 50);
-    expect((await widthOf(other)) + (await widthOf(looking))).toBe(2 * half);
+    await order("looking other third");
+    expect(await stashIsOpen(page)).toBe(true);
+
+    await pickUp(page, sheetIn(page, "other.txt"));
+    await page.mouse.move(look.x + 30, look.y + 40, { steps: 6 });
+    await page.mouse.up();
+    await order("other looking third");
+    await page.waitForTimeout(LONGEST_MOTION_MS);
+
+    await pickUp(page, sheetIn(page, "looking.txt"));
+    await page.mouse.move(60, 300, { steps: 6 });
+    await page.getByText("Drop here to close it").waitFor();
+    await page.mouse.up();
+    await order("other third");
+
+    await page.keyboard.press("ControlOrMeta+z");
+    await order("other looking third");
+    await page.keyboard.press("ControlOrMeta+z");
+    await order("looking other third");
+  });
+});
+
+it.concurrent("puts a file dragged from the list where you let go of it", async ({ expect }) => {
+  await withFolderOpen(async (page) => {
+    const looking = sheetIn(page, "looking.txt");
+    await openAndKeep(page, "looking.txt");
+    await pickUp(page, page.getByRole("treeitem", { name: "other.txt" }));
+    await moveOverWindow(page, 0.15);
+    await page.mouse.up();
+    await page.getByRole("separator", { name: "Between other.txt and looking.txt" }).waitFor();
+    await expect.poll(() => inWindow(page)).toBe("other looking");
+
+    await pickUp(page, page.getByRole("treeitem", { name: "third.txt" }));
+    await moveOverWindow(page, 0.5);
+    await page.mouse.up();
+    await expect.poll(() => inWindow(page)).toBe("third");
+    await sheetIn(page, "other.txt").waitFor({ state: "detached" });
+    expect(await looking.count()).toBe(1);
+
+    await openStash(page);
+    const look = (await looking.boundingBox())!;
+    await pickUp(page, page.getByRole("treeitem", { name: "other.txt" }));
+    await page.mouse.move(look.x + look.width + 80, look.y + 60, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(() => inStash(page)).toBe("looking other");
+    expect(await stashIsOpen(page)).toBe(true);
   });
 });
 
@@ -253,19 +433,21 @@ it.concurrent("lets you go on writing in a new file once it has a name, where it
       dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath });
     }, nameChosen);
     await page.getByRole("button", { name: "New file", exact: true }).click();
-    const added = page.getByRole("region", { name: "New file" });
+    const added = sheetIn(page, "New file");
     await added.locator(":focus").waitFor({ state: "attached" });
-    await dragFromList(page, "other.txt");
-    await moveOver(page, "New file", 0.75);
+    await pickUp(page, page.getByRole("treeitem", { name: "other.txt" }));
+    await moveOverWindow(page, 0.85);
     await page.mouse.up();
     await page.getByRole("separator", { name: "Between New file and other.txt" }).waitFor();
 
     await added.locator(".irudd-editor-row").first().click();
     await page.keyboard.type("words");
+    await added.getByText("Unsaved").waitFor();
+    expect(await added.getByText(/saved/i).allTextContents()).toEqual(["Unsaved"]);
     await page.keyboard.press("ControlOrMeta+s");
     const name = path.basename(nameChosen);
     await page.getByRole("separator", { name: `Between ${name} and other.txt` }).waitFor();
-    const named = page.getByRole("region", { name });
+    const named = sheetIn(page, name);
     await named.locator(":focus").waitFor({ state: "attached" });
     await expect.poll(() => fs.readFile(nameChosen, "utf8").catch(() => "")).toBe("words");
     await page.waitForTimeout(200);
@@ -277,43 +459,23 @@ it.concurrent("lets you go on writing in a new file once it has a name, where it
   });
 });
 
-it.concurrent("puts a file back on Escape, takes it off over the file list, and undoes both in the overview", async ({
+it.concurrent("takes a file down from the stash by its name, ready to type in", async ({
   expect,
 }) => {
   await withFolderOpen(async (page) => {
-    for (const name of ["looking.txt", "other.txt", "third.txt"]) {
-      await page.getByRole("treeitem", { name }).click();
-      const sheet = page.getByRole("region", { name });
-      await sheet.getByRole("button", { name: "Keep", exact: true }).click();
-    }
-    await overview(page, false).click();
-    await overview(page, true).waitFor();
-
-    await moveOver(page, "third.txt", 0.5);
-    await page.mouse.down();
-    await moveOver(page, "looking.txt", 0.25);
-    await page.keyboard.press("Escape");
-    await page.mouse.up();
-    await expect.poll(() => namesFromTheLeft(page)).toBe("looking other third");
-    await overview(page, true).waitFor();
-
-    await moveOver(page, "third.txt", 0.5);
-    await page.mouse.down();
-    await moveOver(page, "looking.txt", 0.25);
-    await page.mouse.up();
-    await expect.poll(() => namesFromTheLeft(page)).toBe("third looking other");
-
-    await moveOver(page, "other.txt", 0.5);
-    await page.mouse.down();
-    await page.mouse.move(60, 300, { steps: 6 });
-    await page.getByText("Drop here to take it off the strip").waitFor();
-    await page.mouse.up();
-    await expect.poll(() => namesFromTheLeft(page)).toBe("third looking");
-
-    await page.keyboard.press("ControlOrMeta+z");
-    await expect.poll(() => namesFromTheLeft(page)).toBe("third looking other");
-    await page.keyboard.press("ControlOrMeta+z");
-    await expect.poll(() => namesFromTheLeft(page)).toBe("looking other third");
+    await openAndKeep(page, "looking.txt", "other.txt");
+    await page.keyboard.press("ControlOrMeta+p");
+    await page.getByRole("combobox", { name: "File name" }).fill("looking");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => inWindow(page)).toBe("looking");
+    const looking = sheetIn(page, "looking.txt");
+    await looking.locator(":focus").waitFor({ state: "attached" });
+    await page.waitForTimeout(200);
+    await page.keyboard.press("Control+Home");
+    await page.keyboard.type("zero ");
+    await expect
+      .poll(() => looking.locator(".irudd-editor-line-text").first().textContent())
+      .toBe("zero one");
   });
 });
 

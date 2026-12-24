@@ -1,20 +1,22 @@
 import * as Schema from "effect/Schema";
 import {
   QuestionSchema,
-  StripSchema,
+  ArrangementSchema,
   WindowSettingsSchema,
   type Question,
-  type Strip,
+  type SavedArrangement,
   type WindowSettings,
 } from "../desk/desk-schemas.ts";
 import type { StateDatabase } from "./state-database.ts";
 
 const SETTINGS_KEY = "settings";
 const LAST_FOLDER_KEY = "last-folder";
-const STRIP_WITHOUT_FOLDER_KEY = "strip";
+const ARRANGEMENT_WITHOUT_FOLDER_KEY = "arrangement";
 
-function stripKey(folderId: string | null): string {
-  return folderId === null ? STRIP_WITHOUT_FOLDER_KEY : `${STRIP_WITHOUT_FOLDER_KEY}:${folderId}`;
+function arrangementKey(folderId: string | null): string {
+  return folderId === null
+    ? ARRANGEMENT_WITHOUT_FOLDER_KEY
+    : `${ARRANGEMENT_WITHOUT_FOLDER_KEY}:${folderId}`;
 }
 
 function parseStored<S extends Schema.Decoder<unknown, never>>(
@@ -38,21 +40,23 @@ export class DeskStore {
     this.database = database;
   }
 
-  loadStrip(folderId: string | null): Strip | undefined {
-    return parseStored(StripSchema, this.readValue(stripKey(folderId)));
+  loadArrangement(folderId: string | null): SavedArrangement | undefined {
+    return parseStored(ArrangementSchema, this.readValue(arrangementKey(folderId)));
   }
 
-  listStrips(): readonly Strip[] {
+  listArrangements(): readonly SavedArrangement[] {
     const rows = this.database.sqlite
       .prepare("SELECT value FROM window_state WHERE key = :key OR key LIKE :key || ':%'")
-      .all({ key: STRIP_WITHOUT_FOLDER_KEY }) as unknown as readonly { readonly value: string }[];
+      .all({ key: ARRANGEMENT_WITHOUT_FOLDER_KEY }) as unknown as readonly {
+      readonly value: string;
+    }[];
     return rows
-      .map((row) => parseStored(StripSchema, row.value))
-      .filter((strip) => strip !== undefined);
+      .map((row) => parseStored(ArrangementSchema, row.value))
+      .filter((arrangement) => arrangement !== undefined);
   }
 
-  saveStrip(strip: Strip): void {
-    this.writeValue(stripKey(strip.folderId), JSON.stringify(strip));
+  saveArrangement(arrangement: SavedArrangement): void {
+    this.writeValue(arrangementKey(arrangement.folderId), JSON.stringify(arrangement));
   }
 
   loadSettings(): WindowSettings | undefined {

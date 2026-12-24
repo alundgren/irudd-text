@@ -10,7 +10,7 @@ export async function areasOfMarks(
   uris: ReadonlySet<DocumentUri>,
 ): Promise<readonly PictureArea[]> {
   await nextPaint();
-  const viewport = document.querySelector("[data-strip]")?.getBoundingClientRect();
+  const viewport = document.querySelector("[data-desk]")?.getBoundingClientRect();
   if (!viewport) {
     return [];
   }

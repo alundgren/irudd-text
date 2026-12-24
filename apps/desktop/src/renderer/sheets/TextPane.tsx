@@ -30,7 +30,6 @@ function paneOfText(uri: DocumentUri, text: TextSurface): Pane {
     },
     lineAtTop: () => host.scrollTop / grid().lineHeight + 1,
     topOfLine: (line) => (line - 1) * grid().lineHeight,
-    contentHeight: () => grid().text.lines * grid().lineHeight,
   };
 }
 

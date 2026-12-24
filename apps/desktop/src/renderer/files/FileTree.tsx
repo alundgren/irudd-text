@@ -1,13 +1,13 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { useDesk, useDeskState, useStrip } from "../app/desk-context.ts";
+import { useDesk, useDeskState, useArrangement } from "../app/desk-context.ts";
 import { FileTreeView } from "./file-tree-view.ts";
 import { FileMenu } from "./FileMenu.tsx";
-import { dragFromList } from "../strip/hand-gestures.ts";
+import { dragFromList } from "../sheets/hand-gestures.ts";
 
 export function FileTree(): ReactNode {
   const desk = useDesk();
-  const sheets = useStrip((strip) => strip.sheets);
-  const activeUri = useStrip((strip) => strip.activeUri);
+  const sheets = useArrangement(({ sheets }) => sheets);
+  const activeUri = useArrangement(({ activeUri }) => activeUri);
   const placeToShow = useDeskState((state) => state.placeToShow);
   const place = useRef<HTMLDivElement>(null);
   const shown = useRef<FileTreeView>(undefined);
@@ -20,7 +20,7 @@ export function FileTree(): ReactNode {
       container,
       model: desk.tree.model,
       onOpenFile: (uri) => void desk.openUri(uri),
-      onKeepFile: (uri) => desk.keepSheet(uri),
+      onKeepFile: (uri) => desk.keepInStash(uri),
       onPressFile: (uri, event) => dragFromList(desk, uri, event),
     });
     shown.current = view;

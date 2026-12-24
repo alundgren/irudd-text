@@ -33,7 +33,7 @@ async function start(): Promise<void> {
   });
   window.addEventListener("pagehide", () => {
     void desk.tree.saveNow();
-    void desk.saveStripNow();
+    void desk.saveArrangementNow();
   });
   window.addEventListener("focus", () => desk.tree.refresh());
   createRoot(root).render(

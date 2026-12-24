@@ -1,6 +1,6 @@
 import type { DocumentUri } from "@irudd-text/core";
 import { fileNameOf, hasNoText, previewKindOf } from "../shared/file-names.ts";
-import { sheetAt } from "../strip/strip-model.ts";
+import { sheetAt } from "../sheets/arrangement.ts";
 import type { DeskWindow } from "./desk-window.ts";
 
 export function hasCloseUp(uri: DocumentUri): boolean {
@@ -27,11 +27,11 @@ function lineAtTop(desk: DeskWindow, uri: DocumentUri): number | undefined {
 }
 
 export function showCloseUp(desk: DeskWindow, uri: DocumentUri): void {
-  if (!sheetAt(desk.strip.get(), uri) || !hasCloseUp(uri)) {
+  if (!sheetAt(desk.arrangement.get(), uri) || !hasCloseUp(uri)) {
     throw new Error(`${fileNameOf(uri)} has no preview to show in close-up.`);
   }
   const line = lineAtTop(desk, uri);
-  desk.activateSheet(uri);
+  desk.goTo(uri);
   desk.stage.showCloseUp(uri);
   holdLineAtTop(desk, uri, line);
   const page = desk.panes.at(uri, "page")?.element;
@@ -51,7 +51,7 @@ export function leaveCloseUp(desk: DeskWindow): boolean {
 }
 
 export function toggleCloseUp(desk: DeskWindow): void {
-  const { activeUri } = desk.strip.get();
+  const { activeUri } = desk.arrangement.get();
   if (leaveCloseUp(desk) || activeUri === undefined) {
     return;
   }

@@ -8,9 +8,10 @@ import type {
   PersistedFolderRecord,
   PlaceInFileList,
   Point,
+  SavedArrangement,
   Scene,
   SheetView,
-  Strip,
+  StashGesture,
   WindowOutcome,
   WindowRequest,
   WindowSettings,
@@ -21,7 +22,7 @@ import {
   isInFolder,
   moveScene,
   sceneTouches,
-  stripAfterMove,
+  arrangementAfterMove,
   uriAfterMove,
   type ChangeSet,
   type DocumentUri,
@@ -30,7 +31,13 @@ import {
 import { flushSync } from "react-dom";
 import type { DesktopBridge } from "../../ipc.contract.ts";
 import { FolderTree } from "../files/folder-tree.ts";
-import { fileNameOf, firstViewOf, hasNoText, uriInFolder } from "../shared/file-names.ts";
+import {
+  fileNameOf,
+  firstViewOf,
+  hasNoText,
+  pathInFolder,
+  uriInFolder,
+} from "../shared/file-names.ts";
 import { withinFilesWidth } from "../files/files-width.ts";
 import { FindInSheet } from "../find/find-in-sheet.ts";
 import { Glass, markAnswered, sheetOfAnswer, type Tool } from "../glass/glass.ts";
@@ -41,35 +48,45 @@ import { DesktopSession } from "../session/desktop-session.ts";
 import type { FileStatus, JumpTarget } from "../session/open-file.ts";
 import { TextSurfaces } from "../session/text-surfaces.ts";
 import { Store } from "../shared/store.ts";
-import { Pinch } from "../strip/pinch.ts";
-import type { HandPoint } from "../strip/sheet-in-hand.ts";
-import { Stage, type NewSize } from "../strip/stage.ts";
-import type { SheetContent } from "../strip/strip-layout.ts";
+import { Pinch } from "../sheets/pinch.ts";
+import type { HandPoint } from "../sheets/sheet-in-hand.ts";
+import { Stage } from "../sheets/stage.ts";
+import { NO_SEARCH, foundInStash, searchFor, type StashSearch } from "../sheets/stash-search.ts";
+import type { DropTarget } from "../sheets/drop-targets.ts";
 import {
-  EMPTY_STRIP,
+  EVEN_SHARE,
+  MOST_SHOWN,
+  NOTHING_OPEN,
   activate,
-  addSheet,
-  arrange,
-  arrangedLike,
   closeSheet,
-  keep,
-  pickSheets,
+  goBackTo,
+  keepInStash,
+  keptTogether,
+  moveInStash,
+  putAway,
+  putInStash,
+  restoredFrom,
   setShare,
   setView,
-  setWidth,
   sheetAt,
-  showLoose,
-  stepSheet,
-  type DropTarget,
+  showIn,
+  showInstead,
+  stashOf,
+  type Arrangement,
+  type Change,
+  type Side,
   type Sheet,
-  type StripState,
-} from "../strip/strip-model.ts";
+} from "../sheets/arrangement.ts";
 import { areasOfMarks } from "./mark-areas.ts";
 
-const SAVE_STRIP_AFTER_MS = 400;
+const SAVE_AFTER_MS = 400;
 const MOST_STEPS_BACK = 50;
-const EVEN_SHARE = 0.5;
-const FIRST_SETTINGS: WindowSettings = { textSize: 14, calmMotion: false, filesOpen: true };
+const FIRST_SETTINGS: WindowSettings = {
+  textSize: 14,
+  calmMotion: false,
+  filesOpen: true,
+  stashGesture: "swipe_top_edge",
+};
 
 export const SMALLEST_TEXT = 10;
 export const LARGEST_TEXT = 24;
@@ -104,11 +121,6 @@ export interface DeskState {
   readonly authorityLost: boolean;
 }
 
-interface EarlierArrangement {
-  readonly strip: StripState;
-  readonly movedUri: DocumentUri;
-}
-
 export class DeskWindow {
   readonly bridge: DesktopBridge;
   readonly state = new Store<DeskState>({
@@ -130,7 +142,8 @@ export class DeskWindow {
     problem: undefined,
     authorityLost: false,
   });
-  readonly strip = new Store<StripState>(EMPTY_STRIP);
+  readonly arrangement = new Store<Arrangement>(NOTHING_OPEN);
+  readonly stashSearch = new Store<StashSearch>(NO_SEARCH);
   readonly fileStatus = new Store<ReadonlyMap<DocumentUri, FileStatus>>(new Map());
   readonly messagePlace = new Store<Point>(AT_HOME);
   readonly panes = new Panes();
@@ -143,7 +156,7 @@ export class DeskWindow {
   private readonly runRequest: WindowRequestRunner;
   private readonly started = Promise.withResolvers<void>();
   private lastShown: Promise<void> = Promise.resolve();
-  private ownStrip: StripState | undefined;
+  private ownArrangement: Arrangement | undefined;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private isSwitchingFolder = false;
   private lastFolderSwitch: Promise<void> = Promise.resolve();
@@ -153,9 +166,11 @@ export class DeskWindow {
     | { readonly uri: DocumentUri; readonly target: JumpTarget }
     | undefined;
   private closeOnceSaved: { readonly uri: DocumentUri; readonly finish: () => void } | undefined;
-  private earlier: readonly EarlierArrangement[] = [];
+  private earlier: readonly Arrangement[] = [];
+  private currentUri: DocumentUri | undefined;
+  private previousUri: DocumentUri | undefined;
   private readonly pinching = new Pinch();
-  private readonly scrolledTo = new Map<DocumentUri, ReadonlyMap<string, number>>();
+  private scrolledTo = new Map<DocumentUri, Map<string, number>>();
 
   constructor(bridge: DesktopBridge, runRequest: WindowRequestRunner) {
     this.bridge = bridge;
@@ -170,22 +185,23 @@ export class DeskWindow {
       },
     });
     this.stage = new Stage({
-      strip: this.strip,
-      contentOf: (sheet) => this.contentOf(sheet),
-      scrollerAt: (clientX, clientY) => this.panes.containing(clientX, clientY),
+      arrangement: this.arrangement,
+      stashOrder: () => this.stashOrder(),
+      hasNotes: (uri) =>
+        this.state.get().shownScene === undefined && this.glass.showsAnswersOn(uri),
       showAsPicture: (uri, isPicture) => this.showAsPicture(uri, isPicture),
       isCalm: () => this.state.get().settings.calmMotion,
       pageAt: (uri) => this.panes.at(uri, "page")?.element,
       onPageMoved: this.panes.moved,
       renderNow: (change) => flushSync(change),
       onDropped: (uri, target) => this.arrangeSheet(uri, target),
-      onResized: (uri, size) => this.resizeSheet(uri, size),
+      onPulledUp: (uri) => this.putAway(uri),
+      onShared: (share) => this.shareWindow(share),
     });
     this.glass = new Glass({
       bridge,
       folderId: () => this.state.get().folder?.folderId ?? null,
-      onMarked: (uri) => this.keepSheet(uri),
-      onMarksChanged: () => this.saveStripSoon(),
+      onMarksChanged: () => this.saveArrangementSoon(),
       areasToPicture: (uris) => areasOfMarks(this.panes, uris),
       reportProblem: this.reportProblem,
     });
@@ -203,7 +219,10 @@ export class DeskWindow {
       onFileClosed: (uri) => this.fileClosed(uri),
       onOtherEvent: (event) => this.handleEvent(event),
     });
-    this.strip.subscribe(() => queueMicrotask(() => void this.saveStripNow()));
+    this.arrangement.subscribe(() => {
+      this.rememberPrevious();
+      queueMicrotask(() => void this.saveArrangementNow());
+    });
   }
 
   readonly lastTextChange = new Store<{ readonly uri: DocumentUri | undefined }>({
@@ -218,7 +237,7 @@ export class DeskWindow {
     this.restoresUnderWay++;
     const desk = await this.bridge.loadDesk({});
     const folder = desk.folder ?? undefined;
-    const settings = desk.settings ?? FIRST_SETTINGS;
+    const settings = { ...FIRST_SETTINGS, ...desk.settings };
     if (!desk.settings) {
       void this.bridge.saveSettings(settings).catch(() => undefined);
     }
@@ -231,12 +250,12 @@ export class DeskWindow {
       presence: desk.presence,
     });
     this.tree.openFolder(folder);
-    this.glass.load(desk.strip?.drafts ?? [], desk.questions);
+    this.glass.load(desk.arrangement?.drafts ?? [], desk.questions);
     const { activeUri, buffers } = await this.bridge.getEditorState({});
     const unnamed = buffers
       .map((buffer) => buffer.uri)
       .filter((uri) => uri.startsWith("untitled:"));
-    await this.restoreStrip(desk.strip, activeUri, unnamed);
+    await this.restoreArrangement(desk.arrangement, activeUri, unnamed);
     this.state.patch({ isReady: true });
     this.restored();
     this.started.resolve();
@@ -265,7 +284,7 @@ export class DeskWindow {
   }
 
   private showPicture(uri: DocumentUri): void {
-    this.showSheet(uri, "preview");
+    this.showSheet(uri);
     this.session.makeActive(undefined);
   }
 
@@ -322,25 +341,64 @@ export class DeskWindow {
   }
 
   goTo(uri: DocumentUri): void {
-    this.activateSheet(uri);
-    this.stage.show(uri);
+    const sheet = sheetAt(this.arrangement.get(), uri);
+    if (sheet) {
+      this.rearrange(showInstead(this.arrangement.get(), sheet, this.mustKeep));
+      this.session.makeActive(uri);
+      this.stage.showWindow(uri);
+    }
+  }
+
+  takeDown(uri: DocumentUri): void {
+    const { shown } = this.arrangement.get();
+    if (shown.includes(uri)) {
+      this.goTo(uri);
+    } else {
+      this.fillWindow(uri);
+    }
+    this.focusText(uri);
+  }
+
+  fillWindow(uri: DocumentUri): void {
+    this.arrangeSheet(uri, { kind: "window", at: "full" });
+  }
+
+  showAt(uri: DocumentUri, at: Side): void {
+    this.arrangeSheet(uri, { kind: "window", at });
+    if (this.arrangement.get().shown.length < MOST_SHOWN) {
+      this.openStash();
+    }
+  }
+
+  async showPrevious(): Promise<void> {
+    const { previousUri: uri } = this;
+    if (uri === undefined) {
+      return;
+    }
+    if (sheetAt(this.arrangement.get(), uri)) {
+      this.goTo(uri);
+      this.focusText(uri);
+    } else if (!uri.startsWith("untitled:")) {
+      await this.openUri(uri);
+    }
   }
 
   activateSheet(uri: DocumentUri): void {
-    this.strip.set(activate(this.strip.get(), uri));
-    this.session.makeActive(uri);
+    this.arrangement.set(activate(this.arrangement.get(), uri));
+    this.session.makeActive(this.arrangement.get().activeUri);
   }
 
   showText(uri: DocumentUri): boolean {
-    const sheet = sheetAt(this.strip.get(), uri);
+    const sheet = sheetAt(this.arrangement.get(), uri);
     if (!sheet || !this.surfaces.at(uri)) {
       return false;
     }
     this.stage.leaveCloseUp();
     if (sheet.view === "preview") {
       this.changeView(uri, "text");
-    } else if (this.stage.isOverview) {
-      this.stage.show(uri);
+    }
+    if (!this.stage.isReadable(uri)) {
+      this.goTo(uri);
     }
     return true;
   }
@@ -349,34 +407,83 @@ export class DeskWindow {
     this.surfaces.at(uri)?.surface.focus();
   }
 
-  keepSheet(uri: DocumentUri): void {
-    this.strip.set(keep(this.strip.get(), uri));
+  keepInStash(uri: DocumentUri, isKept = true): void {
+    const arrangement = keepInStash(this.arrangement.get(), uri, isKept);
+    this.rearrange({ arrangement, closed: [] });
   }
 
-  moveSheetBy(uri: DocumentUri, step: 1 | -1): void {
-    this.rearrange(uri, stepSheet(this.strip.get(), uri, step));
-    this.stage.relayout();
-    if (!this.stage.isOverview) {
-      this.stage.show(uri);
+  putAway(uri: DocumentUri): void {
+    this.rearrange({ arrangement: putAway(this.arrangement.get(), uri), closed: [] });
+    this.followWindow();
+  }
+
+  moveInStash(uri: DocumentUri, before: DocumentUri | undefined): void {
+    const arrangement = this.arrangement.get();
+    const sheet = sheetAt(arrangement, uri);
+    if (sheet) {
+      this.rearrange({ arrangement: moveInStash(arrangement, sheet, before), closed: [] });
     }
   }
 
+  stashBy(gesture: StashGesture, uri: DocumentUri): void {
+    if (this.state.get().settings.stashGesture === gesture) {
+      this.putAway(uri);
+    }
+  }
+
+  shareWindow(share: number): void {
+    this.rearrange({ arrangement: setShare(this.arrangement.get(), share), closed: [] });
+  }
+
+  stashOrder(): readonly DocumentUri[] {
+    const stash = stashOf(this.arrangement.get());
+    return this.stage.isStashOpen
+      ? foundInStash(stash, this.stashSearch.get().words, this.pathOf)
+      : stash;
+  }
+
+  searchStash(words: string): void {
+    const stash = stashOf(this.arrangement.get());
+    this.stashSearch.set(searchFor(stash, words, this.pathOf, fileNameOf));
+    this.stage.relayout();
+    this.seePicked();
+  }
+
+  pickInStash(uri: DocumentUri | undefined): void {
+    this.stashSearch.patch({ pickedUri: uri });
+    this.seePicked();
+  }
+
+  private seePicked(): void {
+    const { pickedUri } = this.stashSearch.get();
+    if (pickedUri !== undefined) {
+      this.stage.seeCard(pickedUri);
+    }
+  }
+
+  private readonly pathOf = (uri: DocumentUri): string =>
+    pathInFolder(uri, this.state.get().folder?.rootUri);
+
   chooseTool(tool: Tool): void {
     if (tool !== "cursor") {
-      this.leaveOverview();
+      this.leaveStash();
     }
     this.glass.choose(tool);
   }
 
-  showOverview(): void {
+  openStash(): void {
+    if (this.stage.isStashOpen) {
+      return;
+    }
     this.stopTyping();
     this.glass.choose("cursor");
-    this.stage.showOverview();
+    this.stashSearch.set(NO_SEARCH);
+    this.stage.openStash();
   }
 
-  leaveOverview(): void {
-    if (this.stage.isOverview) {
-      this.stage.leaveOverview();
+  leaveStash(): void {
+    if (this.stage.isStashOpen) {
+      this.stage.leaveStash();
       this.focusActiveText();
     }
   }
@@ -387,13 +494,12 @@ export class DeskWindow {
       return;
     }
     if (direction === "out") {
-      this.showOverview();
-    } else if (direction === "in" && this.stage.isOverview) {
+      this.openStash();
+    } else if (direction === "in" && this.stage.isStashOpen) {
       if (uri === undefined) {
-        this.leaveOverview();
+        this.leaveStash();
       } else {
-        this.goTo(uri);
-        this.focusText(uri);
+        this.takeDown(uri);
       }
     }
   }
@@ -410,7 +516,7 @@ export class DeskWindow {
 
   drop(): void {
     this.stage.drop();
-    if (!this.stage.isOverview) {
+    if (!this.stage.isStashOpen) {
       this.focusActiveText();
     }
   }
@@ -421,27 +527,22 @@ export class DeskWindow {
       return;
     }
     this.earlier = this.earlier.slice(0, -1);
-    const { strip: before, movedUri } = last;
-    const lost = sheetAt(before, movedUri);
-    const isGone = sheetAt(this.strip.get(), movedUri) === undefined;
-    if (lost && isGone && (await this.canOpen(movedUri))) {
-      const { sheets, activeUri } = this.strip.get();
-      const back = { ...lost, shareWithNext: undefined };
-      this.strip.set({ sheets: [...sheets, back], activeUri: activeUri ?? movedUri });
-    } else if (!lost && !isGone && !this.fileStatus.get().get(movedUri)?.dirty) {
-      this.requestClose(movedUri);
-    }
-    flushSync(() => this.strip.set(arrangedLike(this.strip.get(), before)));
-    await this.loadShownFiles();
+    const now = this.arrangement.get();
+    const lost = last.sheets.map(({ uri }) => uri).filter((uri) => !sheetAt(now, uri));
+    const canReopen = await Promise.all(lost.map((uri) => this.canOpen(uri)));
+    const reopened = lost.filter((_uri, index) => canReopen[index]);
+    this.apply(goBackTo(last, this.arrangement.get(), reopened, this.mustKeep));
+    await this.loadOpenFiles();
+    this.followWindow();
   }
 
   changeView(uri: DocumentUri, view: SheetView): void {
     this.stage.leaveCloseUp();
-    flushSync(() => this.strip.set(setView(this.strip.get(), uri, view)));
-    this.stage.show(uri);
+    flushSync(() => this.arrangement.set(setView(this.arrangement.get(), uri, view)));
+    this.stage.relayout();
   }
 
-  requestClose(uri: DocumentUri | undefined = this.strip.get().activeUri): void {
+  requestClose(uri: DocumentUri | undefined = this.arrangement.get().activeUri): void {
     if (uri === undefined) {
       return;
     }
@@ -450,12 +551,9 @@ export class DeskWindow {
       this.state.patch({ closingUri: uri });
       return;
     }
-    this.removeSheet(uri);
-    if (uri.startsWith("untitled:")) {
-      void this.attempt(() => this.bridge.closeBuffer({ uri }));
-    } else if (!hasNoText(uri)) {
-      void this.bridge.leaveBuffer({ uri }).catch(() => undefined);
-    }
+    const before = this.arrangement.get();
+    this.rearrange({ arrangement: closeSheet(before, uri), closed: [uri] });
+    this.followIfLeft(before, uri);
   }
 
   stayOpen(): void {
@@ -487,11 +585,11 @@ export class DeskWindow {
 
   throwAway(uri: DocumentUri): Promise<void> {
     this.state.patch({ closingUri: undefined });
-    this.removeSheet(uri);
+    this.loseSheet(uri);
     return this.attempt(() => this.bridge.closeBuffer({ uri }));
   }
 
-  async save(uri: DocumentUri | undefined = this.strip.get().activeUri): Promise<void> {
+  async save(uri: DocumentUri | undefined = this.arrangement.get().activeUri): Promise<void> {
     if (uri !== undefined) {
       await this.session.fileAt(uri)?.save();
     }
@@ -512,58 +610,67 @@ export class DeskWindow {
   }
 
   lookAtScene(scene: Scene): void {
-    this.ownStrip ??= this.strip.get();
-    const sheets: readonly Sheet[] = scene.sheets
-      .filter(
-        (sheet, index, all) => all.findIndex((s) => s.place.uri === sheet.place.uri) === index,
-      )
-      .map((sheet, _, all) => ({
-        uri: sheet.place.uri,
-        view: "text",
-        loose: false,
-        width: all.length > 2 ? "half" : undefined,
-        shareWithNext: all.length === 2 && sheet === all[0] ? EVEN_SHARE : undefined,
-      }));
+    this.ownArrangement ??= this.arrangement.get();
+    this.earlier = [];
+    const uris = [...new Set(scene.sheets.map(({ place }) => place.uri))];
+    const shown = uris.slice(0, MOST_SHOWN);
     flushSync(() => {
       this.state.patch({ shownScene: scene });
-      this.strip.set({ sheets, activeUri: sheets[0]?.uri });
+      this.arrangement.set({
+        sheets: uris.map((uri) => ({ uri, view: "text", stashed: true })),
+        shown,
+        share: EVEN_SHARE,
+        activeUri: shown[0],
+      });
     });
-    void this.loadShownFiles().then(() => {
-      for (const { place } of scene.sheets.toReversed()) {
-        this.showAnchor(place.uri, place.anchor.from);
+    void this.loadOpenFiles().then(() => {
+      if (shown[0] !== undefined) {
+        this.goTo(shown[0]);
       }
-      const first = sheets[0];
-      if (first) {
-        this.goTo(first.uri);
-      }
+      this.showPlacesOf(scene);
       this.panes.moved();
+      void this.stage.whenStill().then(() => {
+        if (this.state.get().shownScene === scene) {
+          this.showPlacesOf(scene, shown);
+        }
+      });
     });
   }
 
-  backToOwnStrip(): void {
-    const own = this.ownStrip;
-    this.ownStrip = undefined;
-    this.state.patch({ shownScene: undefined });
+  private showPlacesOf(scene: Scene, except: readonly DocumentUri[] = []): void {
+    for (const { place } of scene.sheets.toReversed()) {
+      if (!except.includes(place.uri)) {
+        this.showAnchor(place.uri, place.anchor.from);
+      }
+    }
+  }
+
+  backToOwnFiles(): void {
+    const own = this.ownArrangement;
     if (own) {
-      const left = this.strip.get().sheets.filter(({ uri }) => !sheetAt(own, uri));
-      this.showStrip(own);
-      left.forEach(({ uri }) => this.letGoOf(uri));
+      const scene = this.arrangement.get().sheets;
+      const closed = scene.map(({ uri }) => uri).filter((uri) => !sheetAt(own, uri));
+      this.leaveScene({ arrangement: own, closed });
     }
   }
 
   keepScene(): void {
-    const own = this.ownStrip ?? EMPTY_STRIP;
-    const isNew = (sheet: Sheet): boolean => sheetAt(own, sheet.uri) === undefined;
-    const added = pickSheets(this.strip.get().sheets, isNew);
-    const { activeUri } = this.strip.get();
-    this.ownStrip = undefined;
+    const own = this.ownArrangement ?? NOTHING_OPEN;
+    this.leaveScene(keptTogether(own, this.arrangement.get(), this.mustKeep));
+  }
+
+  private leaveScene(change: Change): void {
+    this.ownArrangement = undefined;
+    this.earlier = [];
     this.state.patch({ shownScene: undefined });
-    this.showStrip({ sheets: [...own.sheets, ...added], activeUri });
+    this.apply(change);
+    void this.loadOpenFiles();
+    this.followWindow();
   }
 
   removeScene(scene: Scene): void {
     if (this.state.get().shownScene?.sceneId === scene.sceneId) {
-      this.backToOwnStrip();
+      this.backToOwnFiles();
     }
     void this.bridge.removeScene({ sceneId: scene.sceneId }).catch(() => undefined);
   }
@@ -586,13 +693,10 @@ export class DeskWindow {
       return;
     }
     const show = (): void => {
-      this.activateSheet(uri);
+      this.goTo(uri);
       if (isForNotes) {
         this.glass.showAnswersOn(uri);
         this.stage.relayout();
-        this.stage.showNotesOf(uri);
-      } else {
-        this.stage.show(uri);
       }
       if (anchor) {
         this.showAnchor(uri, anchor.from);
@@ -600,20 +704,20 @@ export class DeskWindow {
         page?.scrollTo(page.topOfOffset(anchor.from) ?? page.scrollTop());
       }
     };
-    if (sheetAt(this.strip.get(), uri)) {
+    if (sheetAt(this.arrangement.get(), uri)) {
       show();
     } else {
       void this.openUri(uri).then(show);
     }
   }
 
-  selectedLine(uri = this.strip.get().activeUri): string {
+  selectedLine(uri = this.arrangement.get().activeUri): string {
     const text = this.surfaces.at(uri)?.surface.selectedText.text ?? "";
     return text.includes("\n") ? "" : text;
   }
 
   markSelection(): void {
-    const { activeUri } = this.strip.get();
+    const { activeUri } = this.arrangement.get();
     const file = this.surfaces.at(activeUri);
     if (activeUri === undefined || !file || !this.panes.at(activeUri, "text")) {
       return;
@@ -633,7 +737,9 @@ export class DeskWindow {
     const grid = this.surfaces.at(uri)?.grid();
     if (pane && grid) {
       const line = grid.text.lineAt(Math.max(0, Math.min(grid.text.length, offset))).number;
-      pane.scrollTo(Math.max(0, (line - 1) * grid.lineHeight - pane.element.clientHeight * 0.28));
+      const top = Math.max(0, (line - 1) * grid.lineHeight - pane.element.clientHeight * 0.28);
+      pane.scrollTo(top);
+      this.scrolledTo.get(uri)?.set("text", top);
     }
   }
 
@@ -646,7 +752,7 @@ export class DeskWindow {
   }
 
   private focusActiveText(): void {
-    const { activeUri } = this.strip.get();
+    const { activeUri } = this.arrangement.get();
     if (activeUri !== undefined) {
       this.focusText(activeUri);
     }
@@ -661,7 +767,7 @@ export class DeskWindow {
 
   private showAsPicture(uri: DocumentUri, isPicture: boolean): void {
     const panes = (["text", "page"] as const).flatMap((space) => this.panes.at(uri, space) ?? []);
-    if (isPicture) {
+    if (isPicture && !this.scrolledTo.has(uri)) {
       this.scrolledTo.set(uri, new Map(panes.map((pane) => [pane.space, pane.scrollTop()])));
     }
     this.surfaces.setPictured(uri, isPicture);
@@ -676,94 +782,123 @@ export class DeskWindow {
     }
   }
 
-  private rearrange(uri: DocumentUri, next: StripState): void {
-    const before = this.strip.get();
-    if (next !== before) {
-      this.earlier = [...this.earlier, { strip: before, movedUri: uri }].slice(-MOST_STEPS_BACK);
-      flushSync(() => this.strip.set(next));
+  private readonly mustKeep = (uri: DocumentUri): boolean => {
+    const status = this.fileStatus.get().get(uri);
+    return (
+      status?.dirty === true || status?.hasDiskConflict === true || this.glass.hasUnsentMarksOn(uri)
+    );
+  };
+
+  private rearrange(change: Change): void {
+    const before = this.arrangement.get();
+    const { sheets, shown, share } = change.arrangement;
+    if (sheets !== before.sheets || shown !== before.shown || share !== before.share) {
+      this.earlier = [...this.earlier, before].slice(-MOST_STEPS_BACK);
+    }
+    this.apply(change);
+  }
+
+  private apply({ arrangement, closed }: Change): void {
+    if (arrangement !== this.arrangement.get()) {
+      flushSync(() => this.arrangement.set(arrangement));
+      this.stage.relayout();
+    }
+    const { closingUri } = this.state.get();
+    if (closingUri !== undefined && !arrangement.shown.includes(closingUri)) {
+      this.state.patch({ closingUri: undefined });
+    }
+    closed.forEach((uri) => this.letGoOf(uri));
+  }
+
+  private followWindow(): void {
+    const { sheets, shown, activeUri } = this.arrangement.get();
+    this.session.makeActive(activeUri);
+    if (sheets.length === 0) {
+      this.leaveStash();
+    } else if (shown.length === 0) {
+      this.openStash();
+    } else if (!this.stage.isStashOpen) {
+      this.focusActiveText();
+    }
+  }
+
+  private rememberPrevious(): void {
+    const { activeUri } = this.arrangement.get();
+    const isOwn = this.state.get().shownScene === undefined;
+    if (isOwn && activeUri !== undefined && activeUri !== this.currentUri) {
+      this.previousUri = this.currentUri;
+      this.currentUri = activeUri;
     }
   }
 
   arrangeSheet(uri: DocumentUri, target: DropTarget): void {
-    const before = this.strip.get();
     if (target.kind === "off") {
       this.requestClose(uri);
-      if (!sheetAt(this.strip.get(), uri)) {
-        this.earlier = [...this.earlier, { strip: before, movedUri: uri }].slice(-MOST_STEPS_BACK);
-      }
-      return;
+    } else if (target.kind === "away") {
+      this.putAway(uri);
+    } else if (target.kind !== "home") {
+      this.bringSheet(uri, target);
     }
+  }
+
+  private bringSheet(
+    uri: DocumentUri,
+    target: Extract<DropTarget, { readonly kind: "window" | "stash" }>,
+  ): void {
+    const before = this.arrangement.get();
     const known = sheetAt(before, uri);
-    const sheet = known ?? { uri, view: firstViewOf(uri), loose: false };
-    const next = arrange(before, sheet, target);
-    if (next !== before) {
-      this.rearrange(uri, { ...next, activeUri: uri });
-      if (!known) {
-        void this.loadDropped(uri);
-      }
+    const sheet = known ?? { uri, view: firstViewOf(uri), stashed: false };
+    this.rearrange(
+      target.kind === "window"
+        ? showIn(before, sheet, target.at, this.mustKeep)
+        : { arrangement: putInStash(before, sheet, target.before), closed: [] },
+    );
+    if (target.kind === "window" && target.at === "full") {
+      this.stage.showWindow(uri);
+    }
+    if (known) {
+      this.followWindow();
+    } else {
+      void this.loadDropped(uri);
     }
   }
 
   private loadDropped(uri: DocumentUri): Promise<void> {
     return this.attempt(async () => {
       if (!(await this.canOpen(uri))) {
-        this.removeSheet(uri);
+        this.loseSheet(uri);
         throw new Error(`${fileNameOf(uri)} could not be opened.`);
       }
-      await this.loadShownFiles();
-      this.session.makeActive(uri);
-      if (!this.stage.isOverview) {
-        this.focusText(uri);
-      }
+      await this.loadOpenFiles();
+      this.followWindow();
     });
   }
 
-  resizeSheet(uri: DocumentUri, size: NewSize): void {
-    const strip = this.strip.get();
-    this.rearrange(
-      uri,
-      "share" in size ? setShare(strip, uri, size.share) : setWidth(strip, uri, size.width),
-    );
-  }
-
-  private contentOf(sheet: Sheet): SheetContent {
-    const text = this.surfaces.at(sheet.uri);
-    const grid = text?.grid();
-    const page = this.panes.at(sheet.uri, "page");
-    const textHeight = grid && sheet.view !== "preview" ? grid.text.lines * grid.lineHeight : 0;
-    return {
-      view: sheet.view,
-      width: sheet.width,
-      columns: text?.columns ?? 0,
-      columnWidth: this.surfaces.columnWidth,
-      height: Math.max(textHeight, page?.contentHeight() ?? 0),
-      hasNotes: this.state.get().shownScene === undefined && this.glass.showsAnswersOn(sheet.uri),
-    };
-  }
-
-  private async restoreStrip(
-    saved: Strip | null,
-    activeUri: DocumentUri | undefined,
+  private async restoreArrangement(
+    saved: SavedArrangement | null,
+    askedUri: DocumentUri | undefined,
     unnamed: readonly DocumentUri[],
   ): Promise<void> {
-    const known = saved?.sheets ?? [];
-    const canOpen = await Promise.all(known.map((sheet) => this.canOpen(sheet.uri)));
-    const sheets = pickSheets(known, (sheet) => canOpen[known.indexOf(sheet)] === true);
+    const known = saved ?? NOTHING_OPEN;
+    const canOpen = await Promise.all(known.sheets.map((sheet) => this.canOpen(sheet.uri)));
+    const here = new Set(
+      known.sheets.filter((_sheet, index) => canOpen[index]).map(({ uri }) => uri),
+    );
+    const arrangement = restoredFrom(known, (uri) => here.has(uri), unnamed);
     this.earlier = [];
-    const forgotten = unnamed
-      .filter((uri) => !sheets.some((sheet) => sheet.uri === uri))
-      .map((uri): Sheet => ({ uri, view: "text", loose: false }));
-    const strip = { sheets: [...sheets, ...forgotten], activeUri: saved?.activeUri };
-    const active = (sheetAt(strip, strip.activeUri) ?? strip.sheets[0])?.uri;
-    flushSync(() => this.strip.set({ ...strip, activeUri: active }));
-    await this.loadShownFiles();
-    this.stage.startAt(active);
-    if (activeUri !== undefined && !activeUri.startsWith("untitled:")) {
-      await this.showOpened(activeUri, {});
+    this.currentUri = undefined;
+    this.previousUri = undefined;
+    this.stashSearch.set(NO_SEARCH);
+    flushSync(() => this.arrangement.set(arrangement));
+    await this.loadOpenFiles();
+    const { sheets, shown, activeUri } = arrangement;
+    this.stage.startAt(shown.length === 0 && sheets.length > 0);
+    if (askedUri !== undefined && !askedUri.startsWith("untitled:")) {
+      await this.showOpened(askedUri, {});
       return;
     }
-    this.session.makeActive(active);
-    this.surfaces.at(active)?.surface.focus();
+    this.session.makeActive(activeUri);
+    this.focusActiveText();
   }
 
   private async canOpen(uri: DocumentUri): Promise<boolean> {
@@ -780,24 +915,14 @@ export class DeskWindow {
     );
   }
 
-  private async loadShownFiles(): Promise<void> {
+  private async loadOpenFiles(): Promise<void> {
     await Promise.all(
-      this.strip
+      this.arrangement
         .get()
         .sheets.filter((sheet) => !hasNoText(sheet.uri))
         .map((sheet) => this.session.load(sheet.uri).catch(() => undefined)),
     );
     this.stage.relayout();
-  }
-
-  private showStrip(strip: StripState): void {
-    flushSync(() => this.strip.set(strip));
-    void this.loadShownFiles().then(() => {
-      const isStillShown = this.strip.get().activeUri === strip.activeUri;
-      if (strip.activeUri !== undefined && isStillShown) {
-        this.goTo(strip.activeUri);
-      }
-    });
   }
 
   private switchToFolder(folder: PersistedFolderRecord): Promise<void> {
@@ -844,7 +969,7 @@ export class DeskWindow {
     const outcome = await this.runRequest(this, request).catch((error: unknown) => ({
       problem: error instanceof Error ? error.message : String(error),
     }));
-    await this.saveStripNow();
+    await this.saveArrangementNow();
     await this.bridge.windowAnswered({ requestId, outcome });
   }
 
@@ -877,93 +1002,88 @@ export class DeskWindow {
     if (before?.folderId === folder.folderId || this.wantedFolderId !== folder.folderId) {
       return;
     }
-    this.backToOwnStrip();
-    await this.saveStripNow();
+    this.backToOwnFiles();
+    await this.saveArrangementNow();
     this.isSwitchingFolder = true;
     try {
       await this.showFolder(folder, before === undefined);
     } finally {
       this.isSwitchingFolder = false;
     }
-    await this.saveStripNow();
+    await this.saveArrangementNow();
   }
 
   private async showFolder(folder: PersistedFolderRecord, isFirstFolder: boolean): Promise<void> {
-    const left = this.strip.get().sheets.map((sheet) => sheet.uri);
-    const saved = await this.bridge.loadStrip({ folderId: folder.folderId });
+    const left = this.arrangement.get().sheets.map((sheet) => sheet.uri);
+    const saved = await this.bridge.loadArrangement({ folderId: folder.folderId });
     this.state.patch({ folder, folderFiles: undefined, placeToShow: undefined });
     this.tree.openFolder(folder);
     this.glass.replaceDrafts(saved?.drafts ?? []);
     const unnamed = isFirstFolder ? left.filter((uri) => uri.startsWith("untitled:")) : [];
-    await this.restoreStrip(saved, undefined, unnamed);
+    await this.restoreArrangement(saved, undefined, unnamed);
     for (const uri of left) {
-      if (!sheetAt(this.strip.get(), uri)) {
+      if (!sheetAt(this.arrangement.get(), uri)) {
         this.letGoOf(uri);
       }
     }
   }
 
-  private showSheet(uri: DocumentUri, view: SheetView): void {
-    const strip = this.strip.get();
-    const shown = uri.startsWith("untitled:")
-      ? { strip: addSheet(strip, uri, view), replacedUri: undefined }
-      : showLoose(strip, uri, view);
-    flushSync(() => this.strip.set(shown.strip));
-    if (shown.replacedUri !== undefined) {
-      this.letGoOf(shown.replacedUri);
-    }
-    this.stage.show(uri);
+  private showSheet(uri: DocumentUri): void {
+    const sheet: Sheet = sheetAt(this.arrangement.get(), uri) ?? {
+      uri,
+      view: firstViewOf(uri),
+      stashed: false,
+    };
+    this.rearrange(showInstead(this.arrangement.get(), sheet, this.mustKeep));
+    this.stage.showWindow(uri);
   }
 
   private fileShown(uri: DocumentUri, target: JumpTarget | undefined): void {
-    const goesToLine = target?.line !== undefined;
-    this.showSheet(uri, goesToLine ? "text" : firstViewOf(uri));
-    if (goesToLine && sheetAt(this.strip.get(), uri)?.view === "preview") {
-      flushSync(() => this.strip.set(setView(this.strip.get(), uri, "text")));
-      this.stage.show(uri);
+    this.showSheet(uri);
+    if (target?.line !== undefined && sheetAt(this.arrangement.get(), uri)?.view === "preview") {
+      this.changeView(uri, "text");
     }
   }
 
   private fileClosed(uri: DocumentUri): void {
-    this.forgetStatus(uri);
-    this.find.sheetClosed(uri);
-    if (sheetAt(this.strip.get(), uri)) {
-      this.strip.set(closeSheet(this.strip.get(), uri));
-      this.stage.relayout();
-      this.session.makeActive(this.strip.get().activeUri);
+    if (sheetAt(this.arrangement.get(), uri)) {
+      this.loseSheet(uri);
+    } else {
+      this.forget(uri);
     }
   }
 
-  private removeSheet(uri: DocumentUri): void {
-    const wasActive = this.strip.get().activeUri === uri;
-    flushSync(() => this.strip.set(closeSheet(this.strip.get(), uri)));
-    this.stage.relayout();
+  private loseSheet(uri: DocumentUri): void {
+    const before = this.arrangement.get();
+    this.apply({ arrangement: closeSheet(before, uri), closed: [] });
+    this.forget(uri);
+    this.followIfLeft(before, uri);
+  }
+
+  private followIfLeft({ shown }: Arrangement, uri: DocumentUri): void {
+    if (shown.includes(uri) || this.arrangement.get().sheets.length === 0) {
+      this.followWindow();
+    }
+  }
+
+  private forget(uri: DocumentUri): void {
     this.find.sheetClosed(uri);
     this.session.forget(uri);
+    this.scrolledTo.delete(uri);
     this.forgetStatus(uri);
-    const { activeUri } = this.strip.get();
-    if (wasActive && activeUri !== undefined && this.stage.isOverview) {
-      this.activateSheet(activeUri);
-    } else if (wasActive && activeUri !== undefined) {
-      this.goTo(activeUri);
-      this.focusText(activeUri);
-    }
   }
 
   private letGoOf(uri: DocumentUri): void {
-    if (!hasNoText(uri)) {
-      this.find.sheetClosed(uri);
-      this.session.forget(uri);
-      this.forgetStatus(uri);
+    this.forget(uri);
+    if (uri.startsWith("untitled:")) {
+      void this.attempt(() => this.bridge.closeBuffer({ uri }));
+    } else if (!hasNoText(uri)) {
       void this.bridge.leaveBuffer({ uri }).catch(() => undefined);
     }
   }
 
   private fileStatusChanged(status: FileStatus): void {
     this.fileStatus.set(new Map(this.fileStatus.get()).set(status.uri, status));
-    if (status.dirty || status.hasDiskConflict) {
-      this.keepSheet(status.uri);
-    }
   }
 
   private forgetStatus(uri: DocumentUri): void {
@@ -1043,12 +1163,17 @@ export class DeskWindow {
     };
     this.glass.entryMoved(move);
     this.find.entryMoved(move);
-    this.ownStrip = this.ownStrip && stripAfterMove(this.ownStrip, move);
-    this.earlier = this.earlier.map(({ strip, movedUri }) => ({
-      strip: stripAfterMove(strip, move),
-      movedUri: uriAfterMove(movedUri, move),
-    }));
-    flushSync(() => this.strip.set(stripAfterMove(this.strip.get(), move)));
+    const follow = (uri: DocumentUri | undefined): DocumentUri | undefined =>
+      uri && uriAfterMove(uri, move);
+    this.scrolledTo = new Map(
+      [...this.scrolledTo].map(([uri, tops]) => [uriAfterMove(uri, move), tops]),
+    );
+    this.currentUri = follow(this.currentUri);
+    this.previousUri = follow(this.previousUri);
+    this.stashSearch.patch({ pickedUri: follow(this.stashSearch.get().pickedUri) });
+    this.ownArrangement = this.ownArrangement && arrangementAfterMove(this.ownArrangement, move);
+    this.earlier = this.earlier.map((earlier) => arrangementAfterMove(earlier, move));
+    flushSync(() => this.arrangement.set(arrangementAfterMove(this.arrangement.get(), move)));
     this.stage.relayout();
     this.tree.entryMoved(move);
     if (isTyping) {
@@ -1059,12 +1184,12 @@ export class DeskWindow {
   private entryDeleted(entryUri: DocumentUri): void {
     const isGone = ({ uri }: Sheet): boolean =>
       (uri === entryUri || isInFolder(uri, entryUri)) && !this.fileStatus.get().get(uri)?.dirty;
-    for (const { uri } of this.strip.get().sheets.filter(isGone)) {
-      this.removeSheet(uri);
+    for (const { uri } of this.arrangement.get().sheets.filter(isGone)) {
+      this.loseSheet(uri);
     }
-    this.ownStrip = this.ownStrip?.sheets
+    this.ownArrangement = this.ownArrangement?.sheets
       .filter(isGone)
-      .reduce((strip, { uri }) => closeSheet(strip, uri), this.ownStrip);
+      .reduce((own, { uri }) => closeSheet(own, uri), this.ownArrangement);
   }
 
   private scenesFollow(uri: DocumentUri, change: ChangeSet | undefined): void {
@@ -1089,26 +1214,28 @@ export class DeskWindow {
     void this.attempt(() => this.switchToFolder(folder));
   }
 
-  private saveStripSoon(): void {
+  private saveArrangementSoon(): void {
     if (this.saveTimer === undefined && this.state.get().isReady) {
       this.saveTimer = setTimeout(() => {
-        void this.saveStripNow();
-      }, SAVE_STRIP_AFTER_MS);
+        void this.saveArrangementNow();
+      }, SAVE_AFTER_MS);
     }
   }
 
-  async saveStripNow(): Promise<void> {
+  async saveArrangementNow(): Promise<void> {
     clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
     const { folder, isReady, authorityLost } = this.state.get();
     if (!isReady || authorityLost || this.isSwitchingFolder) {
       return;
     }
-    const { sheets, activeUri } = this.ownStrip ?? this.strip.get();
+    const { sheets, shown, share, activeUri } = this.ownArrangement ?? this.arrangement.get();
     await this.bridge
-      .saveStrip({
+      .saveArrangement({
         folderId: folder?.folderId ?? null,
         sheets,
+        shown,
+        share,
         activeUri,
         drafts: this.glass.state.get().drafts,
       })

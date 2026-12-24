@@ -1,0 +1,101 @@
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { useArrangement, useDesk, useGlass, useStage } from "../app/desk-context.ts";
+import { Pointers } from "../glass/Pointers.tsx";
+import { fileNameOf } from "../shared/file-names.ts";
+import { bindDeskGestures } from "./desk-gestures.ts";
+import { SheetCard } from "./SheetCard.tsx";
+import { StashBack, StashEdge, StashFront } from "./Stash.tsx";
+import { putAt, useOnFrame } from "./use-on-frame.ts";
+
+export function DeskView({ children }: { readonly children?: ReactNode }): ReactNode {
+  const desk = useDesk();
+  const viewport = useRef<HTMLDivElement>(null);
+  const world = useRef<HTMLDivElement>(null);
+  const sheets = useArrangement((arrangement) => arrangement.sheets);
+  const isStashOpen = useStage((stage) => stage.isStashOpen);
+  const isCloseUp = useStage((stage) => stage.closeUp !== undefined);
+  const isShareCaught = useStage((stage) => stage.isShareCaught);
+  const dropping = useStage((stage) => stage.dropping);
+  const tool = useGlass((glass) => glass.tool);
+  const inStableOrder = useMemo(
+    () => sheets.toSorted((left, right) => (left.uri < right.uri ? -1 : 1)),
+    [sheets],
+  );
+
+  useLayoutEffect(() => {
+    if (!viewport.current || !world.current) {
+      return undefined;
+    }
+    const detach = desk.stage.attach(viewport.current, world.current);
+    const stopGestures = bindDeskGestures(viewport.current, desk);
+    return () => {
+      stopGestures();
+      detach();
+    };
+  }, [desk]);
+
+  return (
+    <main
+      ref={viewport}
+      className="desk"
+      aria-label="Open files"
+      data-desk
+      data-stash-open={isStashOpen || undefined}
+      data-close-up={isCloseUp || undefined}
+      data-dropping={dropping}
+      data-share-caught={isShareCaught || undefined}
+      data-tool={tool}
+    >
+      <StashBack />
+      <DropMarks />
+      <div ref={world} className="world">
+        {inStableOrder.map((sheet) => (
+          <SheetCard key={sheet.uri} sheet={sheet} />
+        ))}
+      </div>
+      <StashFront />
+      <Pointers />
+      <StashEdge />
+      <NewSheetInHand />
+      {children}
+    </main>
+  );
+}
+
+function DropMarks(): ReactNode {
+  const { stage } = useDesk();
+  const home = useRef<HTMLDivElement>(null);
+  const mark = useRef<HTMLDivElement>(null);
+  useOnFrame(() => {
+    const marks = stage.dropMarks();
+    putAt(home.current, marks.home);
+    putAt(mark.current, marks.mark);
+  });
+  return (
+    <div aria-hidden="true">
+      <div ref={home} className="drop-home" hidden />
+      <div ref={mark} className="drop-mark" hidden />
+    </div>
+  );
+}
+
+function NewSheetInHand(): ReactNode {
+  const { stage } = useDesk();
+  const uri = useStage(({ heldUri, isHeldNew, dropping }) =>
+    isHeldNew || dropping === "off" ? heldUri : undefined,
+  );
+  const card = useRef<HTMLDivElement>(null);
+  useOnFrame(() => {
+    const point = stage.handPoint();
+    const desk = card.current?.parentElement?.getBoundingClientRect();
+    if (card.current && point && desk) {
+      const { left, top } = desk;
+      card.current.style.transform = `translate(${left + point.x}px, ${top + point.y}px)`;
+    }
+  });
+  return (
+    <div ref={card} className="sheet-at-hand" hidden={uri === undefined} aria-hidden="true">
+      {uri !== undefined && fileNameOf(uri)}
+    </div>
+  );
+}

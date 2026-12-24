@@ -17,7 +17,7 @@ interface PointerToShow {
 }
 
 function textPane(desk: DeskWindow, place: Pick<Place, "uri">): [Pane, TextGrid] | undefined {
-  const pane = desk.panes.at(place.uri, "text");
+  const pane = desk.stage.isReadable(place.uri) ? desk.panes.at(place.uri, "text") : undefined;
   const grid = pane?.grid();
   return pane && grid ? [pane, grid] : undefined;
 }

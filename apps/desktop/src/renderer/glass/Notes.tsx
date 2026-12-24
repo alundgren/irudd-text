@@ -1,12 +1,12 @@
 import type { Answer, Mark, Question } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
 import { Fragment, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
-import { useDesk, useDeskState, useGlass, useStrip } from "../app/desk-context.ts";
+import { useDesk, useDeskState, useGlass, useArrangement } from "../app/desk-context.ts";
 import { InlineContent, type PageLinks } from "../preview/InlineContent.tsx";
 import { MarkdownPage } from "../preview/MarkdownPage.tsx";
 import { parseInline } from "../preview/markdown/inline.ts";
 import { Icon } from "../shared/Icon.tsx";
-import { sheetAt } from "../strip/strip-model.ts";
+import { sheetAt } from "../sheets/arrangement.ts";
 import { AnswerPicture } from "./AnswerPicture.tsx";
 import { markAnswered, sheetOfAnswer } from "./glass.ts";
 import { stackNotes } from "./mark-geometry.ts";
@@ -134,7 +134,7 @@ export function SceneNote({ uri }: { readonly uri: DocumentUri }): ReactNode {
 export function Notes({ uri }: { readonly uri: DocumentUri }): ReactNode {
   const desk = useDesk();
   const notes = useNotes(uri);
-  const view = useStrip((strip) => sheetAt(strip, uri)?.view);
+  const view = useArrangement((arrangement) => sheetAt(arrangement, uri)?.view);
   const elements = useRef(new Map<string, HTMLElement>());
   const leaders = useRef(new Map<string, SVGPathElement>());
   const column = useRef<HTMLDivElement>(null);
@@ -143,8 +143,8 @@ export function Notes({ uri }: { readonly uri: DocumentUri }): ReactNode {
     let seenTimer: ReturnType<typeof setTimeout> | undefined;
     const markSeen = (): void => {
       seenTimer = undefined;
-      const viewport = document.querySelector("[data-strip]")?.getBoundingClientRect();
-      if (!viewport || desk.stage.isOverview || document.hidden) {
+      const viewport = document.querySelector("[data-desk]")?.getBoundingClientRect();
+      if (!viewport || !desk.stage.isReadable(uri) || document.hidden) {
         return;
       }
       const seen = notes.flatMap(({ key, answerId }) => {

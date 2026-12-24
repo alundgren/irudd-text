@@ -1,17 +1,14 @@
 import type { DocumentUri } from "@irudd-text/core";
 import type { DeskWindow } from "../app/desk-window.ts";
 import { carrySheet, pickUpSheet } from "./hand-gestures.ts";
+import { LINE_SCROLL_PIXELS, msUntilOver } from "./wheel-steps.ts";
 
 const DRAG_STARTS_AFTER = 4;
-const LINE_SCROLL_PIXELS = 30;
-const BARELY_SHOWN = 90;
-const STILL_BEFORE_LETTING_GO_MS = 90;
-const TICKS_PER_WHEEL_STEP = 120;
-const TOUCHPAD_TICKS_PER_PIXEL = 3;
 const LEFT_BUTTON = 0;
 const MIDDLE_BUTTON = 1;
+const CONTROLS = "button, input, textarea, [role='radiogroup'], [role='menu']";
 
-type Held = "sheet" | "desk" | "edge" | "page";
+type Held = "sheet" | "middle" | "page";
 
 interface Press {
   readonly held: Held;
@@ -21,22 +18,12 @@ interface Press {
   readonly sheetUri: DocumentUri | undefined;
   lastX: number;
   lastY: number;
-  lastAt: number;
   isDragging: boolean;
 }
 
 function sheetUriAt(target: Element): DocumentUri | undefined {
   const sheet = target.closest<HTMLElement>("[data-sheet]");
   return sheet?.dataset["sheet"] as DocumentUri | undefined;
-}
-
-function canScrollSideways(target: Element, distance: number): boolean {
-  const scroller = target.closest<HTMLElement>("[data-scrolls]");
-  if (!scroller) {
-    return false;
-  }
-  const room = scroller.scrollWidth - scroller.clientWidth;
-  return distance > 0 ? scroller.scrollLeft < room - 1 : scroller.scrollLeft > 0;
 }
 
 interface Turn {
@@ -64,26 +51,14 @@ function scrollCloseUp(desk: DeskWindow, across: number, down: number): void {
   }
 }
 
-export function isMouseWheelStep(
-  event: Pick<WheelEvent, "deltaMode" | "deltaX" | "deltaY"> & {
-    readonly wheelDeltaX?: number;
-    readonly wheelDeltaY?: number;
-  },
-): boolean {
-  if (event.deltaMode !== 0) {
-    return true;
-  }
-  const isAcross = Math.abs(event.deltaX) > Math.abs(event.deltaY);
-  const pixels = isAcross ? event.deltaX : event.deltaY;
-  const ticks = (isAcross ? event.wheelDeltaX : event.wheelDeltaY) ?? 0;
-  const isTouchpadRatio = ticks === -TOUCHPAD_TICKS_PER_PIXEL * pixels;
-  return ticks !== 0 && ticks % TICKS_PER_WHEEL_STEP === 0 && !isTouchpadRatio;
-}
-
-export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () => void {
+export function bindDeskGestures(viewport: HTMLElement, desk: DeskWindow): () => void {
   const { stage } = desk;
   let press: Press | undefined;
   let justDragged = false;
+  let swipe: { readonly uri: DocumentUri | undefined; readonly lastAt: number } = {
+    uri: undefined,
+    lastAt: -Infinity,
+  };
 
   const pressStarts = (event: PointerEvent): Held | undefined => {
     const target = event.target as Element;
@@ -91,23 +66,17 @@ export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () =
       const isOnPicture = event.button === LEFT_BUTTON && target.closest("[data-grab]") !== null;
       return isOnPicture || event.button === MIDDLE_BUTTON ? "page" : undefined;
     }
-    if (event.button === MIDDLE_BUTTON) {
-      return "desk";
-    }
-    if (event.button !== LEFT_BUTTON || target.closest("[data-over-desk]")) {
+    const isOnSheet = target.closest("[data-over-desk]") === null && sheetUriAt(target);
+    if (event.button !== LEFT_BUTTON || !isOnSheet) {
       return undefined;
     }
     if (target.closest("[data-sheet-edge]")) {
-      return "edge";
+      return "middle";
     }
-    if (sheetUriAt(target) === undefined) {
-      return "desk";
+    if (target.closest(CONTROLS)) {
+      return undefined;
     }
-    const isOnControl = target.closest("button, input, textarea, [role='radiogroup']") !== null;
-    if (stage.isOverview) {
-      return "sheet";
-    }
-    return target.closest("[data-sheet-handle]") && !isOnControl ? "sheet" : undefined;
+    return stage.isStashOpen || target.closest("[data-sheet-handle]") ? "sheet" : undefined;
   };
 
   const onPointerDown = (event: PointerEvent): void => {
@@ -121,18 +90,13 @@ export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () =
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
-      sheetUri:
-        kind === "sheet" || kind === "edge" ? sheetUriAt(event.target as Element) : undefined,
+      sheetUri: kind === "page" ? undefined : sheetUriAt(event.target as Element),
       lastX: event.clientX,
       lastY: event.clientY,
-      lastAt: event.timeStamp,
       isDragging: false,
     };
     if (kind !== "sheet") {
       event.preventDefault();
-    }
-    if (kind === "desk") {
-      stage.grabDesk();
     }
   };
 
@@ -145,14 +109,12 @@ export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () =
     if (sheetUri === undefined) {
       return;
     }
-    if (held === "edge") {
-      desk.activateSheet(sheetUri);
-      stage.startWidening(sheetUri, startX);
+    if (held === "middle") {
+      stage.startSharing(startX);
       return;
     }
-    const bounds = (event.target as Element)
-      .closest("[data-strip]")
-      ?.querySelector(`[data-sheet="${CSS.escape(sheetUri)}"]`)
+    const bounds = viewport
+      .querySelector(`[data-sheet="${CSS.escape(sheetUri)}"]`)
       ?.getBoundingClientRect();
     const partOf = (at: number, from = 0, size = 1): number =>
       Math.max(0, Math.min(1, (at - from) / size));
@@ -174,33 +136,27 @@ export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () =
       press.isDragging = true;
       startDragging(press, event);
     }
-    if (press.held === "edge") {
-      stage.widenTo(event.clientX);
+    if (press.held === "middle") {
+      stage.shareTo(event.clientX);
     } else if (press.held === "page") {
       scrollCloseUp(desk, press.lastX - event.clientX, press.lastY - event.clientY);
-    } else if (press.held === "desk") {
-      const seconds = (event.timeStamp - press.lastAt) / 1_000;
-      stage.dragDesk(event.clientX - press.lastX, event.clientY - press.lastY, seconds);
     } else {
       carrySheet(desk, event);
     }
     press.lastX = event.clientX;
     press.lastY = event.clientY;
-    press.lastAt = event.timeStamp;
   };
 
   const onPointerEnd = (event: PointerEvent): void => {
     if (!press || event.pointerId !== press.pointerId) {
       return;
     }
-    const { held, isDragging, lastAt } = press;
+    const { held, isDragging } = press;
     press = undefined;
     delete viewport.dataset["dragging"];
     justDragged = isDragging;
-    if (held === "desk") {
-      stage.releaseDesk(isDragging && event.timeStamp - lastAt < STILL_BEFORE_LETTING_GO_MS);
-    } else if (isDragging && held === "edge") {
-      stage.stopWidening();
+    if (isDragging && held === "middle") {
+      stage.stopSharing();
     } else if (isDragging && held === "sheet") {
       if (event.type === "pointercancel") {
         stage.putBack();
@@ -218,16 +174,19 @@ export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () =
       return;
     }
     const target = event.target as Element;
-    const uri = target.closest("[data-over-desk]") ? undefined : sheetUriAt(target);
-    if (uri === undefined || target.closest("button") !== null) {
-      return;
+    const isOnControl = target.closest(`${CONTROLS}, [data-over-desk]`) !== null;
+    const uri = sheetUriAt(target);
+    if (stage.isStashOpen && !isOnControl && uri !== undefined) {
+      desk.takeDown(uri);
     }
-    if (stage.isOverview) {
-      desk.activateSheet(uri);
-      stage.showUpClose(uri, event.clientX, event.clientY);
-      desk.focusText(uri);
-    } else if (stage.shownWidthOf(uri) < BARELY_SHOWN) {
-      stage.show(uri);
+  };
+
+  const onDoubleClick = (event: MouseEvent): void => {
+    const target = event.target as Element;
+    const uri = target.closest("[data-sheet-handle]") ? sheetUriAt(target) : undefined;
+    const isOnControl = target.closest(CONTROLS) !== null;
+    if (uri !== undefined && !isOnControl && stage.isReadable(uri)) {
+      desk.stashBy("double_click", uri);
     }
   };
 
@@ -239,20 +198,44 @@ export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () =
     }
   };
 
-  const moves = (event: WheelEvent, { across, down, isAcross }: Turn): boolean => {
+  const pullStartsOn = (event: WheelEvent, { isAcross }: Turn): DocumentUri | undefined => {
     const target = event.target as Element;
+    const { stashGesture } = desk.state.get().settings;
+    const isOnTopEdge = target.closest("[data-sheet-handle]") !== null;
+    const isMeant =
+      (stashGesture === "swipe_anywhere" && event.altKey) ||
+      (stashGesture === "swipe_top_edge" && isOnTopEdge && !isAcross);
+    const uri = isMeant ? sheetUriAt(target) : undefined;
+    return uri !== undefined && stage.isReadable(uri) ? uri : undefined;
+  };
+
+  const pullsUp = (event: WheelEvent, turn: Turn): boolean => {
+    const isSameSwipe = event.timeStamp - swipe.lastAt <= msUntilOver(event);
+    const uri = isSameSwipe ? swipe.uri : pullStartsOn(event, turn);
+    swipe = { uri, lastAt: event.timeStamp };
+    if (uri === undefined) {
+      return false;
+    }
+    stage.pullUp(uri, event, event.timeStamp);
+    return true;
+  };
+
+  const moves = (event: WheelEvent, turn: Turn): boolean => {
+    const { across, down, isAcross } = turn;
     const distance = across === 0 ? down : across;
     if (stage.view.get().closeUp) {
       const [x, y] = isAcross ? [distance, 0] : [0, down];
       const left = stage.moveCloseUp(x, y);
       return left.x !== x || left.y !== y;
     }
-    const isOverPage = !stage.isOverview && target.closest("[data-pane]");
-    if (isOverPage && (!isAcross || canScrollSideways(target, distance))) {
-      return false;
+    if (pullsUp(event, turn)) {
+      return true;
     }
-    stage.scrollSideways(distance, event.timeStamp, isMouseWheelStep(event));
-    return true;
+    if (stage.isStashOpen) {
+      stage.scrollStash(distance);
+      return true;
+    }
+    return false;
   };
 
   const onWheel = (event: WheelEvent): void => {
@@ -273,6 +256,7 @@ export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () =
   window.addEventListener("pointerup", onPointerEnd);
   window.addEventListener("pointercancel", onPointerEnd);
   viewport.addEventListener("click", onClick, true);
+  viewport.addEventListener("dblclick", onDoubleClick);
   viewport.addEventListener("wheel", onWheel, { passive: false });
   return () => {
     viewport.removeEventListener("pointerdown", onPointerDown);
@@ -280,6 +264,7 @@ export function bindStripGestures(viewport: HTMLElement, desk: DeskWindow): () =
     window.removeEventListener("pointerup", onPointerEnd);
     window.removeEventListener("pointercancel", onPointerEnd);
     viewport.removeEventListener("click", onClick, true);
+    viewport.removeEventListener("dblclick", onDoubleClick);
     viewport.removeEventListener("wheel", onWheel);
   };
 }

@@ -10,7 +10,7 @@ import {
   moveQuestion,
   moveScene,
   sceneTouches,
-  stripAfterMove,
+  arrangementAfterMove,
   type DocumentUri,
   type FileMove,
   type MovePlace,
@@ -36,7 +36,7 @@ import type {
   Question,
   QuestionForAgent,
   Scene,
-  Strip,
+  SavedArrangement,
   WindowSettings,
 } from "./desk-schemas.ts";
 
@@ -56,7 +56,7 @@ export interface DeskState {
   readonly settings: WindowSettings | null;
   readonly folder: PersistedFolderRecord | null;
   readonly recentFolders: readonly PersistedFolderRecord[];
-  readonly strip: Strip | null;
+  readonly arrangement: SavedArrangement | null;
   readonly questions: readonly Question[];
   readonly scenes: readonly Scene[];
   readonly presence: AgentPresence;
@@ -79,7 +79,7 @@ export class Desk {
   private readonly claims = new Map<string, string>();
   private readonly listening: AgentsListening<string>;
   private scenes: readonly Scene[] = [];
-  private strip: Strip | undefined;
+  private arrangement: SavedArrangement | undefined;
   private readonly movedSinceSaved = new Set<string>();
 
   constructor(options: DeskOptions) {
@@ -96,8 +96,8 @@ export class Desk {
     }
   }
 
-  get currentStrip(): Strip | undefined {
-    return this.strip;
+  get currentArrangement(): SavedArrangement | undefined {
+    return this.arrangement;
   }
 
   load(): DeskState {
@@ -108,27 +108,27 @@ export class Desk {
       settings: this.options.store.loadSettings() ?? null,
       folder: folder ?? null,
       recentFolders: [...folders].sort((left, right) => right.openedAtMs - left.openedAtMs),
-      strip: this.loadStrip(folder?.folderId ?? null),
+      arrangement: this.loadArrangement(folder?.folderId ?? null),
       questions: [...this.questions.values()],
       scenes: this.scenes,
       presence: this.listening.presence,
     };
   }
 
-  loadStrip(folderId: string | null): Strip | null {
-    const stored = this.options.store.loadStrip(folderId);
-    this.strip = stored ?? { folderId, sheets: [], drafts: [] };
+  loadArrangement(folderId: string | null): SavedArrangement | null {
+    const stored = this.options.store.loadArrangement(folderId);
+    this.arrangement = stored ?? { folderId, sheets: [], shown: [], share: 0.5, drafts: [] };
     return stored ?? null;
   }
 
   folderOpened(folderId: string): void {
     this.options.store.saveLastFolderId(folderId);
-    this.loadStrip(folderId);
+    this.loadArrangement(folderId);
   }
 
-  saveStrip(strip: Strip): void {
-    this.strip = strip;
-    this.options.store.saveStrip(strip);
+  saveArrangement(arrangement: SavedArrangement): void {
+    this.arrangement = arrangement;
+    this.options.store.saveArrangement(arrangement);
   }
 
   saveSettings(settings: WindowSettings): void {
@@ -336,11 +336,13 @@ export class Desk {
       }
     }
     this.scenes = this.scenes.map((scene) => moveScene(scene, follow));
-    for (const strip of this.options.store.listStrips()) {
-      const drafts = strip.drafts.map((mark) => moveMark(mark, follow));
-      this.options.store.saveStrip({ ...stripAfterMove(strip, move), drafts });
+    for (const arrangement of this.options.store.listArrangements()) {
+      const drafts = arrangement.drafts.map((mark) => moveMark(mark, follow));
+      this.options.store.saveArrangement({ ...arrangementAfterMove(arrangement, move), drafts });
     }
-    this.strip = this.strip && (this.options.store.loadStrip(this.strip.folderId) ?? this.strip);
+    this.arrangement =
+      this.arrangement &&
+      (this.options.store.loadArrangement(this.arrangement.folderId) ?? this.arrangement);
   }
 
   saveMovedPlaces(uri: DocumentUri): void {

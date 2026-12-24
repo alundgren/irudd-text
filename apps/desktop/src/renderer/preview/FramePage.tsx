@@ -10,14 +10,15 @@ import {
   type ReactNode,
 } from "react";
 import { stepBack } from "../app/commands.ts";
-import { useDesk, useGlass, useStage } from "../app/desk-context.ts";
+import { useDesk, useDeskState, useGlass, useStage } from "../app/desk-context.ts";
 import { fileNameOf } from "../shared/file-names.ts";
 import { bindDrawing, type AboutDrawing } from "../glass/drawing.ts";
 import { MarkLayer } from "../glass/MarkLayer.tsx";
 import { placeInBox, placeShape, type PlacedMark } from "../glass/mark-geometry.ts";
 import { type Pane } from "../glass/panes.ts";
 import { drawnScaleOf } from "@irudd-text/editor-view";
-import type { Box } from "../strip/stage.ts";
+import type { Box } from "../sheets/window-layout.ts";
+import type { WheelStep } from "../sheets/wheel-steps.ts";
 import { usePreviewUrl } from "./use-preview-url.ts";
 
 const DESCRIBE_WITHIN_MS = 250;
@@ -40,6 +41,7 @@ type FrameMessage =
   | { readonly kind: "place"; readonly scrollLeft: number; readonly scrollTop: number }
   | { readonly kind: "zoom"; readonly deltaY: number; readonly x: number; readonly y: number }
   | { readonly kind: "wheel"; readonly deltaX: number; readonly deltaY: number }
+  | (Required<WheelStep> & { readonly kind: "pull" })
   | { readonly kind: "boxes"; readonly boxes: readonly BoxOfElement[] }
   | { readonly kind: "link"; readonly url: string }
   | { readonly kind: "touched" }
@@ -73,6 +75,7 @@ function readFrameMessage(data: unknown): FrameMessage | undefined {
       hasNumbers(message, ["deltaY", "x", "y"]) &&
       Math.abs(Number(message["deltaY"])) <= MOST_ZOOM_PIXELS,
     wheel: hasNumbers(message, ["deltaX", "deltaY"]),
+    pull: hasNumbers(message, ["deltaMode", "deltaX", "deltaY", "wheelDeltaX", "wheelDeltaY"]),
     boxes: Array.isArray(message["boxes"]) && message["boxes"].every(isBoxOfElement),
     link: isShortText(message["url"], LONGEST_LINK) && LINK_START.test(message["url"]),
     touched: true,
@@ -109,6 +112,7 @@ export function FramePage({ uri }: { readonly uri: DocumentUri }): ReactNode {
   const paths = usePathsOfMarks(uri);
   const isCloseUp = useStage(({ closeUp }) => closeUp?.uri === uri);
   const isZoomed = useStage(({ closeUp }) => closeUp?.uri === uri && closeUp.zoom > 1);
+  const takesPulls = useDeskState((state) => state.settings.stashGesture === "swipe_anywhere");
   const [width, setWidth] = useState(0);
   const [shift, setShift] = useState<Point>({ x: 0, y: 0 });
 
@@ -134,11 +138,12 @@ export function FramePage({ uri }: { readonly uri: DocumentUri }): ReactNode {
       const page = frameElement?.contentWindow;
       page?.postMessage({ kind: "follow", paths }, "*");
       page?.postMessage({ kind: "closeUp", closeUp: { isOn: isCloseUp, isZoomed } }, "*");
+      page?.postMessage({ kind: "pulls", isTaken: takesPulls && !isCloseUp }, "*");
     };
     tellPage();
     frameElement?.addEventListener("load", tellPage);
     return () => frameElement?.removeEventListener("load", tellPage);
-  }, [isCloseUp, isZoomed, paths]);
+  }, [isCloseUp, isZoomed, paths, takesPulls]);
 
   useLayoutEffect(() => {
     const element = holder.current;
@@ -189,7 +194,6 @@ export function FramePage({ uri }: { readonly uri: DocumentUri }): ReactNode {
       topOfOffset: () => undefined,
       lineAtTop: () => undefined,
       topOfLine: () => undefined,
-      contentHeight: () => 0,
     };
     const zoom = ({ deltaY, x, y }: Extract<FrameMessage, { kind: "zoom" }>): void => {
       if (desk.stage.view.get().closeUp) {
@@ -231,6 +235,11 @@ export function FramePage({ uri }: { readonly uri: DocumentUri }): ReactNode {
         case "wheel":
           if (frame.current?.matches(":hover")) {
             scroll(message.deltaX, message.deltaY);
+          }
+          return;
+        case "pull":
+          if (frame.current?.matches(":hover")) {
+            desk.stage.pullUp(uri, message, performance.now());
           }
           return;
         case "boxes":

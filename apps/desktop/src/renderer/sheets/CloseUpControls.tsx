@@ -24,7 +24,7 @@ function ZoomControls({ zoom }: { readonly zoom: number }): ReactNode {
       <Button
         className="quiet"
         aria-label={`${percent}, back to 100 %`}
-        title={`Back to 100 %  ${shortcutText("normalView")}`}
+        title={`Back to 100 %  ${shortcutText("backToFiles")}`}
         disabled={zoom === 1}
         onClick={() => stage.zoomCloseUpTo(1)}
       >

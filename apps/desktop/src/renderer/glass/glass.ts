@@ -10,8 +10,8 @@ import {
 } from "@irudd-text/core";
 import type { DesktopBridge, PictureArea } from "../../ipc.contract.ts";
 import { Store } from "../shared/store.ts";
-import { PAGE_WIDTH } from "../strip/strip-layout.ts";
-import type { Box } from "../strip/stage.ts";
+import { PAGE_WIDTH } from "../sheets/window-layout.ts";
+import type { Box } from "../sheets/window-layout.ts";
 import {
   anchorAt,
   pointsInBox,
@@ -54,7 +54,6 @@ export interface FinishedDrawing {
 export interface GlassOptions {
   readonly bridge: DesktopBridge;
   readonly folderId: () => string | null;
-  readonly onMarked: (uri: DocumentUri) => void;
   readonly onMarksChanged: () => void;
   readonly areasToPicture: (uris: ReadonlySet<DocumentUri>) => Promise<readonly PictureArea[]>;
   readonly reportProblem: (problem: string) => void;
@@ -87,6 +86,10 @@ export class Glass {
     this.state.patch({ drafts, questions });
   }
 
+  hasUnsentMarksOn(uri: DocumentUri): boolean {
+    return this.state.get().drafts.some((mark) => touchesFile(mark, uri));
+  }
+
   replaceDrafts(drafts: readonly Mark[]): void {
     this.state.patch({ drafts, writingMarkId: undefined });
   }
@@ -112,7 +115,6 @@ export class Glass {
       drafts: [...drafts, mark],
       writingMarkId: needsWords ? mark.markId : undefined,
     });
-    this.options.onMarked(drawing.uri);
     this.options.onMarksChanged();
   }
 

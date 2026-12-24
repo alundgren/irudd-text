@@ -248,6 +248,6 @@
   pointer-events: auto;
 }
 
-.strip[data-dragging] iframe {
+.desk[data-dragging] iframe {
   pointer-events: none;
 }

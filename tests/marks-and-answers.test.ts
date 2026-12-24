@@ -268,17 +268,19 @@ describe("sending marks to an agent", () => {
 });
 
 describe("an agent showing files", () => {
-  it("shows its own strip and keeps the user's to go back to", async () => {
+  it("lays out its own files and keeps the user's to go back to", async () => {
     const { uri } = await human.call("openFile", { path: filePath });
-    const strip = {
+    const arrangement = {
       folderId: null,
-      sheets: [{ uri, view: "text", loose: false }],
+      sheets: [{ uri, view: "text", stashed: true }],
+      shown: [uri],
+      share: 0.5,
       activeUri: uri,
       drafts: [],
     } as const;
-    await human.call("saveStrip", strip);
+    await human.call("saveArrangement", arrangement);
 
-    await callTool(mcp, "strip_show", {
+    await callTool(mcp, "files_show", {
       title: "How they connect",
       sheets: [{ filePath: otherPath, note: "Starts here" }],
       pointers: [
@@ -287,7 +289,7 @@ describe("an agent showing files", () => {
     });
 
     const desk = await human.call("loadDesk", {});
-    expect(desk.strip).toEqual(strip);
+    expect(desk.arrangement).toEqual(arrangement);
     expect(desk.scenes[0]).toMatchObject({ title: "How they connect", agentName: "Test Agent" });
     expect(desk.scenes[0]?.sheets.map((sheet) => sheet.place.quote)).toEqual(["one", "gamma"]);
     expect(desk.scenes[0]?.pointers[0]).toMatchObject({ label: "calls", from: { quote: "two" } });
@@ -304,7 +306,7 @@ describe("an agent showing files", () => {
   });
 });
 
-describe("files leaving the strip", () => {
+describe("files that are closed", () => {
   it("closes a clean file nobody uses, and keeps unsaved work and files an agent uses", async () => {
     const { uri } = await human.call("openFile", { path: filePath });
     await human.call("leaveBuffer", { uri });
@@ -316,7 +318,7 @@ describe("files leaving the strip", () => {
   });
 
   it("keeps a file open that an agent laid out", async () => {
-    await callTool(mcp, "strip_show", { title: "One", sheets: [{ filePath }], pointers: [] });
+    await callTool(mcp, "files_show", { title: "One", sheets: [{ filePath }], pointers: [] });
     const { uri } = await human.call("openFile", { path: filePath, activate: false });
     await human.call("leaveBuffer", { uri });
     expect(await human.call("getBufferSnapshot", { uri })).not.toBeNull();

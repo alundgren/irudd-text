@@ -15,7 +15,6 @@ export interface Pane {
   readonly topOfOffset: (offset: number) => number | undefined;
   readonly lineAtTop: () => number | undefined;
   readonly topOfLine: (line: number) => number | undefined;
-  readonly contentHeight: () => number;
 }
 
 export class Panes {
@@ -37,13 +36,6 @@ export class Panes {
   under(clientX: number, clientY: number): Pane | undefined {
     const element = document.elementFromPoint(clientX, clientY);
     return element ? [...this.panes].find((pane) => pane.element.contains(element)) : undefined;
-  }
-
-  containing(clientX: number, clientY: number): Pane | undefined {
-    return [...this.panes].find((pane) => {
-      const { left, right, top, bottom } = pane.element.getBoundingClientRect();
-      return clientX >= left && clientX <= right && clientY >= top && clientY <= bottom;
-    });
   }
 
   onMoved(listener: () => void): () => void {

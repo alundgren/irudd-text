@@ -191,7 +191,7 @@
 
 .notices {
   position: absolute;
-  top: 14px;
+  top: 62px;
   right: 16px;
   display: grid;
   justify-items: end;
@@ -200,7 +200,7 @@
   z-index: 6;
 }
 
-.strip:has(.composer[data-sending]) .notices {
+.desk:has(.composer[data-sending]) .notices {
   visibility: hidden;
 }
 
@@ -224,6 +224,10 @@
   flex-wrap: nowrap;
   max-width: calc(100vw - 40px);
   translate: -50%;
+}
+
+.desk[data-stash-open] .notice[data-scene] {
+  bottom: calc(var(--stash-bar-height) + 16px);
 }
 
 .notice p {

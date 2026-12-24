@@ -39,9 +39,9 @@ const MarksAnswerTool = Tool.make("marks_answer", {
   failure: McpToolFailureSchema,
 });
 
-const StripShowTool = Tool.make("strip_show", {
+const FilesShowTool = Tool.make("files_show", {
   description:
-    "Explain something that spans files by laying them side by side in the order you choose, with a note above each and arrows between lines in them. Use absolute paths and 1-based lines. It shows in the window right away, and the user can go back to their own strip or keep yours. Two sheets fill the window together; with more, two are in view at a time, so put the ones that belong together next to each other. Best with two to six sheets and few pointers.",
+    "Explain something that spans files with a note above each and arrows between lines in them. Use absolute paths and 1-based lines. It shows in the window right away: the first two files side by side, and the others in a stash of their own above them, in the order you choose. The user can go back to their own files or keep yours. Best with two files, at most six, and few pointers.",
   parameters: NewSceneSchema,
   success: Schema.Struct({ sceneId: Schema.String }),
   failure: McpToolFailureSchema,
@@ -59,7 +59,7 @@ const MarksWipeTool = Tool.make("marks_wipe", {
   failure: McpToolFailureSchema,
 });
 
-export const DESK_TOOLS = [MarksWaitTool, MarksAnswerTool, MarksWipeTool, StripShowTool] as const;
+export const DESK_TOOLS = [MarksWaitTool, MarksAnswerTool, MarksWipeTool, FilesShowTool] as const;
 
 export function introduceAgent(client: AuthorityIpcClient): Effect.Effect<void> {
   return Effect.gen(function* () {
@@ -144,7 +144,7 @@ export function createDeskHandlers(client: AuthorityIpcClient) {
         catch: toToolFailure,
       }),
 
-    strip_show: (scene: typeof NewSceneSchema.Type) =>
+    files_show: (scene: typeof NewSceneSchema.Type) =>
       introduceAgent(client).pipe(
         Effect.andThen(
           Effect.tryPromise({

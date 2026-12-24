@@ -33,6 +33,7 @@ interface SheetsAndPointers {
 
 interface Sheets {
   readonly sheets: readonly { readonly uri: DocumentUri }[];
+  readonly shown: readonly DocumentUri[];
   readonly activeUri?: DocumentUri | undefined;
 }
 
@@ -113,10 +114,15 @@ export function moveScene<Scene extends SheetsAndPointers>(scene: Scene, move: M
   };
 }
 
-export function stripAfterMove<Strip extends Sheets>(strip: Strip, move: FileMove): Strip {
+export function arrangementAfterMove<Arrangement extends Sheets>(
+  arrangement: Arrangement,
+  move: FileMove,
+): Arrangement {
+  const { sheets, shown, activeUri } = arrangement;
   return {
-    ...strip,
-    sheets: strip.sheets.map((sheet) => ({ ...sheet, uri: uriAfterMove(sheet.uri, move) })),
-    activeUri: strip.activeUri && uriAfterMove(strip.activeUri, move),
+    ...arrangement,
+    sheets: sheets.map((sheet) => ({ ...sheet, uri: uriAfterMove(sheet.uri, move) })),
+    shown: shown.map((uri) => uriAfterMove(uri, move)),
+    activeUri: activeUri && uriAfterMove(activeUri, move),
   };
 }

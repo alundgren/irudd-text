@@ -132,28 +132,34 @@ export const AgentPresenceSchema = Schema.Struct({
 
 export const SheetViewSchema = Schema.Literals(["text", "both", "preview"]);
 
-export const SheetWidthSchema = Schema.Union([Schema.Literals(["half", "window"]), Schema.Number]);
-
-export const StripSchema = Schema.Struct({
+export const ArrangementSchema = Schema.Struct({
   folderId: Schema.NullOr(Schema.String),
   sheets: Schema.Array(
     Schema.Struct({
       uri: DocumentUriSchema,
       view: SheetViewSchema,
-      loose: Schema.Boolean,
-      width: Schema.optional(SheetWidthSchema),
-      shareWithNext: Schema.optional(Schema.Number),
+      stashed: Schema.Boolean,
     }),
   ),
+  shown: Schema.Array(DocumentUriSchema),
+  share: Schema.Number,
   activeUri: Schema.optional(DocumentUriSchema),
   drafts: Schema.Array(MarkSchema),
 });
+
+export const StashGestureSchema = Schema.Literals([
+  "drag_only",
+  "swipe_top_edge",
+  "swipe_anywhere",
+  "double_click",
+]);
 
 export const WindowSettingsSchema = Schema.Struct({
   textSize: Schema.Number,
   calmMotion: Schema.Boolean,
   filesOpen: Schema.Boolean,
   filesWidth: Schema.optional(Schema.Number),
+  stashGesture: Schema.optional(StashGestureSchema),
 });
 
 export type Point = typeof PointSchema.Type;
@@ -171,6 +177,6 @@ export type NewScene = typeof NewSceneSchema.Type;
 export type Scene = typeof SceneSchema.Type;
 export type AgentPresence = typeof AgentPresenceSchema.Type;
 export type SheetView = typeof SheetViewSchema.Type;
-export type SheetWidth = typeof SheetWidthSchema.Type;
-export type Strip = typeof StripSchema.Type;
+export type StashGesture = typeof StashGestureSchema.Type;
+export type SavedArrangement = typeof ArrangementSchema.Type;
 export type WindowSettings = typeof WindowSettingsSchema.Type;

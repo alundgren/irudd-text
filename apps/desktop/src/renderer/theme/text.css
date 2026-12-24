@@ -47,7 +47,7 @@
   }
 }
 
-.strip:is([data-tool="box"], [data-tool="arrow"], [data-tool="line"], [data-tool="text"])
+.desk:is([data-tool="box"], [data-tool="arrow"], [data-tool="line"], [data-tool="text"])
   :is(.text-host, .page-pane, .page-pane *) {
   cursor: crosshair;
 }

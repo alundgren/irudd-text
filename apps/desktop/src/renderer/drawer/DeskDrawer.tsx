@@ -8,6 +8,7 @@ import {
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import type { ReactNode } from "react";
 import { useDesk, useDeskState } from "../app/desk-context.ts";
+import { useFocusAfterDialog } from "../app/focus-after-dialog.ts";
 import type { DrawerPage } from "@irudd-text/authority";
 import { Icon } from "../shared/Icon.tsx";
 import { AgentPage } from "./AgentPage.tsx";
@@ -27,6 +28,7 @@ const PAGES: readonly (readonly [DrawerPage, string, () => ReactNode])[] = [
 export function Drawer(): ReactNode {
   const desk = useDesk();
   const page = useDeskState((state) => state.drawerPage);
+  const focusAfter = useFocusAfterDialog(page !== undefined);
   return (
     <Dialog
       open={page !== undefined}
@@ -37,7 +39,7 @@ export function Drawer(): ReactNode {
       }}
     >
       <DialogBackdrop className="backdrop" />
-      <DialogContent className="drawer">
+      <DialogContent className="drawer" finalFocus={focusAfter}>
         <DialogTitle className="unseen">Drawer</DialogTitle>
         <Tabs
           value={page ?? "agent"}
