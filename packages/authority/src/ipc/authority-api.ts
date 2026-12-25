@@ -157,6 +157,13 @@ const SaveBufferResultSchema = Schema.Struct({
   error: Schema.optional(Schema.String),
 });
 
+export const RecoveryStatusSchema = Schema.Struct({
+  isProtected: Schema.Boolean,
+  wasDamaged: Schema.Boolean,
+  damagedCopyPath: Schema.optional(Schema.String),
+  problem: Schema.optional(Schema.String),
+});
+
 const EditorStateSnapshotSchema = Schema.Struct({
   folders: Schema.Array(FolderRecordSchema),
   buffers: Schema.Array(OpenBufferSummarySchema),
@@ -164,6 +171,7 @@ const EditorStateSnapshotSchema = Schema.Struct({
   windowAttached: Schema.Boolean,
   viewport: Schema.optional(ViewportSnapshotSchema),
   arrangement: Schema.optional(ArrangementSchema),
+  recovery: Schema.optional(RecoveryStatusSchema),
 });
 
 const DeskStateSchema = Schema.Struct({
@@ -230,6 +238,7 @@ export type BufferReadResult = typeof BufferReadResultSchema.Type;
 export type BufferEditOutcome = typeof BufferEditOutcomeSchema.Type;
 export type SaveBufferResult = typeof SaveBufferResultSchema.Type;
 export type EditorStateSnapshot = typeof EditorStateSnapshotSchema.Type;
+export type RecoveryStatus = typeof RecoveryStatusSchema.Type;
 export type UnsavedWork = typeof UnsavedWorkSchema.Type;
 export type FolderSearchParams = typeof FolderSearchParamsSchema.Type;
 export type FolderSearchResult = typeof FolderSearchResultSchema.Type;

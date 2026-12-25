@@ -97,6 +97,40 @@ function UpdateNotice(): ReactNode {
   );
 }
 
+function RecoveryNotices(): ReactNode {
+  const desk = useDesk();
+  const recovery = useDeskState((state) => state.recovery);
+  const damagedNoticeDismissed = useDeskState((state) => state.damagedNoticeDismissed);
+  return (
+    <>
+      {recovery.wasDamaged && !damagedNoticeDismissed && (
+        <Notice isProblem onHide={() => desk.state.patch({ damagedNoticeDismissed: true })}>
+          <div className="notice-body">
+            <p>
+              {recovery.damagedCopyPath
+                ? `The recovery file was damaged, so irudd-text started fresh. A copy was kept at ${recovery.damagedCopyPath}.`
+                : "The recovery file was damaged and could not be replaced. Nothing was deleted."}
+            </p>
+            {recovery.damagedCopyPath && (
+              <Button className="key" onClick={() => desk.copyText(recovery.damagedCopyPath!)}>
+                Copy path
+              </Button>
+            )}
+          </div>
+        </Notice>
+      )}
+      {!recovery.isProtected && (
+        <Notice isProblem>
+          <p>
+            Unsaved work is not being protected right now. Edits and saves still work — save your
+            files to keep changes.
+          </p>
+        </Notice>
+      )}
+    </>
+  );
+}
+
 export function Notices(): ReactNode {
   const desk = useDesk();
   const scenes = useDeskState((state) => state.scenes);
@@ -109,6 +143,7 @@ export function Notices(): ReactNode {
           <p>The part that keeps your files stopped. Your changes are safe. Restart the app.</p>
         </Notice>
       )}
+      {!authorityLost && <RecoveryNotices />}
       {problem !== undefined && !authorityLost && (
         <Notice isProblem onHide={() => desk.state.patch({ problem: undefined })}>
           <p>{problem}</p>

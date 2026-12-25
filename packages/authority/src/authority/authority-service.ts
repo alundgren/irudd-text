@@ -60,6 +60,7 @@ import type {
   BufferSnapshot,
   FolderSearchParams,
   FolderSearchResult,
+  RecoveryStatus,
   StructuredBufferEdit,
   UnsavedWork,
 } from "../ipc/authority-api.ts";
@@ -203,11 +204,34 @@ export class AuthorityService {
   private readonly loadsInProgress: FiberMap.FiberMap<DocumentUri, LoadedFile, AuthorityError>;
   private readonly fileTurns = new Map<DocumentUri, Semaphore.Semaphore>();
   private readonly movedUris = new Map<DocumentUri, DocumentUri>();
+  private readonly pendingRecoverySync = new Set<DocumentUri>();
+  private readonly dirtySinceMs = new Map<DocumentUri, number>();
   private activeUri: DocumentUri | undefined;
 
   constructor(options: AuthorityOptions) {
     this.database = new StateDatabase(path.join(options.stateDir, "authority.sqlite"));
-    this.store = new RecoveryStore(this.database);
+    this.store = new RecoveryStore(this.database, {
+      onWriteFailure: (uris) => {
+        for (const uri of uris) {
+          this.pendingRecoverySync.add(uri);
+        }
+      },
+      onWriteSuccess: (uris) => {
+        for (const uri of uris) {
+          this.pendingRecoverySync.delete(uri);
+        }
+      },
+    });
+    const unsubscribeDatabaseStatus = this.database.onStatusChange((recovery) => {
+      this.emit({ kind: "recovery_status_changed", recovery });
+    });
+    this.onClose(unsubscribeDatabaseStatus);
+    this.database.registerRecoverySync(() => this.syncPendingRecovery());
+    this.database.registerSweep("sync unsaved recovery", () => {
+      if (!this.database.status.isProtected && !this.database.isEphemeral) {
+        this.database.recordWriteSuccess();
+      }
+    });
     this.diskFiles = options.diskFiles ?? nodeDiskFiles;
     this.moveToTrash = options.moveToTrash;
     const watcher =
@@ -384,8 +408,21 @@ export class AuthorityService {
   }
 
   private followMove(move: FileMove): void {
-    this.store.moveRecoveryBuffers(move);
-    for (const uri of this.openUrisAt(move.from)) {
+    const openAffected = this.openUrisAt(move.from);
+    let movePersisted = true;
+    try {
+      this.store.moveRecoveryBuffers(move);
+    } catch {
+      movePersisted = false;
+    }
+    this.followPendingMove(move);
+    if (!movePersisted) {
+      for (const uri of openAffected) {
+        this.pendingRecoverySync.add(uri);
+        this.pendingRecoverySync.add(uriAfterMove(uri, move));
+      }
+    }
+    for (const uri of openAffected) {
       this.moveBuffer(uri, uriAfterMove(uri, move));
     }
     this.activeUri = this.activeUri && uriAfterMove(this.activeUri, move);
@@ -396,6 +433,21 @@ export class AuthorityService {
     this.folders.entryMoved(move);
     this.emit({ kind: "entry_moved", move, folders: this.folders.all });
     this.desk.entryMoved(move);
+  }
+
+  private followPendingMove(move: FileMove): void {
+    const movedPending = [...this.pendingRecoverySync].map((uri) => uriAfterMove(uri, move));
+    this.pendingRecoverySync.clear();
+    for (const uri of movedPending) {
+      this.pendingRecoverySync.add(uri);
+    }
+    for (const [uri, sinceMs] of Array.from(this.dirtySinceMs)) {
+      const movedUri = uriAfterMove(uri, move);
+      if (movedUri !== uri) {
+        this.dirtySinceMs.delete(uri);
+        this.dirtySinceMs.set(movedUri, sinceMs);
+      }
+    }
   }
 
   private moveBuffer(uri: DocumentUri, movedUri: DocumentUri): void {
@@ -514,7 +566,12 @@ export class AuthorityService {
     const canonicalUri = this.resolveBufferUri(uri);
     this.stopWatchingFile(canonicalUri);
     this.buffers.delete(canonicalUri);
-    this.store.deleteRecoveryBuffer(canonicalUri);
+    this.dirtySinceMs.delete(canonicalUri);
+    try {
+      this.store.deleteRecoveryBuffer(canonicalUri);
+    } catch {
+      this.pendingRecoverySync.add(canonicalUri);
+    }
     this.agentsUsingBuffer.delete(canonicalUri);
     this.forgetEarlierUrisOf(canonicalUri);
     this.desk.saveMovedPlaces(canonicalUri);
@@ -615,9 +672,22 @@ export class AuthorityService {
   });
 
   listUnsavedWork(): readonly UnsavedWork[] {
-    return this.store
-      .listUnsavedWork()
-      .map((work) => ({ ...work, isOpen: this.isOpenOrOpening(work.uri) }));
+    const byUri = new Map<DocumentUri, UnsavedWork>();
+    for (const work of this.store.listUnsavedWork()) {
+      byUri.set(work.uri, { ...work, isOpen: this.isOpenOrOpening(work.uri) });
+    }
+    for (const state of this.buffers.values()) {
+      if (isDirty(state) && !byUri.has(state.uri)) {
+        byUri.set(state.uri, {
+          uri: state.uri,
+          unsavedSinceMs: this.dirtySinceMs.get(state.uri) ?? Date.now(),
+          isOpen: true,
+        });
+      } else if (!isDirty(state) && byUri.has(state.uri)) {
+        byUri.delete(state.uri);
+      }
+    }
+    return [...byUri.values()];
   }
 
   discardUnsavedWork(uri: DocumentUri): void {
@@ -628,7 +698,11 @@ export class AuthorityService {
         message: `Buffer is open, close it to discard its unsaved work: ${uri}`,
       });
     }
-    this.store.deleteRecoveryBuffer(canonicalUri);
+    try {
+      this.store.deleteRecoveryBuffer(canonicalUri);
+    } catch (error) {
+      throw toFileError(error);
+    }
   }
 
   private isOpenOrOpening(uri: DocumentUri): boolean {
@@ -771,6 +845,10 @@ export class AuthorityService {
     this.activeUri = snapshot.uri;
   }
 
+  get recoveryStatus(): RecoveryStatus {
+    return this.database.status;
+  }
+
   getEditorState(): EditorStateSnapshot {
     return {
       folders: this.folders.all,
@@ -779,6 +857,7 @@ export class AuthorityService {
       windowAttached: this.window.isAttached,
       viewport: this.window.viewport,
       arrangement: this.desk.currentArrangement,
+      recovery: this.database.status,
     };
   }
 
@@ -819,6 +898,7 @@ export class AuthorityService {
         initialRev: record.rev,
       });
       this.buffers.set(record.uri, state);
+      this.dirtySinceMs.set(record.uri, record.updatedAtMs);
     }
   }
 
@@ -882,6 +962,7 @@ export class AuthorityService {
         Effect.sync(() => {
           this.movedUris.delete(uri);
           this.buffers.set(uri, loaded.state);
+          this.trackDirtyTimestamp(loaded.state);
           persistDocumentRecovery(this.store, loaded.state);
           this.desk.fileLoaded(uri, loaded.state.text);
         }),
@@ -929,6 +1010,7 @@ export class AuthorityService {
     const { uri, rev } = state;
     this.startWatchingFile(uri, filePath);
     this.buffers.set(uri, state);
+    this.trackDirtyTimestamp(state);
     persistDocumentRecovery(this.store, state);
     this.desk.saveMovedPlaces(uri);
     this.emit({ kind: "buffer_saved", uri, rev, dirty: isDirty(state) });
@@ -971,6 +1053,7 @@ export class AuthorityService {
   private commitState(state: DocumentState, commit: RevisionCommit): void {
     const previous = this.buffers.get(state.uri);
     this.buffers.set(state.uri, state);
+    this.trackDirtyTimestamp(state);
     persistCommitForRecovery(this.store, previous, state, commit);
     if (previous) {
       this.desk.fileChanged(state.uri, previous.text.length, commit.changes);
@@ -994,6 +1077,7 @@ export class AuthorityService {
 
   private storeStateWithoutCommit(previous: DocumentState, next: DocumentState): void {
     this.buffers.set(next.uri, next);
+    this.trackDirtyTimestamp(next);
     persistDocumentRecovery(this.store, next);
     const hadDiskConflict = previous.diskConflict !== undefined;
     const hasDiskConflict = next.diskConflict !== undefined;
@@ -1014,7 +1098,36 @@ export class AuthorityService {
   }
 
   private persistBuffer(state: DocumentState): void {
+    this.trackDirtyTimestamp(state);
     persistDocumentRecovery(this.store, state);
+  }
+
+  private trackDirtyTimestamp(state: DocumentState): void {
+    if (isDirty(state)) {
+      if (!this.dirtySinceMs.has(state.uri)) {
+        this.dirtySinceMs.set(state.uri, Date.now());
+      }
+    } else {
+      this.dirtySinceMs.delete(state.uri);
+    }
+  }
+
+  private syncPendingRecovery(): boolean {
+    for (const uri of Array.from(this.pendingRecoverySync)) {
+      const state = this.buffers.get(uri);
+      if (state) {
+        if (!persistDocumentRecovery(this.store, state)) {
+          return false;
+        }
+      } else {
+        try {
+          this.store.deleteRecoveryBuffer(uri);
+        } catch {
+          return false;
+        }
+      }
+    }
+    return this.pendingRecoverySync.size === 0 && this.desk.flushUnsaved();
   }
 
   private startWatchingFile(uri: DocumentUri, filePath: string): void {

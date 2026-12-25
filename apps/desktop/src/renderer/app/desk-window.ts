@@ -8,6 +8,7 @@ import type {
   PersistedFolderRecord,
   PlaceInFileList,
   Point,
+  RecoveryStatus,
   SavedArrangement,
   Scene,
   SheetView,
@@ -88,6 +89,7 @@ const FIRST_SETTINGS: WindowSettings = {
   filesOpen: true,
   stashGesture: "swipe_top_edge",
 };
+const HEALTHY_RECOVERY: RecoveryStatus = { isProtected: true, wasDamaged: false };
 
 export const SMALLEST_TEXT = 10;
 export const LARGEST_TEXT = 24;
@@ -128,6 +130,8 @@ export interface DeskState {
   readonly openReplyId: string | undefined;
   readonly problem: string | undefined;
   readonly authorityLost: boolean;
+  readonly recovery: RecoveryStatus;
+  readonly damagedNoticeDismissed: boolean;
 }
 
 export class DeskWindow {
@@ -150,6 +154,8 @@ export class DeskWindow {
     openReplyId: undefined,
     problem: undefined,
     authorityLost: false,
+    recovery: HEALTHY_RECOVERY,
+    damagedNoticeDismissed: false,
   });
   readonly arrangement = new Store<Arrangement>(NOTHING_OPEN);
   readonly stashSearch = new Store<StashSearch>(NO_SEARCH);
@@ -181,6 +187,7 @@ export class DeskWindow {
   private earlier: readonly Arrangement[] = [];
   private currentUri: DocumentUri | undefined;
   private previousUri: DocumentUri | undefined;
+  private receivedRecoveryEvent = false;
   private readonly pinching = new Pinch();
   private scrolledTo = new Map<DocumentUri, Map<string, number>>();
 
@@ -249,7 +256,7 @@ export class DeskWindow {
 
   async start(fontsLoaded: Promise<unknown> = Promise.resolve()): Promise<void> {
     this.restoresUnderWay++;
-    const [desk, { activeUri, buffers }] = await Promise.all([
+    const [desk, { activeUri, buffers, recovery }] = await Promise.all([
       this.bridge.loadDesk({}),
       this.bridge.getEditorState({}),
       fontsLoaded,
@@ -266,6 +273,7 @@ export class DeskWindow {
       recentFolders: desk.recentFolders,
       scenes: desk.scenes,
       presence: desk.presence,
+      ...(recovery === undefined || this.receivedRecoveryEvent ? {} : { recovery }),
     });
     this.tree.openFolder(folder);
     this.glass.load(desk.arrangement?.drafts ?? [], desk.questions);
@@ -1266,6 +1274,10 @@ export class DeskWindow {
         this.state.patch({
           scenes: this.state.get().scenes.filter((scene) => scene.sceneId !== event.sceneId),
         });
+        return;
+      case "recovery_status_changed":
+        this.receivedRecoveryEvent = true;
+        this.state.patch({ recovery: event.recovery });
         return;
       default:
     }

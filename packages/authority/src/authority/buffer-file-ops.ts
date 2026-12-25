@@ -78,20 +78,25 @@ export function tryReadDiskFile(
   return readDiskFile(filePath, diskFiles).pipe(Effect.orElseSucceed(() => undefined));
 }
 
-export function persistDocumentRecovery(store: RecoveryStore, state: DocumentState): void {
-  if (isDirty(state)) {
-    store.saveRecoveryBuffer({
-      uri: state.uri,
-      content: state.text.toString(),
-      knownFileText: state.knownFileText.toString(),
-      lineEnding: state.lineEnding,
-      hasBom: state.hasBom,
-      dirty: true,
-      rev: state.rev,
-      updatedAtMs: Date.now(),
-    });
-  } else {
-    store.deleteRecoveryBuffer(state.uri);
+export function persistDocumentRecovery(store: RecoveryStore, state: DocumentState): boolean {
+  try {
+    if (isDirty(state)) {
+      store.saveRecoveryBuffer({
+        uri: state.uri,
+        content: state.text.toString(),
+        knownFileText: state.knownFileText.toString(),
+        lineEnding: state.lineEnding,
+        hasBom: state.hasBom,
+        dirty: true,
+        rev: state.rev,
+        updatedAtMs: Date.now(),
+      });
+    } else {
+      store.deleteRecoveryBuffer(state.uri);
+    }
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -100,20 +105,22 @@ export function persistCommitForRecovery(
   previous: DocumentState | undefined,
   state: DocumentState,
   commit: RevisionCommit,
-): void {
+): boolean {
   const onlyTextChanged =
     previous !== undefined &&
     previous.knownFileText === state.knownFileText &&
     previous.lineEnding === state.lineEnding &&
     previous.hasBom === state.hasBom;
-  if (
-    onlyTextChanged &&
-    isDirty(state) &&
-    store.appendRecoveryEdit(state.uri, commit.rev, commit.changes)
-  ) {
-    return;
+  if (onlyTextChanged && isDirty(state)) {
+    try {
+      if (store.appendRecoveryEdit(state.uri, commit.rev, commit.changes)) {
+        return true;
+      }
+    } catch {
+      return false;
+    }
   }
-  persistDocumentRecovery(store, state);
+  return persistDocumentRecovery(store, state);
 }
 
 export interface SaveExecutionContext {

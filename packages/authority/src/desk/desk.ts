@@ -84,6 +84,7 @@ export class Desk {
   private readonly agents: KnownAgents;
   private scenes: readonly Scene[] = [];
   private arrangement: SavedArrangement | undefined;
+  private arrangementNeedsSave = false;
   private readonly movedSinceSaved = new Set<string>();
 
   constructor(options: DeskOptions) {
@@ -141,7 +142,7 @@ export class Desk {
 
   saveArrangement(arrangement: SavedArrangement): void {
     this.arrangement = arrangement;
-    this.options.store.saveArrangement(arrangement);
+    this.arrangementNeedsSave = !this.options.store.saveArrangement(arrangement);
   }
 
   saveSettings(settings: WindowSettings): void {
@@ -392,20 +393,37 @@ export class Desk {
     this.saveMovedQuestions((question) => touches(question, uri));
   }
 
+  flushUnsaved(): boolean {
+    let allSaved = this.saveMovedQuestions(() => true);
+    if (this.arrangementNeedsSave && this.arrangement !== undefined) {
+      if (this.options.store.saveArrangement(this.arrangement)) {
+        this.arrangementNeedsSave = false;
+      } else {
+        allSaved = false;
+      }
+    }
+    return allSaved;
+  }
+
   close(): void {
     this.saveMovedQuestions(() => true);
     this.claims.clear();
     this.agents.close();
   }
 
-  private saveMovedQuestions(isWanted: (question: Question) => boolean): void {
+  private saveMovedQuestions(isWanted: (question: Question) => boolean): boolean {
+    let allSaved = true;
     for (const questionId of this.movedSinceSaved) {
       const question = this.questions.get(questionId);
       if (question && isWanted(question)) {
-        this.options.store.saveQuestion(question);
-        this.movedSinceSaved.delete(questionId);
+        if (this.options.store.saveQuestion(question)) {
+          this.movedSinceSaved.delete(questionId);
+        } else {
+          allSaved = false;
+        }
       }
     }
+    return allSaved;
   }
 
   private movePlaces(uri: DocumentUri, move: MovePlace): readonly Question[] {

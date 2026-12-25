@@ -31,6 +31,11 @@ export interface PersistedRecoveryBuffer {
   readonly updatedAtMs: number;
 }
 
+export interface RecoveryStoreHooks {
+  readonly onWriteFailure?: ((uris: readonly DocumentUri[]) => void) | undefined;
+  readonly onWriteSuccess?: ((uris: readonly DocumentUri[]) => void) | undefined;
+}
+
 interface RawEditRow {
   readonly rev: number;
   readonly changes: string;
@@ -75,13 +80,16 @@ const REPLACE_BUFFER_SQL = `
 
 export class RecoveryStore {
   private readonly database: StateDatabase;
+  private readonly hooks: RecoveryStoreHooks;
   private readonly lastRecordedRevs = new Map<DocumentUri, number>();
+  private readonly staleDeletedUris = new Set<DocumentUri>();
   private readonly statements = new Map<string, StatementSync>();
   private readonly pendingEdits: PendingRecoveryEdit[] = [];
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(database: StateDatabase) {
+  constructor(database: StateDatabase, hooks: RecoveryStoreHooks = {}) {
     this.database = database;
+    this.hooks = hooks;
     database.registerSweep("merge recovery edits", () => this.mergePiledUpEdits());
     database.registerBeforeClose(() => this.flushPendingEditsSafely());
   }
@@ -101,6 +109,7 @@ export class RecoveryStore {
       return;
     }
     const batch = this.pendingEdits;
+    const uris = [...new Set(batch.map((edit) => edit.uri))];
     const statement = this.prepared(INSERT_EDIT_SQL);
     try {
       this.database.runInTransaction(() => {
@@ -113,11 +122,15 @@ export class RecoveryStore {
         }
       });
       this.pendingEdits.length = 0;
+      this.hooks.onWriteSuccess?.(uris);
+      this.database.recordWriteSuccess();
     } catch (error) {
-      for (const edit of batch) {
-        this.lastRecordedRevs.delete(edit.uri);
+      for (const uri of uris) {
+        this.lastRecordedRevs.delete(uri);
       }
       this.pendingEdits.length = 0;
+      this.hooks.onWriteFailure?.(uris);
+      this.database.recordWriteFailure(error);
       throw error;
     }
   }
@@ -151,11 +164,20 @@ export class RecoveryStore {
   saveRecoveryBuffer(record: PersistedRecoveryBuffer): void {
     this.discardPendingEditsFor(record.uri);
     this.lastRecordedRevs.delete(record.uri);
-    this.database.runInTransaction(() => {
-      this.replaceRecoveryBuffer(record);
-      this.deleteRecoveryEdits(record.uri);
-    });
-    this.lastRecordedRevs.set(record.uri, record.rev);
+    try {
+      this.database.runInTransaction(() => {
+        this.replaceRecoveryBuffer(record);
+        this.deleteRecoveryEdits(record.uri);
+      });
+      this.staleDeletedUris.delete(record.uri);
+      this.lastRecordedRevs.set(record.uri, record.rev);
+      this.hooks.onWriteSuccess?.([record.uri]);
+      this.database.recordWriteSuccess();
+    } catch (error) {
+      this.hooks.onWriteFailure?.([record.uri]);
+      this.database.recordWriteFailure(error);
+      throw error;
+    }
   }
 
   appendRecoveryEdit(uri: DocumentUri, rev: number, changes: readonly TextChange[]): boolean {
@@ -187,42 +209,74 @@ export class RecoveryStore {
   }
 
   getRecoveryBuffer(uri: DocumentUri): PersistedRecoveryBuffer | undefined {
-    this.flushPendingEdits();
-    const row = this.prepared("SELECT * FROM recovery_buffers WHERE uri = :uri").get({ uri }) as
-      | RawBufferRow
-      | undefined;
-    return row ? this.mapBufferRow(row) : undefined;
+    this.flushPendingEditsSafely();
+    if (this.staleDeletedUris.has(uri)) {
+      return undefined;
+    }
+    return this.database.tryRead(() => {
+      const row = this.prepared("SELECT * FROM recovery_buffers WHERE uri = :uri").get({ uri }) as
+        | RawBufferRow
+        | undefined;
+      return row ? this.mapBufferRow(row) : undefined;
+    }, undefined);
   }
 
   listDirtyRecoveryBuffers(): readonly PersistedRecoveryBuffer[] {
-    this.flushPendingEdits();
-    const rows = this.prepared(
-      "SELECT * FROM recovery_buffers WHERE dirty = 1 ORDER BY updated_at_ms ASC",
-    ).all() as unknown as RawBufferRow[];
-    return rows.map((row) => this.mapBufferRow(row));
+    this.flushPendingEditsSafely();
+    return this.database.tryRead(() => {
+      const rows = this.prepared(
+        "SELECT * FROM recovery_buffers WHERE dirty = 1 ORDER BY updated_at_ms ASC",
+      ).all() as unknown as RawBufferRow[];
+      return rows
+        .filter((row) => !this.staleDeletedUris.has(row.uri as DocumentUri))
+        .map((row) => this.mapBufferRow(row));
+    }, []);
   }
 
   listUnsavedWork(): readonly UnsavedRecord[] {
-    this.flushPendingEdits();
-    const rows = this.prepared(
-      "SELECT uri, updated_at_ms FROM recovery_buffers WHERE dirty = 1 ORDER BY updated_at_ms ASC",
-    ).all() as unknown as Pick<RawBufferRow, "uri" | "updated_at_ms">[];
-    return rows.map((row) => ({
-      uri: row.uri as DocumentUri,
-      unsavedSinceMs: row.updated_at_ms,
-    }));
+    this.flushPendingEditsSafely();
+    return this.database.tryRead(() => {
+      const rows = this.prepared(
+        "SELECT uri, updated_at_ms FROM recovery_buffers WHERE dirty = 1 ORDER BY updated_at_ms ASC",
+      ).all() as unknown as Pick<RawBufferRow, "uri" | "updated_at_ms">[];
+      return rows
+        .filter((row) => !this.staleDeletedUris.has(row.uri as DocumentUri))
+        .map((row) => ({
+          uri: row.uri as DocumentUri,
+          unsavedSinceMs: row.updated_at_ms,
+        }));
+    }, []);
   }
 
   moveRecoveryBuffers(move: FileMove): void {
     this.flushPendingEdits();
-    this.database.runInTransaction(() => {
-      for (const { uri } of this.listUnsavedWork()) {
-        const movedUri = uriAfterMove(uri, move);
-        if (movedUri !== uri) {
+    const unsaved = this.listUnsavedWork();
+    const moves = unsaved
+      .map(({ uri }) => ({ uri, movedUri: uriAfterMove(uri, move) }))
+      .filter(({ uri, movedUri }) => movedUri !== uri);
+    const affectedUris = moves.flatMap(({ uri, movedUri }) => [uri, movedUri]);
+    try {
+      this.database.runInTransaction(() => {
+        for (const { uri, movedUri } of moves) {
           this.moveRecoveryBuffer(uri, movedUri);
         }
-      }
-    });
+      });
+      this.moveStaleDeletedUris(move);
+      this.database.recordWriteSuccess();
+    } catch (error) {
+      this.moveStaleDeletedUris(move);
+      this.hooks.onWriteFailure?.(affectedUris);
+      this.database.recordWriteFailure(error);
+      throw error;
+    }
+  }
+
+  private moveStaleDeletedUris(move: FileMove): void {
+    const updated = [...this.staleDeletedUris].map((uri) => uriAfterMove(uri, move));
+    this.staleDeletedUris.clear();
+    for (const uri of updated) {
+      this.staleDeletedUris.add(uri);
+    }
   }
 
   private moveRecoveryBuffer(uri: DocumentUri, movedUri: DocumentUri): void {
@@ -240,12 +294,28 @@ export class RecoveryStore {
   deleteRecoveryBuffer(uri: DocumentUri): void {
     this.discardPendingEditsFor(uri);
     this.lastRecordedRevs.delete(uri);
-    this.database.runInTransaction(() => this.deleteRows(uri));
+    try {
+      let deletedAny = false;
+      this.database.runInTransaction(() => {
+        deletedAny = this.deleteRows(uri);
+      });
+      this.staleDeletedUris.delete(uri);
+      this.hooks.onWriteSuccess?.([uri]);
+      if (deletedAny) {
+        this.database.recordWriteSuccess();
+      }
+    } catch (error) {
+      this.staleDeletedUris.add(uri);
+      this.hooks.onWriteFailure?.([uri]);
+      this.database.recordWriteFailure(error);
+      throw error;
+    }
   }
 
-  private deleteRows(uri: DocumentUri): void {
-    this.prepared("DELETE FROM recovery_buffers WHERE uri = :uri").run({ uri });
-    this.deleteRecoveryEdits(uri);
+  private deleteRows(uri: DocumentUri): boolean {
+    const buffers = this.prepared("DELETE FROM recovery_buffers WHERE uri = :uri").run({ uri });
+    const edits = this.deleteRecoveryEdits(uri);
+    return Number(buffers.changes) > 0 || edits > 0;
   }
 
   private mergePiledUpEdits(): void {
@@ -261,8 +331,10 @@ export class RecoveryStore {
     }
   }
 
-  private deleteRecoveryEdits(uri: DocumentUri): void {
-    this.prepared("DELETE FROM recovery_edits WHERE uri = :uri").run({ uri });
+  private deleteRecoveryEdits(uri: DocumentUri): number {
+    return Number(
+      this.prepared("DELETE FROM recovery_edits WHERE uri = :uri").run({ uri }).changes,
+    );
   }
 
   private mapBufferRow(row: RawBufferRow): PersistedRecoveryBuffer {

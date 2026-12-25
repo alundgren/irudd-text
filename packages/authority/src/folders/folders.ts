@@ -78,7 +78,9 @@ export class Folders {
   }
 
   private rememberFolder(inspected: InspectedFolder): PersistedFolderRecord {
-    const existing = this.options.store.getFolderByRootUri(inspected.rootUri);
+    const existing =
+      this.options.store.getFolderByRootUri(inspected.rootUri) ??
+      [...this.known.values()].find((folder) => folder.rootUri === inspected.rootUri);
     const record: PersistedFolderRecord = {
       folderId: existing?.folderId ?? crypto.randomUUID(),
       rootUri: inspected.rootUri,

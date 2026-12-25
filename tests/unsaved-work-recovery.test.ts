@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -10,7 +11,14 @@ import {
   RecoveryStore,
   StateDatabase,
   nodeDiskFiles,
+  resolveLocalIpcEndpoint,
+  startAuthorityIpcServer,
+  type AuthorityEvent,
 } from "@irudd-text/authority";
+import {
+  callTool,
+  createInMemoryStdioMcpClient,
+} from "../simulation/fakes/in-memory-mcp-client.ts";
 
 let root: string;
 let stateDir: string;
@@ -413,6 +421,8 @@ describe("state database", () => {
     raw.close();
 
     expect(() => new AuthorityService({ stateDir })).toThrow("newer version");
+    const filesInStateDir = await fs.readdir(stateDir);
+    expect(filesInStateDir.filter((name) => name.includes(".damaged-"))).toEqual([]);
     const after = new DatabaseSync(databasePath());
     expect(after.prepare("PRAGMA user_version").get()).toEqual({ user_version: 9999 });
     expect(after.prepare("SELECT count(*) AS rows FROM recovery_edits").get()).toEqual({ rows: 2 });
@@ -497,5 +507,401 @@ describe("state database", () => {
     database.sweep();
     expect(ran).toBe(true);
     database.close();
+  });
+
+  it("quarantines a corrupt database with its WAL and SHM files, starts fresh, and reports the copy", async () => {
+    await fs.mkdir(stateDir, { recursive: true });
+    const corruptMain = Buffer.from("not a valid sqlite database at all");
+    const corruptWal = Buffer.from("wal bytes to keep");
+    const corruptShm = Buffer.from("shm bytes to keep");
+    await fs.writeFile(databasePath(), corruptMain);
+    await fs.writeFile(`${databasePath()}-wal`, corruptWal);
+    await fs.writeFile(`${databasePath()}-shm`, corruptShm);
+
+    const filePath = path.join(root, "fresh.txt");
+    await fs.writeFile(filePath, "hello\n", "utf8");
+
+    let keptCopyPath: string | undefined;
+    await withAuthority(async (authority) => {
+      const recovery = authority.getEditorState().recovery;
+      expect(recovery).toMatchObject({ isProtected: true, wasDamaged: true });
+      keptCopyPath = recovery?.damagedCopyPath;
+      expect(keptCopyPath).toBeDefined();
+      expect(path.dirname(keptCopyPath!)).toBe(stateDir);
+      expect(await fs.readFile(keptCopyPath!)).toEqual(corruptMain);
+      expect(await fs.readFile(`${keptCopyPath!}-wal`)).toEqual(corruptWal);
+      expect(await fs.stat(`${keptCopyPath!}-shm`)).toBeDefined();
+
+      const opened = await authority.openFile(filePath);
+      const edit = authority.applyRawChanges({
+        uri: opened.uri,
+        actorId: HUMAN_ACTOR_ID,
+        baseRev: opened.rev,
+        changes: [{ from: 0, to: 0, insert: "saved-" }],
+      });
+      expect(edit.applied).toBe(true);
+    });
+
+    await withAuthority(async (reopened) => {
+      expect(reopened.getEditorState().recovery).toEqual({
+        isProtected: true,
+        wasDamaged: false,
+      });
+      const opened = await reopened.openFile(filePath);
+      expect(opened.recoveredFromStore).toBe(true);
+      expect(reopened.getBufferSnapshot(opened.uri)?.content).toBe("saved-hello\n");
+    });
+  });
+
+  it("detects B-tree corruption behind a valid header and keeps the damaged file", async () => {
+    await leaveUnsavedWork(path.join(root, "notes.txt"));
+    const bytes = await fs.readFile(databasePath());
+    const corrupted = Buffer.from(bytes);
+    corrupted.fill(0xff, 4096);
+    await fs.writeFile(databasePath(), corrupted);
+
+    await withAuthority(async (authority) => {
+      const recovery = authority.getEditorState().recovery;
+      expect(recovery?.isProtected).toBe(true);
+      expect(recovery?.wasDamaged).toBe(true);
+      expect(recovery?.damagedCopyPath).toBeDefined();
+      expect(await fs.readFile(recovery!.damagedCopyPath!)).toEqual(corrupted);
+    });
+  });
+
+  it("detects missing tables when user_version is already current and keeps the file", async () => {
+    await fs.mkdir(stateDir, { recursive: true });
+    const raw = new DatabaseSync(databasePath());
+    raw.exec("PRAGMA user_version = 2");
+    raw.close();
+
+    await withAuthority(async (authority) => {
+      const recovery = authority.getEditorState().recovery;
+      expect(recovery?.isProtected).toBe(true);
+      expect(recovery?.wasDamaged).toBe(true);
+      expect(recovery?.damagedCopyPath).toBeDefined();
+      expect(await fs.stat(recovery!.damagedCopyPath!)).toBeDefined();
+    });
+  });
+
+  it("never overwrites earlier damaged backups across repeated corrupt startups", async () => {
+    await fs.mkdir(stateDir, { recursive: true });
+    await fs.writeFile(databasePath(), "first corrupt db", "utf8");
+    let firstCopy: string | undefined;
+    await withAuthority(async (authority) => {
+      firstCopy = authority.getEditorState().recovery?.damagedCopyPath;
+    });
+
+    await fs.writeFile(databasePath(), "second corrupt db", "utf8");
+    let secondCopy: string | undefined;
+    await withAuthority(async (authority) => {
+      secondCopy = authority.getEditorState().recovery?.damagedCopyPath;
+    });
+
+    expect(firstCopy).toBeDefined();
+    expect(secondCopy).toBeDefined();
+    expect(secondCopy).not.toBe(firstCopy);
+    expect(await fs.readFile(firstCopy!, "utf8")).toBe("first corrupt db");
+    expect(await fs.readFile(secondCopy!, "utf8")).toBe("second corrupt db");
+  });
+
+  it.runIf(process.platform !== "win32")(
+    "starts in memory and warns when a damaged database cannot even be moved aside",
+    async () => {
+      await fs.mkdir(stateDir, { recursive: true });
+      await fs.writeFile(databasePath(), "corrupt bytes", "utf8");
+      await fs.chmod(stateDir, 0o555);
+      try {
+        await withAuthority(async (authority) => {
+          const recovery = authority.getEditorState().recovery;
+          expect(recovery?.wasDamaged).toBe(true);
+          expect(recovery?.isProtected).toBe(false);
+          expect(recovery?.damagedCopyPath).toBeUndefined();
+          const created = authority.createUntitled("still works\n");
+          expect(authority.getBufferSnapshot(created.uri)?.content).toBe("still works\n");
+        });
+      } finally {
+        await fs.chmod(stateDir, 0o755);
+      }
+      expect(await fs.readFile(databasePath(), "utf8")).toBe("corrupt bytes");
+    },
+  );
+});
+
+const WRITE_BLOCKING_TABLES = [
+  "recovery_buffers",
+  "recovery_edits",
+  "window_state",
+  "folders",
+  "questions",
+] as const;
+
+function installDiskFullTriggers(databasePath: string): void {
+  const raw = new DatabaseSync(databasePath);
+  try {
+    for (const table of WRITE_BLOCKING_TABLES) {
+      for (const action of ["INSERT", "UPDATE", "DELETE"] as const) {
+        raw.exec(
+          `CREATE TRIGGER IF NOT EXISTS block_${table}_${action} BEFORE ${action} ON ${table} BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END;`,
+        );
+      }
+    }
+  } finally {
+    raw.close();
+  }
+}
+
+function removeDiskFullTriggers(databasePath: string): void {
+  const raw = new DatabaseSync(databasePath);
+  try {
+    for (const table of WRITE_BLOCKING_TABLES) {
+      for (const action of ["INSERT", "UPDATE", "DELETE"] as const) {
+        raw.exec(`DROP TRIGGER IF EXISTS block_${table}_${action};`);
+      }
+    }
+  } finally {
+    raw.close();
+  }
+}
+
+describe("when the recovery database cannot be written", () => {
+  const databasePath = (): string => path.join(stateDir, "authority.sqlite");
+
+  it("keeps edits, batched flushes, saves, closes, and desk updates working truthfully and warns", async () => {
+    const fileA = path.join(root, "a.txt");
+    const fileB = path.join(root, "b.txt");
+    const fileC = path.join(root, "c.txt");
+    await fs.writeFile(fileA, "alpha\n", "utf8");
+    await fs.writeFile(fileB, "beta\n", "utf8");
+    await fs.writeFile(fileC, "gamma\n", "utf8");
+    await leaveUnsavedWork(fileC);
+
+    await withAuthority(async (authority) => {
+      const events: AuthorityEvent[] = [];
+      authority.subscribe((event) => events.push(event));
+
+      const openedA = await authority.openFile(fileA);
+      const openedB = await authority.openFile(fileB);
+      const openedC = await authority.openFile(fileC);
+      expect(authority.getEditorState().recovery).toEqual({
+        isProtected: true,
+        wasDamaged: false,
+      });
+
+      const firstEditA = authority.applyRawChanges({
+        uri: openedA.uri,
+        actorId: HUMAN_ACTOR_ID,
+        baseRev: openedA.rev,
+        changes: [{ from: 0, to: 0, insert: "1" }],
+      });
+      expect(firstEditA.applied).toBe(true);
+
+      installDiskFullTriggers(databasePath());
+
+      let revA = firstEditA.rev;
+      for (let index = 0; index < 70; index++) {
+        const outcome = authority.applyRawChanges({
+          uri: openedA.uri,
+          actorId: HUMAN_ACTOR_ID,
+          baseRev: revA,
+          changes: [{ from: 0, to: 0, insert: "x" }],
+        });
+        expect(outcome.applied).toBe(true);
+        revA = outcome.rev;
+      }
+
+      const editB = authority.editBuffer({
+        uri: openedB.uri,
+        actorId: "agent:test",
+        loadId: openedB.loadId,
+        baseRev: openedB.rev,
+        edits: [{ kind: "match", oldText: "beta", newText: "BETA" }],
+      });
+      expect(editB).toMatchObject({ applied: true, dirty: true });
+      expect(authority.getBufferSnapshot(openedB.uri)?.content).toBe("BETA\n");
+
+      const saveC = await authority.saveBuffer(openedC.uri);
+      expect(saveC).toMatchObject({ saved: true, conflict: false });
+      expect(await fs.readFile(fileC, "utf8")).toBe("abcon disk\n");
+
+      expect(authority.getEditorState().recovery).toMatchObject({
+        isProtected: false,
+        wasDamaged: false,
+      });
+      expect(
+        events.some(
+          (event) =>
+            event.kind === "recovery_status_changed" && event.recovery.isProtected === false,
+        ),
+      ).toBe(true);
+      expect(
+        events.some(
+          (event) => event.kind === "buffer_saved" && event.uri === openedC.uri && !event.dirty,
+        ),
+      ).toBe(true);
+
+      const unsavedUris = authority.listUnsavedWork().map((work) => work.uri);
+      expect(unsavedUris).toContain(openedA.uri);
+      expect(unsavedUris).toContain(openedB.uri);
+      expect(unsavedUris).not.toContain(openedC.uri);
+
+      authority.closeBuffer(openedC.uri);
+      const reopenedC = await authority.openFile(fileC);
+      expect(reopenedC.recoveredFromStore).toBe(false);
+      expect(authority.getBufferSnapshot(reopenedC.uri)?.content).toBe("abcon disk\n");
+
+      authority.desk.saveSettings({
+        textSize: 16,
+        calmMotion: true,
+        filesOpen: false,
+        stashGesture: "swipe_top_edge",
+      });
+      await authority.folders.open(root);
+
+      removeDiskFullTriggers(databasePath());
+
+      const afterSpaceBack = authority.applyRawChanges({
+        uri: openedA.uri,
+        actorId: HUMAN_ACTOR_ID,
+        baseRev: revA,
+        changes: [{ from: 0, to: 0, insert: "!" }],
+      });
+      expect(afterSpaceBack.applied).toBe(true);
+      expect(authority.getEditorState().recovery).toEqual({
+        isProtected: true,
+        wasDamaged: false,
+      });
+      expect(
+        events.some(
+          (event) =>
+            event.kind === "recovery_status_changed" && event.recovery.isProtected === true,
+        ),
+      ).toBe(true);
+    });
+
+    await withAuthority(async (reopened) => {
+      const recoveredA = await reopened.openFile(fileA);
+      const recoveredB = await reopened.openFile(fileB);
+      const cleanC = await reopened.openFile(fileC);
+      expect(recoveredA.recoveredFromStore).toBe(true);
+      expect(reopened.getBufferSnapshot(recoveredA.uri)?.content).toBe(
+        `!${"x".repeat(70)}1alpha\n`,
+      );
+      expect(recoveredB.recoveredFromStore).toBe(true);
+      expect(reopened.getBufferSnapshot(recoveredB.uri)?.content).toBe("BETA\n");
+      expect(cleanC.recoveredFromStore).toBe(false);
+    });
+  });
+
+  it("reports warning when the 100ms timed recovery flush fails", async () => {
+    const filePath = path.join(root, "timed.txt");
+    await fs.writeFile(filePath, "hello\n", "utf8");
+
+    await withAuthority(async (authority) => {
+      const opened = await authority.openFile(filePath);
+      const first = authority.applyRawChanges({
+        uri: opened.uri,
+        actorId: HUMAN_ACTOR_ID,
+        baseRev: opened.rev,
+        changes: [{ from: 0, to: 0, insert: "A" }],
+      });
+      expect(first.applied).toBe(true);
+
+      installDiskFullTriggers(databasePath());
+      const second = authority.applyRawChanges({
+        uri: opened.uri,
+        actorId: HUMAN_ACTOR_ID,
+        baseRev: first.rev,
+        changes: [{ from: 1, to: 1, insert: "B" }],
+      });
+      expect(second.applied).toBe(true);
+
+      await expect.poll(() => authority.getEditorState().recovery?.isProtected).toBe(false);
+    });
+  });
+
+  it("reports true outcomes to MCP agents on buffer_edit and buffer_save when the DB is full", async () => {
+    const filePath = path.join(root, "mcp-full.txt");
+    await fs.writeFile(filePath, "one\ntwo\n", "utf8");
+    const endpoint = resolveLocalIpcEndpoint({
+      profile: `t${crypto.randomBytes(4).toString("hex")}`,
+      stateDir,
+    });
+    const authority = new AuthorityService({ stateDir, enableDiskWatcher: false });
+    const server = await startAuthorityIpcServer(authority, endpoint);
+    const mcp = await createInMemoryStdioMcpClient(endpoint);
+    try {
+      const init = await mcp.request("initialize", {
+        protocolVersion: "2025-11-25",
+        capabilities: {},
+        clientInfo: { name: "test-agent", version: "1.0.0" },
+      });
+      expect(init.error).toBeUndefined();
+      await mcp.notify("notifications/initialized");
+
+      const opened = await authority.openFile(filePath);
+      installDiskFullTriggers(databasePath());
+
+      const editResponse = await callTool(mcp, "buffer_edit", {
+        uri: opened.uri,
+        loadId: opened.loadId,
+        baseRev: opened.rev,
+        edits: [{ kind: "match", oldText: "one", newText: "ONE" }],
+      });
+      expect(editResponse.result?.["isError"]).not.toBe(true);
+      expect(editResponse.result?.["structuredContent"]).toMatchObject({
+        applied: true,
+        dirty: true,
+      });
+
+      const saveResponse = await callTool(mcp, "buffer_save", { uri: opened.uri });
+      expect(saveResponse.result?.["isError"]).not.toBe(true);
+      expect(saveResponse.result?.["structuredContent"]).toMatchObject({
+        saved: true,
+      });
+      expect(await fs.readFile(filePath, "utf8")).toBe("ONE\ntwo\n");
+
+      const stateResponse = await callTool(mcp, "editor_state");
+      expect(stateResponse.result?.["structuredContent"]).toMatchObject({
+        recovery: { isProtected: false, wasDamaged: false },
+      });
+    } finally {
+      await mcp.close();
+      await server.close();
+      await authority.close();
+    }
+  });
+
+  it("handles SQLITE_FULL from max_page_count on StateDatabase and reports unprotected status", () => {
+    const database = new StateDatabase(databasePath());
+    const store = new RecoveryStore(database);
+    database.sqlite.exec("PRAGMA max_page_count = 4;");
+    expect(() =>
+      store.saveRecoveryBuffer({
+        uri: "file:///workspace/huge.txt",
+        content: "x".repeat(64_000),
+        knownFileText: "",
+        lineEnding: "lf",
+        hasBom: false,
+        dirty: true,
+        rev: 1,
+        updatedAtMs: 1,
+      }),
+    ).toThrow(/full/i);
+    expect(database.status).toMatchObject({ isProtected: false, wasDamaged: false });
+    database.close();
+  });
+
+  it("reports failure truthfully when discarding closed unsaved work cannot write to the DB", async () => {
+    const filePath = path.join(root, "closed.txt");
+    await leaveUnsavedWork(filePath);
+    installDiskFullTriggers(databasePath());
+
+    await withAuthority(async (authority) => {
+      const [work] = authority.listUnsavedWork();
+      expect(work).toBeDefined();
+      expect(() => authority.discardUnsavedWork(work!.uri)).toThrow(/full/i);
+      expect(authority.getEditorState().recovery?.isProtected).toBe(false);
+    });
   });
 });

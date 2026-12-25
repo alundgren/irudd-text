@@ -11,9 +11,9 @@ function startDesk() {
     loadLastFolderId: () => undefined,
     loadSettings: () => undefined,
     loadArrangement: () => undefined,
-    saveQuestion: () => undefined,
+    saveQuestion: () => true,
     loadChats: () => [],
-    saveChats: () => undefined,
+    saveChats: () => true,
   };
   const desk = new Desk({
     store: store as DeskOptions["store"],

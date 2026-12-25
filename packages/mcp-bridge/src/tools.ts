@@ -12,6 +12,7 @@ import {
   MarkSchema,
   OpenBufferSummarySchema,
   ReadDirectoryResultSchema,
+  RecoveryStatusSchema,
   SceneSchema,
   ArrangementSchema,
   WindowSettingsSchema,
@@ -200,6 +201,7 @@ const EditorStateTool = Tool.make("editor_state", {
     scenes: Schema.Array(SceneSchema),
     questions: Schema.Array(QuestionSchema.mapFields(Struct.omit(["picturePaths"]))),
     settings: Schema.NullOr(WindowSettingsSchema),
+    recovery: Schema.optionalKey(RecoveryStatusSchema),
   }),
   failure: McpToolFailureSchema,
 }).annotate(Tool.Readonly, true);
@@ -410,6 +412,7 @@ export function createEditorMcpRegistrations(
             scenes: [...scenes],
             questions: questions.map(({ picturePaths: _paths, ...question }) => question),
             settings,
+            ...(snapshot.recovery ? { recovery: snapshot.recovery } : {}),
             ...(snapshot.arrangement
               ? { arrangement: Struct.pick(snapshot.arrangement, ["sheets", "shown", "share"]) }
               : {}),
