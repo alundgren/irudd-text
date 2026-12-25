@@ -51,6 +51,7 @@ import { Store } from "../shared/store.ts";
 import { Pinch } from "../sheets/pinch.ts";
 import type { HandPoint } from "../sheets/sheet-in-hand.ts";
 import { Stage } from "../sheets/stage.ts";
+import { WalkPlayer, isWalk } from "../walk/walk-player.ts";
 import { NO_SEARCH, foundInStash, searchFor, type StashSearch } from "../sheets/stash-search.ts";
 import type { DropTarget } from "../sheets/drop-targets.ts";
 import {
@@ -154,6 +155,7 @@ export class DeskWindow {
   readonly session: DesktopSession;
   readonly find: FindInSheet;
   readonly tree: FolderTree;
+  readonly walks: WalkPlayer;
   private readonly runRequest: WindowRequestRunner;
   private readonly started = Promise.withResolvers<void>();
   private lastShown: Promise<void> = Promise.resolve();
@@ -206,9 +208,11 @@ export class DeskWindow {
       onMarksChanged: () => this.saveArrangementSoon(),
       areasToPicture: (uris) => areasOfMarks(this.panes, uris),
       reportProblem: this.reportProblem,
+      about: (marks) => this.walks.aboutNow(marks),
     });
     this.find = new FindInSheet(this.surfaces);
     this.tree = new FolderTree(bridge);
+    this.walks = new WalkPlayer(this);
     this.session = new DesktopSession({
       bridge,
       mountSurface: this.surfaces.mount,
@@ -225,6 +229,7 @@ export class DeskWindow {
       this.rememberPrevious();
       queueMicrotask(() => void this.saveArrangementNow());
     });
+    this.walks.played.subscribe(() => this.saveArrangementSoon());
   }
 
   readonly lastTextChange = new Store<{ readonly uri: DocumentUri | undefined }>({
@@ -378,6 +383,43 @@ export class DeskWindow {
     this.leaveStash();
   }
 
+  async showBesideWalk(
+    walkUri: DocumentUri,
+    codeUri: DocumentUri,
+    isStillWanted: () => boolean,
+  ): Promise<boolean> {
+    if (!this.arrangement.get().shown.includes(codeUri)) {
+      if (!(await this.canOpen(codeUri))) {
+        if (isStillWanted()) {
+          this.reportProblem(`${fileNameOf(codeUri)} could not be opened.`);
+        }
+        return false;
+      }
+      const before = this.arrangement.get();
+      if (!isStillWanted() || !before.shown.includes(walkUri)) {
+        return false;
+      }
+      const at =
+        before.shown.length === MOST_SHOWN && before.shown[0] === walkUri ? "right" : "left";
+      const sheet = sheetAt(before, codeUri) ?? { uri: codeUri, view: "text", stashed: false };
+      this.apply(showIn(before, sheet, at, this.mustKeep));
+    }
+    if (sheetAt(this.arrangement.get(), codeUri)?.view === "preview") {
+      this.changeView(codeUri, "text");
+    }
+    this.activateSheet(walkUri);
+    await this.loadOpenFiles();
+    return this.arrangement.get().shown.includes(codeUri);
+  }
+
+  private leaveWalkInPlace(): void {
+    const { shown, activeUri } = this.arrangement.get();
+    const beside = shown.find((uri) => !isWalk(uri));
+    if (activeUri !== undefined && isWalk(activeUri) && beside !== undefined) {
+      this.activateSheet(beside);
+    }
+  }
+
   async showPrevious(): Promise<void> {
     const { previousUri: uri } = this;
     if (uri === undefined) {
@@ -389,6 +431,11 @@ export class DeskWindow {
     } else if (!uri.startsWith("untitled:")) {
       await this.openUri(uri);
     }
+  }
+
+  async textReady(uri: DocumentUri): Promise<void> {
+    await this.lastShown;
+    await this.session.load(uri);
   }
 
   activateSheet(uri: DocumentUri): void {
@@ -684,20 +731,28 @@ export class DeskWindow {
       const answer = question.answers.find((given) => given.answerId === answerId);
       if (answer) {
         const uri = sheetOfAnswer(question, answer);
-        const anchor = answer.place?.anchor ?? markAnswered(question, answer)?.anchor;
+        const place = answer.place ?? markAnswered(question, answer);
         this.glass.answersSeen([answerId]);
         this.state.patch({ openReplyId: uri === undefined ? question.questionId : undefined });
-        this.goToPlace(uri, anchor, true);
+        this.goToPlace(uri, place, true);
       }
     }
   }
 
-  goToPlace(uri: DocumentUri | undefined, anchor: Anchor | undefined, isForNotes = false): void {
+  goToPlace(
+    uri: DocumentUri | undefined,
+    place: { readonly anchor?: Anchor | undefined; readonly elementPath?: string | undefined } = {},
+    isForNotes = false,
+  ): void {
     if (uri === undefined) {
       return;
     }
+    const { anchor, elementPath } = place;
     const show = (): void => {
       this.goTo(uri);
+      if (elementPath !== undefined && isWalk(uri)) {
+        this.walks.go(uri, elementPath);
+      }
       if (isForNotes) {
         this.glass.showAnswersOn(uri);
         this.stage.relayout();
@@ -894,6 +949,11 @@ export class DeskWindow {
     this.currentUri = undefined;
     this.previousUri = undefined;
     this.stashSearch.set(NO_SEARCH);
+    for (const { uri, walk } of saved?.sheets ?? []) {
+      if (walk) {
+        this.walks.restore(uri, walk);
+      }
+    }
     flushSync(() => this.arrangement.set(arrangement));
     await this.loadOpenFiles();
     this.stage.startInWindow();
@@ -1038,6 +1098,9 @@ export class DeskWindow {
       view: firstViewOf(uri),
       stashed: false,
     };
+    if (!isWalk(uri)) {
+      this.leaveWalkInPlace();
+    }
     this.rearrange(showInstead(this.arrangement.get(), sheet, this.mustKeep));
     this.stage.showWindow(uri);
   }
@@ -1073,6 +1136,7 @@ export class DeskWindow {
   private forget(uri: DocumentUri): void {
     this.find.sheetClosed(uri);
     this.session.forget(uri);
+    this.walks.forget(uri);
     this.scrolledTo.delete(uri);
     this.forgetStatus(uri);
   }
@@ -1167,6 +1231,7 @@ export class DeskWindow {
     };
     this.glass.entryMoved(move);
     this.find.entryMoved(move);
+    this.walks.entryMoved(move);
     const follow = (uri: DocumentUri | undefined): DocumentUri | undefined =>
       uri && uriAfterMove(uri, move);
     this.scrolledTo = new Map(
@@ -1237,7 +1302,10 @@ export class DeskWindow {
     await this.bridge
       .saveArrangement({
         folderId: folder?.folderId ?? null,
-        sheets,
+        sheets: sheets.map(({ uri, view, stashed }) => {
+          const walk = this.walks.toSave(uri);
+          return { uri, view, stashed, ...(walk && { walk }) };
+        }),
         shown,
         share,
         activeUri,

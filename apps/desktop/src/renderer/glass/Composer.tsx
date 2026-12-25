@@ -53,7 +53,7 @@ export function Composer(): ReactNode {
               aria-label={`Go to mark ${mark.number} in ${fileNameOf(mark.uri)}`}
               title={mark.words || fileNameOf(mark.uri)}
               onClick={() => {
-                desk.goToPlace(mark.uri, mark.anchor);
+                desk.goToPlace(mark.uri, mark);
                 glass.write(mark.markId);
               }}
             >

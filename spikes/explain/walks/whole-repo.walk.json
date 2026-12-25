@@ -1,0 +1,1119 @@
+{
+  "root": "../../..",
+  "title": "The whole repository",
+  "drawings": {
+    "map": {
+      "width": 640,
+      "height": 436,
+      "boxes": [
+        {
+          "id": "app",
+          "x": 0,
+          "y": 0,
+          "w": 290,
+          "h": 236,
+          "look": "area",
+          "text": "The window"
+        },
+        {
+          "id": "auth",
+          "x": 350,
+          "y": 0,
+          "w": 290,
+          "h": 236,
+          "look": "area",
+          "text": "The authority, a program of its own"
+        },
+        {
+          "id": "window",
+          "x": 12,
+          "y": 40,
+          "w": 266,
+          "h": 54,
+          "text": "What you see and do",
+          "sub": "files, stash, glass, previews",
+          "file": "apps/desktop/src/renderer/app/App.tsx",
+          "line": 1
+        },
+        {
+          "id": "editor",
+          "x": 12,
+          "y": 104,
+          "w": 266,
+          "h": 54,
+          "text": "Typing and drawing text",
+          "sub": "letters, cursor, colours",
+          "file": "packages/editor-view/src/editor-controller.ts",
+          "line": 1
+        },
+        {
+          "id": "shell",
+          "x": 12,
+          "y": 168,
+          "w": 266,
+          "h": 54,
+          "text": "The shell",
+          "sub": "menus, dialogs, starts the rest",
+          "file": "apps/desktop/src/main/main.ts",
+          "line": 1
+        },
+        {
+          "id": "service",
+          "x": 362,
+          "y": 40,
+          "w": 266,
+          "h": 54,
+          "text": "Open files and every change",
+          "sub": "the text that counts",
+          "file": "packages/authority/src/authority/authority-service.ts",
+          "line": 184
+        },
+        {
+          "id": "desk",
+          "x": 362,
+          "y": 104,
+          "w": 126,
+          "h": 54,
+          "text": "The desk",
+          "sub": "marks, answers",
+          "file": "packages/authority/src/desk/desk.ts",
+          "line": 76
+        },
+        {
+          "id": "store",
+          "x": 502,
+          "y": 104,
+          "w": 126,
+          "h": 54,
+          "text": "Safe copies",
+          "sub": "a small database",
+          "file": "packages/authority/src/persistence/recovery-store.ts",
+          "line": 1
+        },
+        {
+          "id": "disk",
+          "x": 362,
+          "y": 168,
+          "w": 266,
+          "h": 54,
+          "text": "Your disk",
+          "sub": "read, write, watch, search",
+          "file": "packages/authority/src/fs/file-io.ts",
+          "line": 1
+        },
+        {
+          "id": "agent",
+          "x": 12,
+          "y": 299,
+          "w": 266,
+          "h": 48,
+          "look": "pill",
+          "text": "Agents",
+          "sub": "Claude, Codex and others",
+          "tone": "agent"
+        },
+        {
+          "id": "bridge",
+          "x": 362,
+          "y": 296,
+          "w": 266,
+          "h": 54,
+          "text": "The door for agents",
+          "sub": "packages/mcp-bridge",
+          "file": "packages/mcp-bridge/src/tools.ts",
+          "line": 1
+        },
+        {
+          "id": "core",
+          "x": 0,
+          "y": 376,
+          "w": 640,
+          "h": 56,
+          "text": "The core: rules about text",
+          "sub": "used by everything above, and uses nothing itself",
+          "file": "packages/core/src/index.ts",
+          "line": 1
+        }
+      ],
+      "links": [
+        {
+          "id": "pipe",
+          "from": "app",
+          "to": "auth",
+          "text": "pipe",
+          "tone": "plain"
+        },
+        {
+          "id": "in",
+          "from": "agent",
+          "to": "bridge",
+          "tone": "agent"
+        },
+        {
+          "id": "up",
+          "from": "bridge",
+          "to": "auth",
+          "text": "the same pipe",
+          "tone": "agent"
+        }
+      ]
+    },
+    "layers": {
+      "width": 640,
+      "height": 344,
+      "boxes": [
+        {
+          "id": "window",
+          "x": 0,
+          "y": 0,
+          "w": 300,
+          "text": "The window",
+          "h": 58,
+          "sub": "99 files",
+          "tone": "plain"
+        },
+        {
+          "id": "shell",
+          "x": 330,
+          "y": 0,
+          "w": 140,
+          "text": "The shell",
+          "h": 58,
+          "sub": "16 files",
+          "tone": "plain"
+        },
+        {
+          "id": "bridge",
+          "x": 500,
+          "y": 0,
+          "w": 140,
+          "text": "The agents’ door",
+          "h": 58,
+          "sub": "10 files",
+          "tone": "plain"
+        },
+        {
+          "id": "editor",
+          "x": 0,
+          "y": 140,
+          "w": 210,
+          "text": "Typing and drawing text",
+          "h": 58,
+          "sub": "20 files",
+          "tone": "plain"
+        },
+        {
+          "id": "authority",
+          "x": 330,
+          "y": 140,
+          "w": 310,
+          "text": "The authority",
+          "h": 58,
+          "sub": "40 files",
+          "tone": "plain"
+        },
+        {
+          "id": "core",
+          "x": 60,
+          "y": 280,
+          "w": 520,
+          "text": "The core",
+          "h": 58,
+          "sub": "14 files, used by all the others",
+          "tone": "lit"
+        }
+      ],
+      "links": [
+        {
+          "from": "window",
+          "to": "editor",
+          "text": "8"
+        },
+        {
+          "from": "window",
+          "to": "authority",
+          "text": "31, types only"
+        },
+        {
+          "from": "shell",
+          "to": "authority",
+          "text": "3"
+        },
+        {
+          "from": "bridge",
+          "to": "authority",
+          "text": "8"
+        },
+        {
+          "from": "editor",
+          "to": "core",
+          "text": "12"
+        },
+        {
+          "from": "authority",
+          "to": "core",
+          "text": "20"
+        }
+      ]
+    },
+    "sizes": {
+      "width": 640,
+      "height": 304,
+      "boxes": [
+        {
+          "id": "name window",
+          "x": 0,
+          "y": 0,
+          "w": 176,
+          "h": 30,
+          "look": "words",
+          "text": "The window"
+        },
+        {
+          "id": "bar window",
+          "x": 190,
+          "y": 0,
+          "w": 360,
+          "h": 30,
+          "tone": "plain"
+        },
+        {
+          "id": "size window",
+          "x": 560,
+          "y": 0,
+          "w": 76,
+          "h": 30,
+          "look": "words",
+          "text": "13.8k lines"
+        },
+        {
+          "id": "name authority",
+          "x": 0,
+          "y": 38,
+          "w": 176,
+          "h": 30,
+          "look": "words",
+          "text": "The authority"
+        },
+        {
+          "id": "bar authority",
+          "x": 190,
+          "y": 38,
+          "w": 183.76111633287542,
+          "h": 30,
+          "tone": "plain"
+        },
+        {
+          "id": "size authority",
+          "x": 383.7611163328754,
+          "y": 38,
+          "w": 76,
+          "h": 30,
+          "look": "words",
+          "text": "7.1k lines"
+        },
+        {
+          "id": "name editor",
+          "x": 0,
+          "y": 76,
+          "w": 176,
+          "h": 30,
+          "look": "words",
+          "text": "Typing and drawing text"
+        },
+        {
+          "id": "bar editor",
+          "x": 190,
+          "y": 76,
+          "w": 71.39613910780132,
+          "h": 30,
+          "tone": "plain"
+        },
+        {
+          "id": "size editor",
+          "x": 271.39613910780133,
+          "y": 76,
+          "w": 76,
+          "h": 30,
+          "look": "words",
+          "text": "2.7k lines"
+        },
+        {
+          "id": "name core",
+          "x": 0,
+          "y": 114,
+          "w": 176,
+          "h": 30,
+          "look": "words",
+          "text": "The core"
+        },
+        {
+          "id": "bar core",
+          "x": 190,
+          "y": 114,
+          "w": 70.19882871809702,
+          "h": 30,
+          "tone": "plain"
+        },
+        {
+          "id": "size core",
+          "x": 270.19882871809705,
+          "y": 114,
+          "w": 76,
+          "h": 30,
+          "look": "words",
+          "text": "2.7k lines"
+        },
+        {
+          "id": "name shell",
+          "x": 0,
+          "y": 152,
+          "w": 176,
+          "h": 30,
+          "look": "words",
+          "text": "The shell"
+        },
+        {
+          "id": "bar shell",
+          "x": 190,
+          "y": 152,
+          "w": 30.947870725182565,
+          "h": 30,
+          "tone": "plain"
+        },
+        {
+          "id": "size shell",
+          "x": 230.94787072518255,
+          "y": 152,
+          "w": 76,
+          "h": 30,
+          "look": "words",
+          "text": "1.2k lines"
+        },
+        {
+          "id": "name bridge",
+          "x": 0,
+          "y": 190,
+          "w": 176,
+          "h": 30,
+          "look": "words",
+          "text": "The agents’ door"
+        },
+        {
+          "id": "bar bridge",
+          "x": 190,
+          "y": 190,
+          "w": 28.110765671318056,
+          "h": 30,
+          "tone": "plain"
+        },
+        {
+          "id": "size bridge",
+          "x": 228.11076567131806,
+          "y": 190,
+          "w": 76,
+          "h": 30,
+          "look": "words",
+          "text": "1.1k lines"
+        },
+        {
+          "id": "name simulation",
+          "x": 0,
+          "y": 228,
+          "w": 176,
+          "h": 30,
+          "look": "words",
+          "text": "The simulation"
+        },
+        {
+          "id": "bar simulation",
+          "x": 190,
+          "y": 228,
+          "w": 79.95951124286024,
+          "h": 30,
+          "tone": "new"
+        },
+        {
+          "id": "size simulation",
+          "x": 279.95951124286023,
+          "y": 228,
+          "w": 76,
+          "h": 30,
+          "look": "words",
+          "text": "3.1k lines"
+        },
+        {
+          "id": "name tests",
+          "x": 0,
+          "y": 266,
+          "w": 176,
+          "h": 30,
+          "look": "words",
+          "text": "Tests"
+        },
+        {
+          "id": "bar tests",
+          "x": 190,
+          "y": 266,
+          "w": 270.46200563950543,
+          "h": 30,
+          "tone": "new"
+        },
+        {
+          "id": "size tests",
+          "x": 470.46200563950543,
+          "y": 266,
+          "w": 76,
+          "h": 30,
+          "look": "words",
+          "text": "10.4k lines"
+        }
+      ],
+      "links": []
+    }
+  },
+  "steps": [
+    {
+      "id": "map",
+      "part": "The idea",
+      "title": "One text, and everyone writes in the same one",
+      "words": "This is a text editor where you and your agents work in the same open files, at the same time, with the same rights. Almost every choice in the code follows from that one sentence.\n\nAn agent that edits files on disk behind your back does not need any of this. An agent that writes in the line above yours, while you type, needs all of it.\n\nClick any part to open the file where it starts.",
+      "alone": true,
+      "draw": [
+        {
+          "of": "map"
+        }
+      ]
+    },
+    {
+      "id": "authority",
+      "part": "Who decides",
+      "title": "The text does not live in the window",
+      "words": "The text that counts is kept by a separate program without a window, the *authority*. Every change goes through it, whoever makes it, and it puts them in order.\n\n**Why not simply keep it in the window?** Then an agent would have to go through the window, a slow disk would make typing stutter, and a window that crashed would take your text with it.",
+      "code": {
+        "file": "packages/authority/src/authority/authority-service.ts",
+        "line": 184,
+        "endLine": 198,
+        "now": 184,
+        "quote": "export class AuthorityService {\n  readonly desk: Desk;\n  readonly folders: Folders;\n  readonly window = new WindowLink({\n    emit: (event) => this.emit(event),\n    currentUriOf: (uri) => this.resolveBufferUri(uri),\n  });\n  private readonly agentsUsingBuffer = new Map<DocumentUri, Set<ActorId>>();\n  private readonly database: StateDatabase;\n  private readonly store: RecoveryStore;\n  private readonly diskFiles: DiskFiles;\n  private readonly watchFile: WatchFile | undefined;\n  private readonly moveToTrash: AuthorityOptions[\"moveToTrash\"];\n  private readonly watchCleanups = new Map<DocumentUri, () => void>();\n  private readonly buffers = new Map<DocumentUri, DocumentState>();"
+      },
+      "draw": [
+        {
+          "of": "map",
+          "change": {
+            "window": {
+              "tone": "faint"
+            },
+            "editor": {
+              "tone": "faint"
+            },
+            "shell": {
+              "tone": "faint"
+            },
+            "service": {
+              "tone": "lit"
+            },
+            "desk": {
+              "tone": "faint"
+            },
+            "store": {
+              "tone": "faint"
+            },
+            "disk": {
+              "tone": "faint"
+            },
+            "agent": {
+              "tone": "faint"
+            },
+            "bridge": {
+              "tone": "faint"
+            },
+            "core": {
+              "tone": "faint"
+            },
+            "pipe": {
+              "tone": "faint"
+            },
+            "in": {
+              "tone": "faint"
+            },
+            "up": {
+              "tone": "faint"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "copy",
+      "part": "Who decides",
+      "title": "The window has a copy, and is allowed to run ahead",
+      "words": "Asking another program before showing each letter would feel slow. So the window writes in its own copy first and sorts it out afterwards.\n\nThat is the hardest part of the whole repository, and there are two walks about it: [what happens when you press a key](spikes/explain/walks/one-keystroke.walk.json), and [when you and an agent type at the same moment](spikes/explain/walks/two-at-once.walk.json).",
+      "code": {
+        "file": "packages/core/src/sync/optimistic-replica.ts",
+        "line": 24,
+        "endLine": 31,
+        "quote": "export interface OptimisticReplica {\n  readonly baseRev: number;\n  readonly baseText: Text;\n  readonly displayText: Text;\n  readonly inFlight: InFlightLocalEdit | undefined;\n  readonly pending: readonly PendingReplicaItem[];\n  readonly selection: SelectionRange;\n}"
+      },
+      "draw": [
+        {
+          "of": "map",
+          "change": {
+            "window": {
+              "tone": "lit"
+            },
+            "editor": {
+              "tone": "lit"
+            },
+            "shell": {
+              "tone": "faint"
+            },
+            "service": {
+              "tone": "lit"
+            },
+            "desk": {
+              "tone": "faint"
+            },
+            "store": {
+              "tone": "faint"
+            },
+            "disk": {
+              "tone": "faint"
+            },
+            "agent": {
+              "tone": "faint"
+            },
+            "bridge": {
+              "tone": "faint"
+            },
+            "core": {
+              "tone": "faint"
+            },
+            "pipe": {
+              "tone": "lit"
+            },
+            "in": {
+              "tone": "faint"
+            },
+            "up": {
+              "tone": "faint"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "core",
+      "part": "Who decides",
+      "title": "Both sides must work it out the same way",
+      "words": "If the window and the authority had each their own idea of how two changes fit together, the texts would slowly drift apart. So there is one set of rules, the *core*, and both use the very same code.\n\nIt may not use the disk, the screen, the clock or any library. It only knows text. That is what makes it possible to test it hard: see [how a large file stays quick](spikes/explain/walks/text-in-pieces.walk.json).",
+      "code": {
+        "file": "packages/core/src/text/types.ts",
+        "line": 31,
+        "endLine": 43,
+        "quote": "export interface Text extends CodeUnits {\n  readonly lines: number;\n  toString(): string;\n  slice(from: number, to?: number): string;\n  line(lineNumber: number): LineInfo;\n  lineAt(offset: number): LineInfo;\n  equals(other: Text): boolean;\n  apply(changeSet: ChangeSet): Text;\n}\n\nexport interface ChangeSet {\n  readonly baseLength: number;\n  readonly newLength: number;"
+      },
+      "draw": [
+        {
+          "of": "map",
+          "change": {
+            "window": {
+              "tone": "faint"
+            },
+            "editor": {
+              "tone": "faint"
+            },
+            "shell": {
+              "tone": "faint"
+            },
+            "service": {
+              "tone": "faint"
+            },
+            "desk": {
+              "tone": "faint"
+            },
+            "store": {
+              "tone": "faint"
+            },
+            "disk": {
+              "tone": "faint"
+            },
+            "agent": {
+              "tone": "faint"
+            },
+            "bridge": {
+              "tone": "faint"
+            },
+            "core": {
+              "tone": "lit"
+            },
+            "pipe": {
+              "tone": "faint"
+            },
+            "in": {
+              "tone": "faint"
+            },
+            "up": {
+              "tone": "faint"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "one-way",
+      "part": "Keeping it apart",
+      "title": "The arrows only go down",
+      "words": "The numbers are how many files use the part below, counted in the code just now. The top row uses the core directly too: 41 files in the window, 1 in the shell and 2 at the agents’ door. Those arrows are left out to keep the picture readable.\n\nNothing points up: the core uses nothing from the others, and the authority uses nothing from the window.\n\nThis is not a promise in a document. The check that must pass before a push fails if someone breaks it, and says why. Documents get old, a failing check does not.",
+      "code": {
+        "file": "vite.config.ts",
+        "line": 103,
+        "endLine": 122,
+        "now": 119,
+        "quote": "        files: [\"packages/core/**\"],\n        rules: {\n          \"no-restricted-imports\": layerImportRule([\n            {\n              group: [\n                \"node:*\",\n                \"effect\",\n                \"effect/*\",\n                \"@effect/*\",\n                \"react\",\n                \"react-dom\",\n                \"electron\",\n                \"@ui-sdk/*\",\n                \"@irudd-text/*\",\n              ],\n              message:\n                \"packages/core stays zero-dependency pure TypeScript so it runs identically in Node and Chromium.\",\n            },\n          ]),\n        },"
+      },
+      "draw": [
+        {
+          "of": "layers"
+        }
+      ]
+    },
+    {
+      "id": "agents",
+      "part": "Agents",
+      "title": "Agents come in by the same door as you",
+      "words": "Everything that can be asked of the authority is in one table. The window uses it, and so does the small program that agents talk to. There is no smaller, safer table for agents.\n\nThat follows from the rule in the architecture notes: *agents can see and do literally everything that a human can in the app*. With one door, that is what you get unless you work against it.",
+      "code": {
+        "file": "packages/authority/src/ipc/authority-api.ts",
+        "line": 416,
+        "endLine": 429,
+        "quote": "  applyRawChanges: defineCall({\n    params: Schema.Struct({\n      uri: DocumentUriSchema,\n      baseRev: Schema.Number,\n      changes: Schema.Array(\n        Schema.Struct({ from: Schema.Number, to: Schema.Number, insert: Schema.String }),\n      ),\n      clientEditId: Schema.optional(Schema.String),\n      selectionAfter: Schema.optional(SelectionRangeSchema),\n      groupable: Schema.optional(Schema.Boolean),\n    }),\n    result: BufferEditOutcomeSchema,\n    run: (authority, params, actorId) => authority.applyRawChanges({ ...params, actorId }),\n  }),"
+      },
+      "draw": [
+        {
+          "of": "map",
+          "change": {
+            "window": {
+              "tone": "faint"
+            },
+            "editor": {
+              "tone": "faint"
+            },
+            "shell": {
+              "tone": "faint"
+            },
+            "service": {
+              "tone": "lit"
+            },
+            "desk": {
+              "tone": "faint"
+            },
+            "store": {
+              "tone": "faint"
+            },
+            "disk": {
+              "tone": "faint"
+            },
+            "agent": {
+              "tone": "lit"
+            },
+            "bridge": {
+              "tone": "lit"
+            },
+            "core": {
+              "tone": "faint"
+            },
+            "pipe": {
+              "tone": "faint"
+            },
+            "in": {
+              "tone": "lit"
+            },
+            "up": {
+              "tone": "lit"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "window-for-agents",
+      "part": "Agents",
+      "title": "What only a window can do, agents ask the window to do",
+      "words": "Showing a file, opening the stash, scrolling to a line: those belong to the window. So the authority passes the wish on, and the window does it **with the same functions your clicks use**. If a click works, so does the agent’s wish.\n\nThis walk is shown that way too.",
+      "code": {
+        "file": "packages/authority/src/window/window-actions.ts",
+        "line": 25,
+        "endLine": 41,
+        "quote": "export const WindowActionSchema = Schema.Union([\n  Schema.Struct({\n    kind: Schema.Literal(\"show\"),\n    ...onSheet,\n    at: Schema.optional(Schema.Literals([\"left\", \"full\", \"right\"])),\n  }),\n  Schema.Struct({\n    kind: Schema.Literal(\"close\"),\n    ...onSheet,\n    unsavedText: Schema.optional(Schema.Literals([\"save\", \"throw_away\"])),\n  }),\n  Schema.Struct({ kind: Schema.Literal(\"change_view\"), ...onSheet, view: SheetViewSchema }),\n  Schema.Struct({\n    kind: Schema.Literal(\"share_window\"),\n    leftPart: Schema.Number.check(Schema.isBetween({ minimum: 0.1, maximum: 0.9 })),\n  }),\n  Schema.Struct({ kind: Schema.Literal(\"put_away\"), ...onSheet }),"
+      },
+      "draw": [
+        {
+          "of": "map",
+          "change": {
+            "window": {
+              "tone": "lit"
+            },
+            "editor": {
+              "tone": "faint"
+            },
+            "shell": {
+              "tone": "faint"
+            },
+            "service": {
+              "tone": "faint"
+            },
+            "desk": {
+              "tone": "faint"
+            },
+            "store": {
+              "tone": "faint"
+            },
+            "disk": {
+              "tone": "faint"
+            },
+            "agent": {
+              "tone": "lit"
+            },
+            "bridge": {
+              "tone": "lit"
+            },
+            "core": {
+              "tone": "faint"
+            },
+            "pipe": {
+              "tone": "lit"
+            },
+            "in": {
+              "tone": "lit"
+            },
+            "up": {
+              "tone": "lit"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "desk",
+      "part": "What is kept",
+      "title": "The desk is kept too, not only the text",
+      "words": "Which files are in the window, what is in the stash, marks you drew and answers you got: all of it is with the authority, next to the text. So it survives a restart, and an agent can read your marks although the window is closed.\n\nA mark holds on to **text**, not to a place on the screen. It moves when the lines above it change.",
+      "code": {
+        "file": "packages/authority/src/desk/desk.ts",
+        "line": 76,
+        "endLine": 96,
+        "quote": "export class Desk {\n  private readonly options: DeskOptions;\n  private readonly questions = new Map<string, Question>();\n  private readonly claims = new Map<string, string>();\n  private readonly listening: AgentsListening<string>;\n  private scenes: readonly Scene[] = [];\n  private arrangement: SavedArrangement | undefined;\n  private readonly movedSinceSaved = new Set<string>();\n\n  constructor(options: DeskOptions) {\n    this.options = options;\n    this.listening = new AgentsListening((presence) => {\n      options.emit({ kind: \"agent_presence\", presence });\n    });\n    for (const question of options.store.listQuestions()) {\n      const wasClaimed = question.status === \"looking\";\n      this.questions.set(\n        question.questionId,\n        wasClaimed ? { ...question, status: \"waiting\" } : question,\n      );\n    }"
+      },
+      "draw": [
+        {
+          "of": "map",
+          "change": {
+            "window": {
+              "tone": "faint"
+            },
+            "editor": {
+              "tone": "faint"
+            },
+            "shell": {
+              "tone": "faint"
+            },
+            "service": {
+              "tone": "faint"
+            },
+            "desk": {
+              "tone": "lit"
+            },
+            "store": {
+              "tone": "lit"
+            },
+            "disk": {
+              "tone": "faint"
+            },
+            "agent": {
+              "tone": "faint"
+            },
+            "bridge": {
+              "tone": "faint"
+            },
+            "core": {
+              "tone": "faint"
+            },
+            "pipe": {
+              "tone": "faint"
+            },
+            "in": {
+              "tone": "faint"
+            },
+            "up": {
+              "tone": "faint"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "disk",
+      "part": "What is kept",
+      "title": "The disk is just another one who writes",
+      "words": "Other programs change files too: a formatter, git, an agent with its own tools. A change on disk comes in as a change like any other. If you had nothing unsaved it goes straight in, and your cursor and undo stay as they were. If you did, you are asked.",
+      "code": {
+        "file": "packages/authority/src/authority/authority-service.ts",
+        "line": 1017,
+        "endLine": 1033,
+        "quote": "  private startWatchingFile(uri: DocumentUri, filePath: string): void {\n    if (!this.watchFile || this.watchCleanups.has(uri)) {\n      return;\n    }\n    try {\n      const stop = this.watchFile(filePath, () => {\n        void this.syncFileFromDisk(uri).catch(() => undefined);\n      });\n      this.watchCleanups.set(uri, stop);\n    } catch (error) {\n      if (toFileError(error).code !== \"file_not_found\") {\n        throw error;\n      }\n    }\n  }\n\n  private stopWatchingFile(uri: DocumentUri): void {"
+      },
+      "draw": [
+        {
+          "of": "map",
+          "change": {
+            "window": {
+              "tone": "faint"
+            },
+            "editor": {
+              "tone": "faint"
+            },
+            "shell": {
+              "tone": "faint"
+            },
+            "service": {
+              "tone": "lit"
+            },
+            "desk": {
+              "tone": "faint"
+            },
+            "store": {
+              "tone": "faint"
+            },
+            "disk": {
+              "tone": "lit"
+            },
+            "agent": {
+              "tone": "faint"
+            },
+            "bridge": {
+              "tone": "faint"
+            },
+            "core": {
+              "tone": "faint"
+            },
+            "pipe": {
+              "tone": "faint"
+            },
+            "in": {
+              "tone": "faint"
+            },
+            "up": {
+              "tone": "faint"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "speed",
+      "part": "The window",
+      "title": "React decides what is there. It does not move it",
+      "words": "Buttons, menus and lists are drawn with React. Typing, scrolling and sheets that glide are not: they write to the page directly, once for each picture the screen shows, and stop by themselves when nothing moves any more.\n\nThe reason is time. There are about 8 to 16 thousandths of a second for each picture, and going through React for every one would use too much of it.\n\n[The window, part by part](spikes/explain/walks/the-window.walk.json) shows what is where.",
+      "code": {
+        "file": "apps/desktop/src/renderer/sheets/stage.ts",
+        "line": 707,
+        "endLine": 717,
+        "now": 711,
+        "quote": "  private runFrame(now: number): void {\n    this.frameRequest = undefined;\n    const isCalm = this.options.isCalm();\n    const seconds = frameSeconds(now - this.lastFrameAt);\n    const isMoving = this.moveEverything(seconds, isCalm ? 1 : easedPart(seconds));\n    this.drawEverything(!isMoving || isCalm);\n    if (isMoving) {\n      this.lastFrameAt = now;\n      this.frameRequest ??= requestAnimationFrame((next) => this.runFrame(next));\n    }\n  }"
+      },
+      "draw": [
+        {
+          "of": "map",
+          "change": {
+            "window": {
+              "tone": "lit"
+            },
+            "editor": {
+              "tone": "lit"
+            },
+            "shell": {
+              "tone": "faint"
+            },
+            "service": {
+              "tone": "faint"
+            },
+            "desk": {
+              "tone": "faint"
+            },
+            "store": {
+              "tone": "faint"
+            },
+            "disk": {
+              "tone": "faint"
+            },
+            "agent": {
+              "tone": "faint"
+            },
+            "bridge": {
+              "tone": "faint"
+            },
+            "core": {
+              "tone": "faint"
+            },
+            "pipe": {
+              "tone": "faint"
+            },
+            "in": {
+              "tone": "faint"
+            },
+            "up": {
+              "tone": "faint"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "time",
+      "part": "Trusting it",
+      "title": "In the tests, time does what it is told",
+      "words": "The worst bugs here are about order: a reply that comes after the news it was about, a save that finishes late. You cannot find them by trying, because the order is different each time.\n\nSo the tests hold back every message and every disk read, and let them go in an order picked at random from a number. When a run fails, the same number gives the same order again, and the run is made shorter and shorter until only what matters is left.\n\n[The model](simulation/window/model.ts#L3-L15) that says what must be true may not use the app’s own logic. Otherwise it would agree with the app’s bugs.",
+      "code": {
+        "file": "simulation/engine/delivery-scheduler.ts",
+        "line": 41,
+        "endLine": 50,
+        "quote": "  deliverFromReadyLane(choiceFraction: number): string | undefined {\n    const readyLanes = this.readyLaneNames();\n    if (readyLanes.length === 0) {\n      return undefined;\n    }\n    const chosen =\n      readyLanes[Math.min(readyLanes.length - 1, Math.floor(choiceFraction * readyLanes.length))]!;\n    return this.deliverHeadOf(chosen);\n  }\n"
+      },
+      "draw": [
+        {
+          "lanes": [
+            {
+              "id": "w",
+              "name": "The window"
+            },
+            {
+              "id": "t",
+              "name": "The test",
+              "sub": "decides who is next"
+            },
+            {
+              "id": "a",
+              "name": "The authority"
+            }
+          ],
+          "messages": [
+            {
+              "from": "w",
+              "to": "t",
+              "text": "a change"
+            },
+            {
+              "from": "a",
+              "to": "t",
+              "text": "news from the disk"
+            },
+            {
+              "from": "t",
+              "to": "t",
+              "text": "hold both back"
+            },
+            {
+              "from": "t",
+              "to": "w",
+              "text": "the news first"
+            },
+            {
+              "from": "t",
+              "to": "a",
+              "text": "then the change"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sizes",
+      "part": "Trusting it",
+      "title": "Where the code is",
+      "words": "Counted just now. The window is the largest part, because how it feels is the product. The core is small, and should stay so. Green is there only to check the rest.",
+      "alone": true,
+      "draw": [
+        {
+          "of": "sizes"
+        }
+      ]
+    },
+    {
+      "id": "next",
+      "part": "Go on",
+      "title": "Where do you want to go next?",
+      "words": "Click one to open it. Or draw on this page, or write to the agent, and ask about anything here. The agent sees which step you were at.",
+      "alone": true,
+      "draw": [
+        {
+          "width": 640,
+          "height": 356,
+          "boxes": [
+            {
+              "id": "one-keystroke",
+              "x": 0,
+              "y": 0,
+              "w": 640,
+              "h": 50,
+              "text": "What happens when you press a key",
+              "sub": "through every part and back again, recorded",
+              "file": "spikes/explain/walks/one-keystroke.walk.json"
+            },
+            {
+              "id": "two-at-once",
+              "x": 0,
+              "y": 60,
+              "w": 640,
+              "h": 50,
+              "text": "When you and an agent type at the same moment",
+              "sub": "the hardest piece of reasoning, letter by letter",
+              "file": "spikes/explain/walks/two-at-once.walk.json"
+            },
+            {
+              "id": "text-in-pieces",
+              "x": 0,
+              "y": 120,
+              "w": 640,
+              "h": 50,
+              "text": "How a large file stays quick to type in",
+              "sub": "the tree the text is kept in",
+              "file": "spikes/explain/walks/text-in-pieces.walk.json"
+            },
+            {
+              "id": "the-window",
+              "x": 0,
+              "y": 180,
+              "w": 640,
+              "h": 50,
+              "text": "The window, part by part",
+              "sub": "what you see, and the file that draws it",
+              "file": "spikes/explain/walks/the-window.walk.json"
+            },
+            {
+              "id": "undo-order",
+              "x": 0,
+              "y": 240,
+              "w": 640,
+              "h": 50,
+              "text": "A change explained: undo, and then typing on",
+              "sub": "the old code and the new code, side by side",
+              "file": "spikes/explain/walks/undo-order.walk.json"
+            },
+            {
+              "id": "the-stash",
+              "x": 0,
+              "y": 300,
+              "w": 640,
+              "h": 50,
+              "text": "A change explained: from the strip to the stash",
+              "sub": "a large change, by its decisions",
+              "file": "spikes/explain/walks/the-stash.walk.json"
+            }
+          ],
+          "links": []
+        }
+      ]
+    }
+  ]
+}

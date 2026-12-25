@@ -7,6 +7,7 @@ import { MarkLayer } from "../glass/MarkLayer.tsx";
 import { placeShape, pointsToDraw } from "../glass/mark-geometry.ts";
 import type { Pane } from "../glass/panes.ts";
 import type { TextSurface } from "../session/text-surfaces.ts";
+import { WalkLight } from "../walk/WalkLight.tsx";
 
 function paneOfText(uri: DocumentUri, text: TextSurface): Pane {
   const { host, surface, grid } = text;
@@ -72,12 +73,15 @@ export function TextPane({
   return (
     <div ref={holder} className="text-pane">
       {createPortal(
-        <MarkLayer
-          uri={uri}
-          space="text"
-          width={width}
-          place={(mark) => placeShape(mark.kind, pointsToDraw(mark, text.grid()))}
-        />,
+        <>
+          <WalkLight uri={uri} grid={text.grid} />
+          <MarkLayer
+            uri={uri}
+            space="text"
+            width={width}
+            place={(mark) => placeShape(mark.kind, pointsToDraw(mark, text.grid()))}
+          />
+        </>,
         text.surface.contentElement,
       )}
     </div>

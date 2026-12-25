@@ -2,6 +2,8 @@ import type { WindowAction, WindowOutcome, WindowRequest } from "@irudd-text/aut
 import type { DocumentUri } from "@irudd-text/core";
 import { fileNameOf, hasNoText } from "../shared/file-names.ts";
 import { boxAround, type TextGrid } from "../glass/mark-geometry.ts";
+import type { Walk } from "../walk/walk.ts";
+import { isWalk } from "../walk/walk-player.ts";
 import { MOST_SHOWN, sheetAt, stashOf } from "../sheets/arrangement.ts";
 import { leaveCloseUp, showCloseUp } from "./close-up.ts";
 import type { DeskWindow } from "./desk-window.ts";
@@ -149,6 +151,54 @@ async function sendMarks(desk: DeskWindow, { message }: ActionOf<"send_marks">):
   }
 }
 
+async function requireWalk(desk: DeskWindow, uri: DocumentUri): Promise<Walk> {
+  if (!isWalk(uri)) {
+    throw new Error(`${uri} is not a walk. Walks are files whose name ends with .walk.json.`);
+  }
+  if (!desk.walks.readingOf(uri)) {
+    await desk.openUri(uri);
+    await desk.textReady(uri);
+  }
+  const reading = desk.walks.readingOf(uri);
+  if (!reading?.walk) {
+    throw new Error(
+      `The walk cannot be played: ${reading?.problems?.join("; ") ?? "it has no text"}`,
+    );
+  }
+  if (!desk.arrangement.get().shown.includes(uri) || desk.stage.isStashOpen) {
+    desk.goTo(uri);
+  }
+  if (sheetAt(desk.arrangement.get(), uri)?.view === "text") {
+    desk.changeView(uri, "preview");
+  }
+  return reading.walk;
+}
+
+async function walk(
+  desk: DeskWindow,
+  { uri, step, everyStep, watch, stopWatching }: ActionOf<"walk">,
+): Promise<void> {
+  const { steps } = await requireWalk(desk, uri);
+  const { walks } = desk;
+  if (step !== undefined) {
+    if (!steps.some(({ id }) => id === step)) {
+      const ids = steps.map(({ id }) => id).join(", ");
+      throw new Error(`The walk has no step "${step}". It has: ${ids}.`);
+    }
+    walks.go(uri, step);
+  }
+  if (everyStep !== undefined) {
+    walks.showSmall(uri, everyStep);
+  }
+  if (watch !== undefined) {
+    walks.watch(uri, watch);
+  }
+  if (stopWatching !== undefined) {
+    walks.stopWatching(uri, stopWatching);
+  }
+  await walks.showCode(uri);
+}
+
 type ActionRunners = {
   readonly [Kind in WindowAction["kind"]]: (
     desk: DeskWindow,
@@ -166,6 +216,7 @@ const RUNNERS: ActionRunners = {
   share_window: shareWindow,
   put_away: putAway,
   move_in_stash: moveInStash,
+  walk,
   undo_arranging: (desk) => desk.undoArranging(),
   stash,
   close_up: (desk, { uri, zoom = 1, middle }) => {

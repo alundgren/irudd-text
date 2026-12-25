@@ -303,6 +303,7 @@ describe("MCP stdio bridge lifecycle", () => {
         "marks_wipe",
         "unsaved_discard",
         "unsaved_list",
+        "walk_show",
         "window_act",
         "window_look",
       ]);

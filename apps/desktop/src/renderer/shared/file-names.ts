@@ -1,9 +1,10 @@
 import type { SheetView } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
 
-export type PreviewKind = "markdown" | "page" | "picture";
+export type PreviewKind = "markdown" | "page" | "picture" | "walk";
 
 const PREVIEW_KINDS: readonly (readonly [RegExp, PreviewKind])[] = [
+  [/\.walk\.json$/i, "walk"],
   [/\.(?:md|markdown)$/i, "markdown"],
   [/\.html?$/i, "page"],
   [/\.(?:svg|png|jpe?g|gif|webp|avif|ico)$/i, "picture"],

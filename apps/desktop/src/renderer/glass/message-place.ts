@@ -49,14 +49,16 @@ export function useMessagePlace(): MessagePlace {
       }
       event.preventDefault();
       box.setPointerCapture(event.pointerId);
-      const edge = Number.parseFloat(getComputedStyle(box).getPropertyValue("--edge-room"));
+      const style = getComputedStyle(box);
+      const edge = Number.parseFloat(style.getPropertyValue("--edge-room"));
+      const rail = Number.parseFloat(style.getPropertyValue("--rail-room")) || 0;
       grip.current = {
         pointerId: event.pointerId,
         from: { x: event.clientX, y: event.clientY },
         at: messagePlace.get(),
         room: {
           x: around.clientWidth - box.offsetWidth - 2 * edge,
-          y: around.clientHeight - box.offsetHeight - 2 * edge,
+          y: around.clientHeight - box.offsetHeight - 2 * edge - rail,
         },
       };
     },

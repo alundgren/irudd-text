@@ -1,0 +1,483 @@
+{
+  "root": "../../..",
+  "title": "The window, part by part",
+  "steps": [
+    {
+      "id": "all",
+      "part": "What you see",
+      "title": "Point at something, and see the file that draws it",
+      "words": "This is a picture of the real window, taken when this walk was made. **Click a part to open its file.**\n\nThe steps after this go through them one by one: what it is for, and where the surprising things are.",
+      "code": {
+        "file": "apps/desktop/src/renderer/app/App.tsx",
+        "line": 48,
+        "endLine": 58,
+        "quote": "export function App(): ReactNode {\n  const isReady = useDeskState((state) => state.isReady);\n  const filesOpen = useDeskState((state) => state.settings.filesOpen);\n  const isInCloseUp = useStage((stage) => stage.closeUp !== undefined);\n  const calmMotion = useDeskState((state) => state.settings.calmMotion);\n  return (\n    <div className=\"window\" data-ready={isReady || undefined} data-calm={calmMotion || undefined}>\n      <TopBar />\n      <div className=\"desk-row\" data-close-up={isInCloseUp || undefined}>\n        {filesOpen && <FilesPanel />}\n        <DeskView>"
+      },
+      "draw": [
+        {
+          "width": 1442,
+          "height": 903,
+          "boxes": [
+            {
+              "id": "0 pictures/window.jpg",
+              "x": 0,
+              "y": 0,
+              "w": 1442,
+              "h": 903,
+              "look": "picture",
+              "picture": "pictures/window.jpg",
+              "text": "The window"
+            },
+            {
+              "id": "bar",
+              "x": 0,
+              "y": 0,
+              "w": 1442,
+              "h": 46,
+              "look": "area",
+              "tone": "plain",
+              "file": "apps/desktop/src/renderer/app/TopBar.tsx",
+              "line": 142
+            },
+            {
+              "id": "files",
+              "x": 0,
+              "y": 46,
+              "w": 246,
+              "h": 857,
+              "look": "area",
+              "tone": "plain",
+              "file": "apps/desktop/src/renderer/files/FilesPanel.tsx",
+              "line": 8
+            },
+            {
+              "id": "text",
+              "x": 256,
+              "y": 100,
+              "w": 581,
+              "h": 793,
+              "look": "area",
+              "tone": "plain",
+              "file": "apps/desktop/src/renderer/sheets/TextPane.tsx",
+              "line": 37
+            },
+            {
+              "id": "page",
+              "x": 851,
+              "y": 100,
+              "w": 581,
+              "h": 793,
+              "look": "area",
+              "tone": "plain",
+              "file": "apps/desktop/src/renderer/preview/PagePane.tsx",
+              "line": 64
+            }
+          ],
+          "links": []
+        }
+      ]
+    },
+    {
+      "id": "bar",
+      "part": "What you see",
+      "title": "The bar holds what is about the whole window",
+      "words": "The folder and finding on the left, the drawing tools and the stash in the middle, agents on the right. What is about **one file** is on that file instead.\n\nNothing in the bar knows how to do anything itself. It asks [`DeskWindow`](apps/desktop/src/renderer/app/desk-window.ts#L126-L132), and so does the keyboard, the menu and the agent.",
+      "code": {
+        "file": "apps/desktop/src/renderer/app/TopBar.tsx",
+        "line": 142,
+        "endLine": 154,
+        "quote": "export function TopBar(): ReactNode {\n  const desk = useDesk();\n  const isInCloseUp = useStage((stage) => stage.closeUp !== undefined);\n  const isShown = useDeskState((state) => state.settings.filesOpen) && !isInCloseUp;\n  return (\n    <header className=\"top-bar\">\n      <div className=\"bar-group\">\n        <Button\n          className=\"key icon-key\"\n          aria-label=\"Files\"\n          aria-pressed={isShown}\n          title={`Files  ${shortcutText(\"toggleFiles\")}`}\n          onClick={() => toggleFileList(desk)}"
+      },
+      "draw": [
+        {
+          "width": 1442,
+          "height": 903,
+          "boxes": [
+            {
+              "id": "0 pictures/window.jpg",
+              "x": 0,
+              "y": 0,
+              "w": 1442,
+              "h": 903,
+              "look": "picture",
+              "picture": "pictures/window.jpg",
+              "text": "The window"
+            },
+            {
+              "id": "here",
+              "x": 0,
+              "y": 0,
+              "w": 1442,
+              "h": 46,
+              "look": "area",
+              "tone": "lit"
+            }
+          ],
+          "links": []
+        }
+      ]
+    },
+    {
+      "id": "files",
+      "part": "What you see",
+      "title": "The file list draws only the rows you can see",
+      "words": "A folder may hold tens of thousands of files, so the list does not make a row for each. It works out which rows are in view and makes only those. A row that scrolls out of view is thrown away.\n\nA folder is read from disk when you open it, not before. That is why opening a large repository takes no time.",
+      "code": {
+        "file": "apps/desktop/src/renderer/files/file-tree-view.ts",
+        "line": 50,
+        "endLine": 62,
+        "quote": "export class FileTreeView {\n  private readonly container: HTMLElement;\n  private readonly model: FileTreeModel;\n  private readonly options: FileTreeViewOptions;\n  private readonly listening = new AbortController();\n  private readonly stickyLayer = createLayer(\"tree-sticky\");\n  private readonly spacer = createLayer(\"tree-spacer\");\n  private readonly content = createLayer(\"tree-viewport\");\n  private readonly resizeObserver: ResizeObserver;\n  private readonly scrollSpace = new ScrollSpace();\n  private readonly renderedRows = new Map<string, RowElement>();\n  private readonly keyActions: ReadonlyMap<string, () => void>;\n"
+      },
+      "draw": [
+        {
+          "width": 1442,
+          "height": 903,
+          "boxes": [
+            {
+              "id": "0 pictures/window.jpg",
+              "x": 0,
+              "y": 0,
+              "w": 1442,
+              "h": 903,
+              "look": "picture",
+              "picture": "pictures/window.jpg",
+              "text": "The window"
+            },
+            {
+              "id": "here",
+              "x": 0,
+              "y": 46,
+              "w": 246,
+              "h": 857,
+              "look": "area",
+              "tone": "lit"
+            }
+          ],
+          "links": []
+        }
+      ]
+    },
+    {
+      "id": "sheet",
+      "part": "Files",
+      "title": "A file is a sheet of paper that can be picked up",
+      "words": "React makes the sheet. But where it is, and how large, is decided for each picture on the screen by the *stage*, which eases everything towards where it should be.\n\nThat is how a sheet can be thrown into the stash and caught on the way.",
+      "code": {
+        "file": "apps/desktop/src/renderer/sheets/stage.ts",
+        "line": 719,
+        "endLine": 740,
+        "now": 736,
+        "quote": "  private moveEverything(seconds: number, part: number): boolean {\n    const isCalm = part === 1;\n    const results = [\n      this.scrollTowardsHand(seconds),\n      this.moveStash(part),\n      this.hand?.slowDown(isCalm ? 1 : seconds) ?? false,\n      this.moveLens(part),\n    ];\n    const frame = this.frame();\n    const { pulledUri } = this.view.get();\n    for (const [uri, standing] of this.standing) {\n      const goal = this.goalFor(uri, frame);\n      if (goal) {\n        standing.now ??= this.startOf(uri, goal, frame);\n        const followsHand = this.hand?.uri === uri || pulledUri === uri;\n        const rate = this.leaving.has(uri) ? LEAVING_RATE : followsHand ? HAND_RATE : undefined;\n        const own = this.sharing || isCalm ? 1 : easedPart(seconds, rate);\n        results.push(standing.easeTo(goal, own, seconds));\n      }\n    }\n    return results.includes(true);\n  }"
+      },
+      "draw": [
+        {
+          "width": 1442,
+          "height": 903,
+          "boxes": [
+            {
+              "id": "0 pictures/window.jpg",
+              "x": 0,
+              "y": 0,
+              "w": 1442,
+              "h": 903,
+              "look": "picture",
+              "picture": "pictures/window.jpg",
+              "text": "The window"
+            },
+            {
+              "id": "here",
+              "x": 256,
+              "y": 56,
+              "w": 581,
+              "h": 837,
+              "look": "area",
+              "tone": "lit"
+            }
+          ],
+          "links": []
+        }
+      ]
+    },
+    {
+      "id": "text",
+      "part": "Files",
+      "title": "The text is our own, not a ready-made editor",
+      "words": "Letters, cursor, selection and colours are drawn by the app itself. This is what makes it possible for the glass to know exactly which word you drew a line under, and for an agent’s letters to appear above yours without your cursor jumping.\n\nColours are painted on top of plain text, not made with an element for each word. So a line is one piece of text, however colourful.",
+      "code": {
+        "file": "packages/editor-view/src/surface/editor-surface.ts",
+        "line": 34,
+        "endLine": 48,
+        "quote": "export class EditorSurface {\n  private readonly host: HTMLElement;\n  readonly textElement: HTMLElement;\n  private syntax: SyntaxLines | undefined;\n  private found: FoundText | undefined;\n  private readonly controller: EditorController;\n  private readonly renderer: PooledLineRenderer;\n  private readonly editContextBinding: EditContextBinding;\n  private readonly options: EditorSurfaceOptions;\n  private compositionRange: CompositionRange | undefined;\n  private dragging = false;\n  private dragAnchorOffset = 0;\n  private focused = false;\n  private rafId: number | undefined;\n  private pendingForceSync = false;"
+      },
+      "draw": [
+        {
+          "width": 1442,
+          "height": 903,
+          "boxes": [
+            {
+              "id": "0 pictures/window.jpg",
+              "x": 0,
+              "y": 0,
+              "w": 1442,
+              "h": 903,
+              "look": "picture",
+              "picture": "pictures/window.jpg",
+              "text": "The window"
+            },
+            {
+              "id": "here",
+              "x": 256,
+              "y": 100,
+              "w": 581,
+              "h": 793,
+              "look": "area",
+              "tone": "lit"
+            }
+          ],
+          "links": []
+        }
+      ]
+    },
+    {
+      "id": "page",
+      "part": "Files",
+      "title": "A page is made from the file, never let in",
+      "words": "Markdown is read into headings, lists and paragraphs, and each of them is drawn as an element. Nothing written in the file is ever put into the window as HTML.\n\nReal HTML files are shown too, but in a closed frame that cannot reach the network or the editor.\n\nThe page you read now is drawn here as well: a walk is just another kind of file with a preview.",
+      "code": {
+        "file": "apps/desktop/src/renderer/preview/PagePane.tsx",
+        "line": 64,
+        "endLine": 81,
+        "now": 73,
+        "quote": "export function PagePane({ uri }: { readonly uri: DocumentUri }): ReactNode {\n  useDeskState((state) => state.settings.textSize);\n  switch (previewKindOf(uri)) {\n    case \"markdown\":\n      return <MarkdownPane uri={uri} />;\n    case \"picture\":\n      return <PicturePane uri={uri} />;\n    case \"page\":\n      return <FramePage uri={uri} />;\n    case \"walk\":\n      return <WalkPage uri={uri} />;\n    case undefined:\n      return null;\n  }\n}\n"
+      },
+      "draw": [
+        {
+          "width": 1442,
+          "height": 903,
+          "boxes": [
+            {
+              "id": "0 pictures/window.jpg",
+              "x": 0,
+              "y": 0,
+              "w": 1442,
+              "h": 903,
+              "look": "picture",
+              "picture": "pictures/window.jpg",
+              "text": "The window"
+            },
+            {
+              "id": "here",
+              "x": 851,
+              "y": 100,
+              "w": 581,
+              "h": 793,
+              "look": "area",
+              "tone": "lit"
+            }
+          ],
+          "links": []
+        }
+      ]
+    },
+    {
+      "id": "middle",
+      "part": "Files",
+      "title": "Two files, and one edge between them",
+      "words": "At most two files share the window, and what one gains the other gives. More than two and you would be tending windows instead of reading.\n\nIt also keeps this simple: the whole arrangement is a short list of files, and one number for how much the left one gets.",
+      "code": {
+        "file": "apps/desktop/src/renderer/sheets/arrangement.ts",
+        "line": 13,
+        "endLine": 19,
+        "quote": "export interface Arrangement {\n  readonly sheets: readonly Sheet[];\n  readonly shown: readonly DocumentUri[];\n  readonly share: number;\n  readonly loneAt: PartOfWindow;\n  readonly activeUri: DocumentUri | undefined;\n}"
+      },
+      "draw": [
+        {
+          "width": 1442,
+          "height": 903,
+          "boxes": [
+            {
+              "id": "0 pictures/window.jpg",
+              "x": 0,
+              "y": 0,
+              "w": 1442,
+              "h": 903,
+              "look": "picture",
+              "picture": "pictures/window.jpg",
+              "text": "The window"
+            },
+            {
+              "id": "here",
+              "x": 818,
+              "y": 56,
+              "w": 52,
+              "h": 837,
+              "look": "area",
+              "tone": "lit"
+            }
+          ],
+          "links": []
+        }
+      ]
+    },
+    {
+      "id": "marks",
+      "part": "The glass",
+      "title": "Over it all lies a sheet of glass",
+      "words": "Draw on anything, write a few words, and send it to an agent. A mark is not a picture on top: it holds on to the **text** under it, and stays with it when lines are added above.\n\nMarks are placed from where the text is, on both text and pages, by the same few functions.",
+      "code": {
+        "file": "apps/desktop/src/renderer/glass/mark-geometry.ts",
+        "line": 132,
+        "endLine": 142,
+        "quote": "export function placeShape(kind: MarkTool, points: readonly Point[]): PlacedMark {\n  const bounds = boundsOf(points);\n  const first = points[0]!;\n  const last = points.at(-1)!;\n  const paths: Readonly<Record<MarkTool, () => string>> = {\n    box: () => boxPath(bounds),\n    arrow: () => arrowPath(first, last),\n    line: () => `M${points.map((point) => `${point.x},${point.y}`).join(\"L\")}`,\n    text: () => \"\",\n  };\n  return { ...bounds, path: paths[kind]() };"
+      },
+      "draw": [
+        {
+          "width": 1442,
+          "height": 903,
+          "boxes": [
+            {
+              "id": "0 pictures/marks.jpg",
+              "x": 0,
+              "y": 0,
+              "w": 1442,
+              "h": 903,
+              "look": "picture",
+              "picture": "pictures/marks.jpg",
+              "text": "The window"
+            },
+            {
+              "id": "here",
+              "x": 336,
+              "y": 220,
+              "w": 380,
+              "h": 170,
+              "look": "area",
+              "tone": "lit"
+            }
+          ],
+          "links": []
+        }
+      ]
+    },
+    {
+      "id": "composer",
+      "part": "The glass",
+      "title": "Marks are sent together, as one question",
+      "words": "An agent takes a while to answer. So you can mark several things, say something about all of them, and go on reading while it thinks. The answer lands beside each mark.\n\nThe agent gets the marked words as they are **when it reads them**, and a picture of what you drew.",
+      "code": {
+        "file": "apps/desktop/src/renderer/glass/Composer.tsx",
+        "line": 10,
+        "endLine": 24,
+        "quote": "export function Composer(): ReactNode {\n  const desk = useDesk();\n  const { glass } = desk;\n  const drafts = useGlass((state) => state.drafts);\n  const message = useGlass((state) => state.message);\n  const isWritingToAgent = useGlass((state) => state.isWritingToAgent);\n  const place = useMessagePlace();\n  const isSending = useGlass((state) => state.isSending);\n  const hasAgent = useDeskState((state) => state.presence.agents.length > 0);\n  const isStashOpen = useStage((stage) => stage.isStashOpen);\n  const hasSomething = drafts.length > 0 || isWritingToAgent || message.length > 0;\n  if (!hasSomething || isStashOpen) {\n    return null;\n  }\n  const onKeyDown = (event: KeyboardEvent): void => {"
+      },
+      "draw": [
+        {
+          "width": 1442,
+          "height": 903,
+          "boxes": [
+            {
+              "id": "0 pictures/marks.jpg",
+              "x": 0,
+              "y": 0,
+              "w": 1442,
+              "h": 903,
+              "look": "picture",
+              "picture": "pictures/marks.jpg",
+              "text": "The window"
+            },
+            {
+              "id": "here",
+              "x": 564,
+              "y": 765.359375,
+              "w": 560,
+              "h": 123.640625,
+              "look": "area",
+              "tone": "lit"
+            }
+          ],
+          "links": []
+        }
+      ]
+    },
+    {
+      "id": "stash",
+      "part": "The stash",
+      "title": "Above the window is the stash",
+      "words": "The files you want at hand but not in view. They lie where you put them, and nothing is sorted for you. Typing finds one by name.\n\nThe cards are the **same sheets** as in the window, only smaller, so what you see on a card is really the file.",
+      "code": {
+        "file": "apps/desktop/src/renderer/sheets/stash-layout.ts",
+        "line": 60,
+        "endLine": 74,
+        "quote": "export function layOutStash(count: number, window: Size): StashLayout {\n  const barHeight = Math.max(LOWEST_BAR, Math.min(HIGHEST_BAR, window.height * BAR_PART));\n  const bar: Box = {\n    left: 0,\n    top: window.height - barHeight,\n    width: window.width,\n    height: barHeight,\n  };\n  const room = {\n    width: Math.max(NARROWEST_CARD, window.width - 2 * SIDE_ROOM),\n    height: Math.max(0, bar.top - ROOM_FOR_SEARCH - ROOM_ABOVE_BAR),\n  };\n  const columns = chooseColumns(count, room);\n  const cardWidth = widthOfCard(columns, room.width);\n  const inRow = Math.max(1, Math.min(columns, count));"
+      },
+      "draw": [
+        {
+          "width": 1442,
+          "height": 903,
+          "boxes": [
+            {
+              "id": "0 pictures/stash.jpg",
+              "x": 0,
+              "y": 0,
+              "w": 1442,
+              "h": 903,
+              "look": "picture",
+              "picture": "pictures/stash.jpg",
+              "text": "The window"
+            },
+            {
+              "id": "here",
+              "x": 501,
+              "y": 122,
+              "w": 330,
+              "h": 264,
+              "look": "area",
+              "tone": "lit"
+            }
+          ],
+          "links": []
+        }
+      ]
+    },
+    {
+      "id": "stash-bar",
+      "part": "The stash",
+      "title": "The bottom is the window you came from",
+      "words": "Left, full and right are the three places a file can go. Drop a card on one, or press its button on the card.\n\nHow it came to be this way is a walk of its own: [from the strip to the stash](spikes/explain/walks/the-stash.walk.json).",
+      "code": {
+        "file": "apps/desktop/src/renderer/sheets/WindowParts.tsx",
+        "line": 48,
+        "endLine": 68,
+        "quote": "export function WindowParts({\n  heldUri,\n}: {\n  readonly heldUri?: DocumentUri | undefined;\n}): ReactNode {\n  const arrangement = useArrangement((current) => current);\n  return PARTS.map(([part, name]) => (\n    <PartOfBar\n      key={part}\n      part={part}\n      name={name}\n      words={heldUri && whatHappens(arrangement, heldUri, part)}\n    />\n  ));\n}\n\nconst NAMES_ON_CARD: Readonly<Record<PartOfWindow, (name: string) => string>> = {\n  left: (name) => `Show ${name} on the left`,\n  full: (name) => `Show ${name} in the full window`,\n  right: (name) => `Show ${name} on the right`,\n};"
+      },
+      "draw": [
+        {
+          "width": 1442,
+          "height": 903,
+          "boxes": [
+            {
+              "id": "0 pictures/stash.jpg",
+              "x": 0,
+              "y": 0,
+              "w": 1442,
+              "h": 903,
+              "look": "picture",
+              "picture": "pictures/stash.jpg",
+              "text": "The window"
+            },
+            {
+              "id": "here",
+              "x": 246,
+              "y": 787.3125,
+              "w": 1196,
+              "h": 115.6875,
+              "look": "area",
+              "tone": "lit"
+            }
+          ],
+          "links": []
+        }
+      ]
+    }
+  ]
+}

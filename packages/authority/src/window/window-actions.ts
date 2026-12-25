@@ -44,6 +44,14 @@ export const WindowActionSchema = Schema.Union([
     ...onSheet,
     after: Schema.NullOr(DocumentUriSchema),
   }),
+  Schema.Struct({
+    kind: Schema.Literal("walk"),
+    ...onSheet,
+    step: Schema.optional(Schema.String),
+    everyStep: Schema.optional(Schema.Boolean),
+    watch: Schema.optional(Schema.String),
+    stopWatching: Schema.optional(Schema.String),
+  }),
   Schema.Struct({ kind: Schema.Literal("undo_arranging") }),
   Schema.Struct({
     kind: Schema.Literal("stash"),

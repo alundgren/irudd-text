@@ -115,6 +115,7 @@ export {
   type SheetView,
   type StashGesture,
   type SavedArrangement,
+  type SavedWalk,
   type WindowSettings,
 } from "./desk/desk-schemas.ts";
 export {

@@ -1,0 +1,455 @@
+{
+  "root": "../../..",
+  "title": "A change explained: from the strip to the stash",
+  "steps": [
+    {
+      "id": "size",
+      "part": "Before",
+      "title": "108 files changed. Here are the four decisions",
+      "words": "4,852 lines came and 4,068 went. Read as a list of files, with the first letter deciding what comes first, that says very little.\n\nAlmost all of it follows from four decisions. This walk is about those. The last step says what was left out.",
+      "alone": true,
+      "draw": [
+        {
+          "width": 640,
+          "height": 330,
+          "boxes": [
+            {
+              "id": "z view",
+              "x": 120,
+              "y": 34,
+              "w": 400,
+              "h": 250,
+              "look": "area",
+              "text": "What you saw",
+              "tone": "lit"
+            },
+            {
+              "id": "a.ts",
+              "text": "a.ts",
+              "x": -80,
+              "y": 80,
+              "w": 186,
+              "h": 180
+            },
+            {
+              "id": "b.md",
+              "text": "b.md",
+              "x": 120,
+              "y": 80,
+              "w": 186,
+              "h": 180
+            },
+            {
+              "id": "c.ts",
+              "text": "c.ts",
+              "x": 320,
+              "y": 80,
+              "w": 186,
+              "h": 180
+            },
+            {
+              "id": "d.png",
+              "text": "d.png",
+              "x": 520,
+              "y": 80,
+              "w": 186,
+              "h": 180
+            },
+            {
+              "id": "e.md",
+              "text": "e.md",
+              "x": 720,
+              "y": 80,
+              "w": 186,
+              "h": 180
+            }
+          ],
+          "links": []
+        }
+      ]
+    },
+    {
+      "id": "strip",
+      "part": "Before",
+      "title": "Files stood on a long strip, going sideways",
+      "words": "Every open file stood beside the last one, and the window was a hole you looked through. To see two files together they had to be **next to each other**.\n\nSo reading turned into carrying: move this one there, scroll back, find the other. And the strip only got longer. The place of a file meant two things at once: *where I left it*, and *what I read it with*.",
+      "code": {
+        "file": "docs/design/shell.md",
+        "line": 7,
+        "endLine": 13,
+        "quote": "## The window and the stash\n\n- **A file is in the window or in the stash, never in both.** So there are two\n  ways to be done with one: put it in the stash or close it. They stand beside\n  each other on the file. There are no tabs and no list of open files to tend.\n- **At most two files share the window.** They fill it together, so what one\n  gains the other gives, by dragging the middle."
+      },
+      "draw": [
+        {
+          "width": 640,
+          "height": 330,
+          "boxes": [
+            {
+              "id": "z view",
+              "x": 120,
+              "y": 34,
+              "w": 400,
+              "h": 250,
+              "look": "area",
+              "text": "What you saw",
+              "tone": "lit"
+            },
+            {
+              "id": "a.ts",
+              "text": "a.ts",
+              "x": -200,
+              "y": 80,
+              "w": 186,
+              "h": 180
+            },
+            {
+              "id": "b.md",
+              "text": "b.md",
+              "x": 0,
+              "y": 80,
+              "w": 186,
+              "h": 180
+            },
+            {
+              "id": "c.ts",
+              "text": "c.ts",
+              "x": 200,
+              "y": 80,
+              "w": 186,
+              "h": 180
+            },
+            {
+              "id": "d.png",
+              "text": "d.png",
+              "x": 400,
+              "y": 80,
+              "w": 186,
+              "h": 180
+            },
+            {
+              "id": "e.md",
+              "text": "e.md",
+              "x": 600,
+              "y": 80,
+              "w": 186,
+              "h": 180
+            }
+          ],
+          "links": []
+        }
+      ]
+    },
+    {
+      "id": "one-place",
+      "part": "The decisions",
+      "title": "1. Keeping and reading get a place each",
+      "words": "The strip is folded up into a *stash* above the window, and the window shows one or two files and nothing else. Now a file can lie where you left it and be read beside anything.\n\nThe sheets are the same as before. Go back and forth here to see where each one went.",
+      "code": {
+        "file": "apps/desktop/src/renderer/sheets/arrangement.ts",
+        "line": 13,
+        "endLine": 19,
+        "now": 15,
+        "quote": "export interface Arrangement {\n  readonly sheets: readonly Sheet[];\n  readonly shown: readonly DocumentUri[];\n  readonly share: number;\n  readonly loneAt: PartOfWindow;\n  readonly activeUri: DocumentUri | undefined;\n}"
+      },
+      "draw": [
+        {
+          "width": 640,
+          "height": 330,
+          "boxes": [
+            {
+              "id": "z stash",
+              "x": 0,
+              "y": 0,
+              "w": 640,
+              "h": 122,
+              "look": "area",
+              "text": "The stash"
+            },
+            {
+              "id": "z view",
+              "x": 0,
+              "y": 138,
+              "w": 640,
+              "h": 192,
+              "look": "area",
+              "text": "The window",
+              "tone": "lit"
+            },
+            {
+              "id": "a.ts",
+              "text": "a.ts",
+              "x": 14,
+              "y": 42,
+              "w": 112,
+              "h": 64
+            },
+            {
+              "id": "b.md",
+              "text": "b.md",
+              "x": 16,
+              "y": 172,
+              "w": 296,
+              "h": 144,
+              "tone": "lit"
+            },
+            {
+              "id": "c.ts",
+              "text": "c.ts",
+              "x": 140,
+              "y": 42,
+              "w": 112,
+              "h": 64
+            },
+            {
+              "id": "d.png",
+              "text": "d.png",
+              "x": 266,
+              "y": 42,
+              "w": 112,
+              "h": 64
+            },
+            {
+              "id": "e.md",
+              "text": "e.md",
+              "x": 328,
+              "y": 172,
+              "w": 296,
+              "h": 144,
+              "tone": "lit"
+            }
+          ],
+          "links": []
+        }
+      ]
+    },
+    {
+      "id": "never-both",
+      "part": "The decisions",
+      "title": "2. A file is in the window or in the stash, never in both",
+      "words": "The first try let a file in the window keep a card in the stash, as an empty outline. It looked helpful. But then nobody could say what the ✕ would do: close the file, or only take it down?\n\nWith one place for each file there are two plain things to do with one, and they stand beside each other: **Stash** and **✕**. The rule is a single line: the stash is what was put there, minus what is shown.",
+      "code": {
+        "file": "apps/desktop/src/renderer/sheets/arrangement.ts",
+        "line": 53,
+        "endLine": 57,
+        "now": 56,
+        "quote": "export function stashOf(\n  arrangement: Pick<Arrangement, \"sheets\" | \"shown\">,\n): readonly DocumentUri[] {\n  return placesInStash(arrangement).filter((uri) => !arrangement.shown.includes(uri));\n}"
+      },
+      "draw": [
+        {
+          "width": 640,
+          "height": 330,
+          "boxes": [
+            {
+              "id": "z stash",
+              "x": 0,
+              "y": 0,
+              "w": 640,
+              "h": 122,
+              "look": "area",
+              "text": "The stash"
+            },
+            {
+              "id": "z view",
+              "x": 0,
+              "y": 138,
+              "w": 640,
+              "h": 192,
+              "look": "area",
+              "text": "The window",
+              "tone": "lit"
+            },
+            {
+              "id": "a.ts",
+              "text": "a.ts",
+              "x": 14,
+              "y": 42,
+              "w": 112,
+              "h": 64
+            },
+            {
+              "id": "b.md",
+              "text": "b.md",
+              "x": 16,
+              "y": 172,
+              "w": 296,
+              "h": 144,
+              "tone": "lit"
+            },
+            {
+              "id": "c.ts",
+              "text": "c.ts",
+              "x": 140,
+              "y": 42,
+              "w": 112,
+              "h": 64
+            },
+            {
+              "id": "d.png",
+              "text": "d.png",
+              "x": 266,
+              "y": 42,
+              "w": 112,
+              "h": 64
+            },
+            {
+              "id": "e.md",
+              "text": "e.md",
+              "x": 392,
+              "y": 42,
+              "w": 112,
+              "h": 64,
+              "tone": "lit",
+              "sub": "put away"
+            }
+          ],
+          "links": []
+        }
+      ]
+    },
+    {
+      "id": "nothing-lost",
+      "part": "The decisions",
+      "title": "3. Looking around never fills the stash, and never loses anything",
+      "words": "Click through ten files in the list and nine of them would pile up somewhere. So a file you only looked at is let go when the next takes its place.\n\nUnless it has something you would miss: unsaved text, marks not sent, a conflict. Then it goes to the stash by itself. That is all `mustKeep` asks, and why you are never asked *do you want to save?* on the way.",
+      "code": {
+        "file": "apps/desktop/src/renderer/sheets/arrangement.ts",
+        "line": 95,
+        "endLine": 109,
+        "now": 102,
+        "quote": "function withoutReplaced(arrangement: Arrangement, mustKeep: MustKeep): Change {\n  const replaced = arrangement.sheets\n    .filter(({ uri, stashed }) => !stashed && !arrangement.shown.includes(uri))\n    .map(({ uri }) => uri);\n  if (replaced.length === 0) {\n    return { arrangement, closed: [] };\n  }\n  const closed = replaced.filter((uri) => !mustKeep(uri));\n  const sheets = replaced\n    .filter(mustKeep)\n    .reduce(atTheEnd, arrangement.sheets)\n    .filter(({ uri }) => !closed.includes(uri));\n  return { arrangement: { ...arrangement, sheets }, closed };\n}\n"
+      },
+      "draw": [
+        {
+          "width": 640,
+          "height": 330,
+          "boxes": [
+            {
+              "id": "z stash",
+              "x": 0,
+              "y": 0,
+              "w": 640,
+              "h": 122,
+              "look": "area",
+              "text": "The stash"
+            },
+            {
+              "id": "z view",
+              "x": 0,
+              "y": 138,
+              "w": 640,
+              "h": 192,
+              "look": "area",
+              "text": "The window",
+              "tone": "lit"
+            },
+            {
+              "id": "a.ts",
+              "text": "a.ts",
+              "x": 14,
+              "y": 42,
+              "w": 112,
+              "h": 64
+            },
+            {
+              "id": "b.md",
+              "text": "b.md",
+              "x": 392,
+              "y": 42,
+              "w": 112,
+              "h": 64,
+              "sub": "had unsaved text",
+              "tone": "you"
+            },
+            {
+              "id": "c.ts",
+              "text": "c.ts",
+              "x": 140,
+              "y": 42,
+              "w": 112,
+              "h": 64
+            },
+            {
+              "id": "d.png",
+              "text": "d.png",
+              "x": 266,
+              "y": 42,
+              "w": 112,
+              "h": 64
+            },
+            {
+              "id": "e.md",
+              "text": "e.md",
+              "x": 16,
+              "y": 172,
+              "w": 608,
+              "h": 144,
+              "tone": "lit"
+            }
+          ],
+          "links": []
+        }
+      ]
+    },
+    {
+      "id": "buttons",
+      "part": "The decisions",
+      "title": "4. Every drag has a click beside it",
+      "words": "Dragging shows where a file lands and feels good with a mouse. On a touchpad it is a small chore. So the three places are also on each card, as faint lines until you point at them.\n\nA button and a drop end in [the same function](apps/desktop/src/renderer/app/desk-window.ts#L892-L902), so they cannot come to mean different things. That is also why the buttons could be added late, in a small change.",
+      "code": {
+        "file": "apps/desktop/src/renderer/sheets/WindowParts.tsx",
+        "line": 73,
+        "endLine": 83,
+        "quote": "  const show = (part: PartOfWindow, clicks: number): void => {\n    if (clicks > 1) {\n      return;\n    }\n    if (part === \"full\") {\n      desk.takeDown(uri);\n    } else {\n      desk.showAt(uri, part);\n    }\n  };\n  return ("
+      },
+      "draw": [
+        {
+          "width": 1442,
+          "height": 903,
+          "boxes": [
+            {
+              "id": "0",
+              "x": 0,
+              "y": 0,
+              "w": 1442,
+              "h": 903,
+              "look": "picture",
+              "picture": "pictures/stash.jpg",
+              "text": "The stash"
+            }
+          ],
+          "links": []
+        }
+      ]
+    },
+    {
+      "id": "corrected",
+      "part": "Corrected on the way",
+      "title": "Two things that were wrong at first",
+      "words": "**The stash opened by itself** when the last file left the window, so as not to show an empty desk. It felt like being taken somewhere. Now an empty window stays empty, and the stash opens when you ask.\n\n**Dropping a file on the right side** of an empty window filled the whole window with it, as if you had missed. Now it stays on the right, and the other side waits for a second file. The place it waits in is `loneAt`.",
+      "code": {
+        "file": "apps/desktop/src/renderer/sheets/arrangement.ts",
+        "line": 110,
+        "endLine": 129,
+        "now": 116,
+        "quote": "export function shownWith(\n  { shown, share, loneAt }: Arrangement,\n  uri: DocumentUri,\n  at: PartOfWindow,\n): Shown {\n  const isPair = shown.length === MOST_SHOWN;\n  const takesPlaceOfLone = !isPair && loneAt === at;\n  const others = shown.filter((other) => other !== uri);\n  const mate = at === \"left\" ? others.at(-1) : others[0];\n  if (at === \"full\" || mate === undefined || takesPlaceOfLone) {\n    return { shown: [uri], share: EVEN_SHARE, loneAt: at };\n  }\n  const next = at === \"left\" ? [uri, mate] : [mate, uri];\n  const hasSwapped = isPair && others.length === 1 && next[0] !== shown[0];\n  return {\n    shown: next,\n    share: hasSwapped ? 1 - share : isPair ? share : EVEN_SHARE,\n    loneAt: \"full\",\n  };\n}"
+      },
+      "change": {
+        "file": "docs/design/shell.md",
+        "before": "- **The stash fills the window while it is open.** Typing filters it. Along its\n  bottom lie the places in the window: left, full and right. A file in the window\n  stands in the one it has.\n- **Taking down.** Clicking a file fills the window with it and closes the stash.\n  Dropping it on the full place does the same. Dropped on the left or right it\n  stays there, and the stash closes once the other side has a file too. Closing\n  the stash before that lets the one file fill the window.\n- **Putting a file there never takes you anywhere.** The stash stays shut\n  meanwhile and only shows its edge. When the window is left empty, the stash\n  opens.\n- **Dragging from the file list shows the same three places,** along the bottom,",
+        "after": "- **The stash fills the window while it is open.** Typing filters it. Along its\n  bottom lie the places in the window: left, full and right. A file in the window\n  stands in the one it has.\n- **Taking down.** Clicking a file fills the window with it and closes the stash.\n  Dropping it on the full place does the same. Dropped on the left or right it\n  stays there, and the stash closes once the other side has a file too. Closing\n  the stash before that lets the one file fill the window.\n- **Every drag there has a click beside it.** Pointing at a file in the stash\n  hints at the three places along its bottom edge. Pointing at those makes them\n  buttons that do what dropping it there does.\n- **Putting a file there never takes you anywhere.** The stash stays shut\n  meanwhile and only shows its edge, and a window left empty stays empty. The\n  stash opens when you ask for it.\n- **Dragging from the file list shows the same three places,** along the bottom,"
+      }
+    },
+    {
+      "id": "left-out",
+      "part": "Left out",
+      "title": "What this walk did not show you",
+      "words": "Of the 108 files, 4 were part of this. The others, by folder:\n\n- `apps/desktop/src/renderer/sheets`: 22\n- `tests`: 17\n- `apps/desktop/src/renderer/app`: 9\n- `apps/desktop/src/renderer/theme`: 9\n- `packages/authority`: 8\n- `apps/desktop/src/renderer/strip`: 7\n- elsewhere: 6\n- `apps/desktop/src/renderer/glass`: 6\n- `packages/mcp-bridge`: 5\n- `apps/desktop/src/renderer/drawer`: 3\n- `apps/desktop/src/renderer/files`: 3\n- `apps/desktop/src/renderer/preview`: 2\n- `packages/core`: 2\n- `apps/desktop/src/renderer/find`: 1\n- `apps/desktop/src/renderer/session`: 1\n- `apps/desktop/src/renderer/shared`: 1\n- `docs`: 1\n- `packages/editor-view`: 1\n\nThe most worth your own look is [how a file moves with your hand](apps/desktop/src/renderer/sheets/stage.ts#L719-L740). It is the part that is easiest to break and hardest to test, and it has not been tried on a Mac touchpad by anyone but you.",
+      "code": {
+        "file": "apps/desktop/src/renderer/sheets/stage.ts",
+        "line": 719,
+        "endLine": 740,
+        "quote": "  private moveEverything(seconds: number, part: number): boolean {\n    const isCalm = part === 1;\n    const results = [\n      this.scrollTowardsHand(seconds),\n      this.moveStash(part),\n      this.hand?.slowDown(isCalm ? 1 : seconds) ?? false,\n      this.moveLens(part),\n    ];\n    const frame = this.frame();\n    const { pulledUri } = this.view.get();\n    for (const [uri, standing] of this.standing) {\n      const goal = this.goalFor(uri, frame);\n      if (goal) {\n        standing.now ??= this.startOf(uri, goal, frame);\n        const followsHand = this.hand?.uri === uri || pulledUri === uri;\n        const rate = this.leaving.has(uri) ? LEAVING_RATE : followsHand ? HAND_RATE : undefined;\n        const own = this.sharing || isCalm ? 1 : easedPart(seconds, rate);\n        results.push(standing.easeTo(goal, own, seconds));\n      }\n    }\n    return results.includes(true);\n  }"
+      }
+    }
+  ]
+}

@@ -61,7 +61,7 @@ function QuestionRow({ question }: { readonly question: Question }): ReactNode {
           const answer = question.answers.at(-1);
           desk.state.patch({ drawerPage: undefined });
           if (first || !answer) {
-            desk.goToPlace(first?.uri, first?.anchor);
+            desk.goToPlace(first?.uri, first);
           } else {
             desk.goToAnswer(answer.answerId);
           }

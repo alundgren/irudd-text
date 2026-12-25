@@ -203,7 +203,7 @@
 .reply {
   --edge-room: 14px;
   position: absolute;
-  top: calc(var(--edge-room) + var(--y) * (100% - 2 * var(--edge-room)));
+  top: calc(var(--edge-room) + var(--y) * (100% - 2 * var(--edge-room) - var(--rail-room, 0px)));
   left: calc(var(--edge-room) + var(--x) * (100% - 2 * var(--edge-room)));
   display: grid;
   gap: 9px;
