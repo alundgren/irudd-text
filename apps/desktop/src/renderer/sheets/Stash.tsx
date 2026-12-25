@@ -5,11 +5,14 @@ import { Icon } from "../shared/Icon.tsx";
 import { useStore } from "../shared/store.ts";
 import { stashOf } from "./arrangement.ts";
 import type { StashFrame } from "./stage.ts";
+import type { StashLayout } from "./stash-layout.ts";
 import { useOnFrame } from "./use-on-frame.ts";
 import { WindowParts } from "./WindowParts.tsx";
 
 function moveWithStash(element: HTMLElement | null, { openness }: StashFrame): void {
   if (element) {
+    const isMoving = openness > 0 && openness < 1;
+    element.style.willChange = isMoving ? "transform" : "";
     element.style.transform = `translateY(${(openness - 1) * 100}%)`;
   }
 }
@@ -120,8 +123,13 @@ function StashWords(): ReactNode {
 function StashBar(): ReactNode {
   const desk = useDesk();
   const bar = useRef<HTMLDivElement>(null);
+  const drawnLayout = useRef<StashLayout>(undefined);
   useOnFrame(() => {
     const { layout } = desk.stage.stashFrame();
+    if (layout === drawnLayout.current) {
+      return;
+    }
+    drawnLayout.current = layout;
     const style = bar.current?.closest<HTMLElement>("[data-desk]")?.style;
     style?.setProperty("--stash-bar-height", `${layout.bar.height}px`);
     style?.setProperty("--card-zoom", `${layout.zoom}`);

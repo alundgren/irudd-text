@@ -1,7 +1,5 @@
 import type { Mark } from "@irudd-text/authority";
-import type { Text } from "@irudd-text/core";
-import type { DocumentUri } from "@irudd-text/core";
-import { createContext, useContext, useSyncExternalStore } from "react";
+import { createContext, useContext } from "react";
 import { useStore } from "../shared/store.ts";
 import type { GlassState } from "../glass/glass.ts";
 import type { DeskState, DeskWindow } from "./desk-window.ts";
@@ -43,9 +41,4 @@ export function useDrafts(): readonly Mark[] {
 
 export function useStage<Part>(select: (state: StageView) => Part): Part {
   return useStore(useDesk().stage.view, select);
-}
-
-export function useText(uri: DocumentUri): Text | undefined {
-  const { lastTextChange, surfaces } = useDesk();
-  return useSyncExternalStore(lastTextChange.subscribe, () => surfaces.at(uri)?.grid().text);
 }

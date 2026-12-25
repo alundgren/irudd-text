@@ -11,6 +11,7 @@
     "package:desktop": "vp exec node tools/package-desktop.ts",
     "ready": "vp run @irudd-text/desktop#build && vp fmt --check && vp lint && vp test run",
     "look": "vp run @irudd-text/desktop#build && node tools/look-at-app.ts",
+    "bench": "vp run @irudd-text/desktop#build && node tools/benchmark/main.ts",
     "check": "vp fmt --check && vp lint",
     "fmt": "vp fmt",
     "lint": "vp lint",

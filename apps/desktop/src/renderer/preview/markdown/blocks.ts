@@ -61,6 +61,18 @@ interface ReadBlock {
   readonly next: number;
 }
 
+function findLine(
+  lines: readonly string[],
+  from: number,
+  isWanted: (line: string) => boolean,
+): number {
+  let at = from;
+  while (at < lines.length && !isWanted(lines[at]!)) {
+    at++;
+  }
+  return at;
+}
+
 type ReadAt = (source: Source, at: number) => ReadBlock | undefined;
 
 function isBlank(line: string | undefined): boolean {
@@ -90,12 +102,12 @@ const readFence: ReadAt = (source, at) => {
   }
   const indent = fence[1]!.length;
   const closing = new RegExp(`^ {0,3}\\${fence[2]![0]}{${fence[2]!.length},}\\s*$`);
-  const found = source.lines.findIndex((line, index) => index > at && closing.test(line));
-  const end = found === -1 ? source.lines.length : found;
+  const leadingSpace = new RegExp(`^ {0,${indent}}`);
+  const end = findLine(source.lines, at + 1, (line) => closing.test(line));
   const next = Math.min(source.lines.length, end + 1);
   const text = source.lines
     .slice(at + 1, end)
-    .map((line) => line.replace(new RegExp(`^ {0,${indent}}`), ""))
+    .map((line) => line.replace(leadingSpace, ""))
     .join("\n");
   return {
     block: { ...placedAt(source, at, next), kind: "code", language: fence[3]!, text },
@@ -178,11 +190,11 @@ function endOfItem(source: Source, at: number, indent: number): number {
   while (next < source.lines.length) {
     const line = source.lines[next]!;
     if (isBlank(line)) {
-      const following = source.lines.findIndex((later, index) => index > next && !isBlank(later));
-      const isInside = following !== -1 && source.lines[following]!.search(/\S/) >= indent;
-      if (!isInside) {
+      const following = findLine(source.lines, next + 1, (later) => !isBlank(later));
+      if ((source.lines[following]?.search(/\S/) ?? -1) < indent) {
         break;
       }
+      next = following;
     } else if (
       line.search(/\S/) < indent &&
       (isBlank(source.lines[next - 1]) || startsBlock(source, next))
@@ -319,8 +331,8 @@ const readHtml: ReadAt = (source, at) => {
   }
   const isComment = source.lines[at]!.trimStart().startsWith("<!--");
   const isLast = (line: string): boolean => (isComment ? line.includes("-->") : isBlank(line));
-  const found = source.lines.findIndex((line, index) => index >= at && isLast(line));
-  const next = found === -1 ? source.lines.length : isComment ? found + 1 : found;
+  const end = findLine(source.lines, at, isLast);
+  const next = isComment ? Math.min(source.lines.length, end + 1) : end;
   const text = isComment ? "" : source.lines.slice(at, next).join("\n");
   const content = parseInline(text, source.links).filter(
     (inline) => inline.kind !== "text" || inline.text.trim().length > 0,

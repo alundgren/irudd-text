@@ -1,14 +1,14 @@
 const LONGEST_FRAME_SECONDS = 0.032;
-const RESTING_DISTANCE = 0.3;
-const RESTING_SPEED = 4;
+const RESTING_DISTANCE = 0.5;
+const RESTING_SPEED = 10;
 
 export interface SpringFeel {
   readonly pull: number;
   readonly drag: number;
 }
 
-export const SLIDING: SpringFeel = { pull: 190, drag: 19 };
-const EASING_RATE = 13;
+export const SLIDING: SpringFeel = { pull: 320, drag: 24 };
+const EASING_RATE = 18;
 export const HAND_RATE = 34;
 
 export interface Moving {

@@ -38,13 +38,8 @@
 .text-host .irudd-editor-caret {
   border-radius: 1px;
   background: var(--ink);
-  animation: caret-blink 1.1s steps(1) infinite;
-}
-
-@keyframes caret-blink {
-  55% {
-    opacity: 0;
-  }
+  will-change: opacity, transform;
+  contain: strict;
 }
 
 .desk:is([data-tool="box"], [data-tool="arrow"], [data-tool="line"], [data-tool="text"])

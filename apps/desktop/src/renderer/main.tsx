@@ -8,14 +8,16 @@ import { runWindowRequest } from "./app/window-requests.ts";
 import { menuActionForKeyChord } from "../shell-shortcuts.ts";
 import { IS_MAC } from "./shared/shortcut-text.ts";
 
-const FONTS_TO_WAIT_FOR = [
+const FONTS_FILES_ARE_DRAWN_WITH = [
   '14px "JetBrains Mono Variable"',
   '14px "Archivo Variable"',
   '16px "Literata Variable"',
 ];
 
 async function start(): Promise<void> {
-  await Promise.allSettled(FONTS_TO_WAIT_FOR.map((font) => document.fonts.load(font)));
+  const fontsLoaded = Promise.allSettled(
+    FONTS_FILES_ARE_DRAWN_WITH.map((font) => document.fonts.load(font)),
+  );
   const desk = new DeskWindow(window.iruddDesktop, runWindowRequest);
   window.iruddDesktop.onMenuAction((action) => runCommand(desk, action));
   const root = document.querySelector("#app");
@@ -41,7 +43,7 @@ async function start(): Promise<void> {
       <App />
     </DeskContext>,
   );
-  await desk.start();
+  await desk.start(fontsLoaded);
 }
 
 void start();

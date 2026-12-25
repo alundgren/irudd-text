@@ -459,6 +459,32 @@ describe("state database", () => {
     database.close();
   });
 
+  it("forgets revision tracking after a failed batched flush so the next edit saves a full snapshot", () => {
+    const uri = "file:///workspace/failed-flush.txt";
+    const database = new StateDatabase(databasePath());
+    const store = new RecoveryStore(database);
+    store.saveRecoveryBuffer({
+      uri,
+      content: "a",
+      knownFileText: "",
+      lineEnding: "lf",
+      hasBom: false,
+      dirty: true,
+      rev: 1,
+      updatedAtMs: 1,
+    });
+    expect(store.appendRecoveryEdit(uri, 2, [{ from: 1, to: 1, insert: "b" }])).toBe(true);
+    database.sqlite.exec(
+      "CREATE TRIGGER fail_recovery_insert BEFORE INSERT ON recovery_edits BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+    );
+    expect(() => store.flushPendingEdits()).toThrow("disk full");
+    database.sqlite.exec("DROP TRIGGER fail_recovery_insert;");
+
+    expect(store.appendRecoveryEdit(uri, 3, [{ from: 2, to: 2, insert: "c" }])).toBe(false);
+    expect(store.getRecoveryBuffer(uri)).toMatchObject({ content: "a", rev: 1 });
+    database.close();
+  });
+
   it("runs the other sweeps when one fails", () => {
     const database = new StateDatabase(databasePath());
     let ran = false;

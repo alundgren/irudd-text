@@ -130,10 +130,23 @@ export class EditorSurface {
   }
 
   receiveCommit(commit: IncomingCommit): void {
+    const textBefore = this.controller.text;
+    const selectionBefore = this.controller.selection;
     const applied = this.controller.receiveAuthorityCommit(commit);
-    if (applied) {
-      this.renderAndSync(true, true);
+    if (!applied) {
+      return;
     }
+    const unchangedDisplay =
+      this.controller.text === textBefore &&
+      this.controller.selection.anchor === selectionBefore.anchor &&
+      this.controller.selection.head === selectionBefore.head;
+    if (unchangedDisplay) {
+      if (this.viewportTimer === undefined) {
+        this.scheduleViewportReport(false);
+      }
+      return;
+    }
+    this.renderAndSync(true, true);
   }
 
   resync(content: string, rev: number, selection?: SelectionRange): void {
@@ -184,7 +197,7 @@ export class EditorSurface {
     this.renderer.destroy();
   }
 
-  private scheduleRender(forceEditContextSync: boolean): void {
+  private scheduleRender(forceEditContextSync: boolean, keepBlink = false): void {
     if (forceEditContextSync) {
       this.pendingForceSync = true;
     }
@@ -195,7 +208,7 @@ export class EditorSurface {
       this.rafId = undefined;
       const force = this.pendingForceSync;
       this.pendingForceSync = false;
-      this.renderAndSync(force, false);
+      this.renderAndSync(force, false, keepBlink);
     });
   }
 
@@ -210,7 +223,7 @@ export class EditorSurface {
       this.renderAndSync(false, true);
     };
     const onScroll = (): void => {
-      this.scheduleRender(false);
+      this.scheduleRender(false, true);
     };
     const onMouseDown = (event: MouseEvent): void => {
       const isOnText =
@@ -384,7 +397,11 @@ export class EditorSurface {
     this.viewportTimer = setTimeout(reportNow, VIEWPORT_REPORT_DEBOUNCE_MS);
   }
 
-  private renderAndSync(forceEditContextSync: boolean, reportViewportNow: boolean): void {
+  private renderAndSync(
+    forceEditContextSync: boolean,
+    reportViewportNow: boolean,
+    keepBlink = false,
+  ): void {
     this.renderer.render({
       text: this.controller.text,
       selection: this.controller.selection,
@@ -392,8 +409,9 @@ export class EditorSurface {
       focused: this.focused,
       found: this.found,
       syntax: this.syntax,
+      keepBlink,
     });
-    this.editContextBinding.sync(forceEditContextSync);
+    this.editContextBinding.sync(forceEditContextSync, this.renderer.lastMeasuredCaretRect);
     this.emitSelectionIfChanged();
     this.scheduleViewportReport(reportViewportNow);
   }
