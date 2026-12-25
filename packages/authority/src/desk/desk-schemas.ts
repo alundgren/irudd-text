@@ -130,6 +130,7 @@ export const SceneSchema = Schema.Struct({
 });
 
 export const AgentPresenceSchema = Schema.Struct({
+  canSendMarks: Schema.Boolean,
   agents: Schema.Array(
     Schema.Struct({
       agentId: Schema.String,

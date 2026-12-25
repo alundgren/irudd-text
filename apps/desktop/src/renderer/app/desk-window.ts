@@ -122,10 +122,6 @@ export interface DeskState {
   readonly authorityLost: boolean;
 }
 
-export function canMark({ presence }: Pick<DeskState, "presence">): boolean {
-  return presence.agents.some((agent) => agent.takesMarks);
-}
-
 export class DeskWindow {
   readonly bridge: DesktopBridge;
   readonly state = new Store<DeskState>({
@@ -134,7 +130,7 @@ export class DeskWindow {
     recentFolders: [],
     folderFiles: undefined,
     settings: FIRST_SETTINGS,
-    presence: { agents: [] },
+    presence: { canSendMarks: false, agents: [] },
     scenes: [],
     shownScene: undefined,
     placeToShow: undefined,
@@ -473,7 +469,7 @@ export class DeskWindow {
     pathInFolder(uri, this.state.get().folder?.rootUri);
 
   get canMark(): boolean {
-    return canMark(this.state.get());
+    return this.state.get().presence.canSendMarks;
   }
 
   chooseTool(tool: Tool): void {

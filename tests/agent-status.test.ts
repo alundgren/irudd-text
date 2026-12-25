@@ -6,7 +6,7 @@ const READY = { agentId: "t3:1", name: "Helper", takesMarks: true };
 const CONNECTED = { agentId: "agent:1", name: "Terminal", takesMarks: false };
 
 function presenceOf(...agents: AgentPresence["agents"]): AgentPresence {
-  return { agents };
+  return { canSendMarks: agents.some((agent) => agent.takesMarks), agents };
 }
 
 function questionThat(status: Question["status"], agentName?: string): Question {

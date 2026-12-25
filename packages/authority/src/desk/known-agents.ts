@@ -47,6 +47,7 @@ export class KnownAgents {
 
   get presence(): AgentPresence {
     return {
+      canSendMarks: this.latestFirst.some((agent) => agent.isReachable),
       agents: this.latestFirst
         .filter((agent) => agent.connections.size > 0 || agent.isReachable)
         .map(({ agentId, name, title, isReachable }) => ({

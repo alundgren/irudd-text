@@ -53,7 +53,7 @@ async function startWindowInFolderA() {
         arrangement: ARRANGEMENTS["A"]!,
         questions: [],
         scenes: [],
-        presence: { agents: [] },
+        presence: { canSendMarks: false, agents: [] },
       }),
     getEditorState: () =>
       Promise.resolve({

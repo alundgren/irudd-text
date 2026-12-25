@@ -4,7 +4,7 @@ import type { DocumentUri } from "@irudd-text/core";
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { useStore } from "../shared/store.ts";
 import type { GlassState } from "../glass/glass.ts";
-import { canMark, type DeskState, type DeskWindow } from "./desk-window.ts";
+import type { DeskState, DeskWindow } from "./desk-window.ts";
 import type { StageView } from "../sheets/stage.ts";
 import type { Arrangement } from "../sheets/arrangement.ts";
 
@@ -33,7 +33,7 @@ export function useGlass<Part>(select: (state: GlassState) => Part): Part {
 }
 
 export function useCanMark(): boolean {
-  return useDeskState(canMark);
+  return useDeskState((state) => state.presence.canSendMarks);
 }
 
 export function useDrafts(): readonly Mark[] {

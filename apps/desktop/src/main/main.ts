@@ -10,7 +10,7 @@ import {
 } from "../ipc.contract.ts";
 import { describeAgentSetup } from "./agent-setup.ts";
 import { showIconInDock } from "./app-icon.ts";
-import { buildApplicationMenuTemplate, showMarkItems } from "./application-menu.ts";
+import { buildApplicationMenuTemplate } from "./application-menu.ts";
 import { startAuthorityHost, type AuthorityHost } from "./authority-host.ts";
 import {
   APP_NAME,
@@ -21,6 +21,7 @@ import {
 import { AppUpdates } from "./installation/updates.ts";
 import { WINDOWS_APP_ID } from "./installation/windows-installation.ts";
 import { registerIpcHandlers } from "./ipc-handlers.ts";
+import { MarkMenus } from "./mark-menus.ts";
 import { MarkPictures } from "./mark-pictures.ts";
 import {
   keepCallsOffTheNetwork,
@@ -163,16 +164,13 @@ async function boot(): Promise<void> {
     sendToRenderer("menuAction", action);
   };
   const applicationMenu = Menu.buildFromTemplate(buildApplicationMenuTemplate(sendMenuAction));
-  let canMark = false;
+  const markMenus = new MarkMenus(applicationMenu);
   const host = await startAuthorityHost({
     daemonEntryPath: DAEMON_ENTRY,
     env: RUNTIME_PROFILE.authorityEnv,
     moveToTrash: (entryPath) => shell.trashItem(entryPath),
     onEvent: (event) => {
-      if (event.kind === "agent_presence") {
-        canMark = event.presence.agents.some((agent) => agent.takesMarks);
-        showMarkItems(applicationMenu, canMark);
-      }
+      markMenus.follow(event);
       sendToRenderer("authorityEvent", event);
     },
     onUnexpectedExit: (code) => {
@@ -214,7 +212,7 @@ async function boot(): Promise<void> {
       mainWindow = undefined;
     },
   });
-  installTextMenu(mainWindow, () => canMark, sendMenuAction);
+  installTextMenu(mainWindow, () => markMenus.areShown, sendMenuAction);
   runShortcutsPressedInPreviews(mainWindow, sendMenuAction);
   keepCallsOffTheNetwork(mainWindow.webContents);
   await mainWindow.loadURL(SHELL_URL);
