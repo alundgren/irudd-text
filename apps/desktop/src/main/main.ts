@@ -71,19 +71,13 @@ async function openFromEnvironment(host: AuthorityHost): Promise<void> {
   const reportFailure = (target: string) => (): void => {
     process.stderr.write(`Could not open: ${target}\n`);
   };
-  const tasks: Promise<unknown>[] = [];
   const folderPath = process.env["IRUDD_OPEN_FOLDER"];
   if (folderPath) {
-    tasks.push(
-      host.client.call("openFolder", { path: folderPath }).catch(reportFailure(folderPath)),
-    );
+    await host.client.call("openFolder", { path: folderPath }).catch(reportFailure(folderPath));
   }
   const filePath = process.env["IRUDD_OPEN_FILE"];
   if (filePath) {
-    tasks.push(host.client.call("openFile", { path: filePath }).catch(reportFailure(filePath)));
-  }
-  if (tasks.length > 0) {
-    await Promise.all(tasks);
+    await host.client.call("openFile", { path: filePath }).catch(reportFailure(filePath));
   }
 }
 

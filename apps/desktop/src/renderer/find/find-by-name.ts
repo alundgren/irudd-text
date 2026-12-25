@@ -29,8 +29,6 @@ const DOT_CODE = ".".charCodeAt(0);
 const SPACE_CODE = " ".charCodeAt(0);
 const UPPER_A_CODE = "A".charCodeAt(0);
 const UPPER_Z_CODE = "Z".charCodeAt(0);
-const LOWER_A_CODE = "a".charCodeAt(0);
-const LOWER_Z_CODE = "z".charCodeAt(0);
 const ASCII_LIMIT = 128;
 
 function isWordSeparator(code: number): boolean {
@@ -48,7 +46,11 @@ function isCamelBoundary(path: string, index: number): boolean {
   const letterCode = path.charCodeAt(index);
   const beforeCode = path.charCodeAt(index - 1);
   if (letterCode >= UPPER_A_CODE && letterCode <= UPPER_Z_CODE) {
-    return beforeCode >= LOWER_A_CODE && beforeCode <= LOWER_Z_CODE;
+    if (beforeCode < ASCII_LIMIT) {
+      return beforeCode < UPPER_A_CODE || beforeCode > UPPER_Z_CODE;
+    }
+    const before = path[index - 1]!;
+    return before === before.toLowerCase();
   }
   if (letterCode < ASCII_LIMIT) {
     return false;

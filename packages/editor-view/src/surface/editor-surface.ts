@@ -34,7 +34,6 @@ export interface EditorSurfaceOptions extends TextDescription {
 
 export class EditorSurface {
   private readonly host: HTMLElement;
-  private readonly rowsElement: HTMLElement;
   readonly textElement: HTMLElement;
   private syntax: SyntaxLines | undefined;
   private found: FoundText | undefined;
@@ -48,9 +47,16 @@ export class EditorSurface {
   private focused = false;
   private rafId: number | undefined;
   private pendingForceSync = false;
+  private pendingKeepBlink = true;
+  private pendingDeferBounds = true;
   private batchDepth = 0;
   private batchedRender:
-    | { forceEditContextSync: boolean; reportViewportNow: boolean; keepBlink: boolean }
+    | {
+        forceEditContextSync: boolean;
+        reportViewportNow: boolean;
+        keepBlink: boolean;
+        deferBoundsUpdate: boolean;
+      }
     | undefined;
   private batchedViewportOnly = false;
   private pendingScrollLeft: number | undefined;
@@ -68,30 +74,12 @@ export class EditorSurface {
 
     const lineHeight = options.lineHeight ?? DEFAULT_LINE_HEIGHT_PX;
     this.renderer = new PooledLineRenderer(this.host, lineHeight);
-    this.rowsElement = this.renderer.textElement;
-    this.rowsElement.tabIndex = -1;
-    this.rowsElement.setAttribute("role", "textbox");
-    this.rowsElement.setAttribute("aria-multiline", "true");
-    this.rowsElement.style.outline = "none";
-    this.rowsElement.style.caretColor = "transparent";
-
-    const inputElement = document.createElement("div");
-    inputElement.className = "irudd-editor-input";
-    inputElement.tabIndex = 0;
-    inputElement.setAttribute("aria-hidden", "true");
-    inputElement.style.position = "fixed";
-    inputElement.style.top = "0";
-    inputElement.style.left = "0";
-    inputElement.style.width = "0";
-    inputElement.style.height = "0";
-    inputElement.style.overflow = "hidden";
-    inputElement.style.opacity = "0";
-    inputElement.style.pointerEvents = "none";
-    inputElement.style.contain = "strict";
-    inputElement.style.outline = "none";
-    inputElement.style.caretColor = "transparent";
-    this.host.appendChild(inputElement);
-    this.textElement = inputElement;
+    this.textElement = this.renderer.textElement;
+    this.textElement.tabIndex = 0;
+    this.textElement.setAttribute("role", "textbox");
+    this.textElement.setAttribute("aria-multiline", "true");
+    this.textElement.style.outline = "none";
+    this.textElement.style.caretColor = "transparent";
 
     this.describeText(options);
     this.editContextBinding = new EditContextBinding({
@@ -133,7 +121,7 @@ export class EditorSurface {
 
   private describeText({ label, language }: TextDescription): void {
     this.syntax = language && new SyntaxLines(language);
-    this.rowsElement.setAttribute("aria-label", label ?? "Text");
+    this.textElement.setAttribute("aria-label", label ?? "Text");
   }
 
   setLineHeight(lineHeight: number): void {
@@ -183,6 +171,7 @@ export class EditorSurface {
             pending.forceEditContextSync,
             pending.reportViewportNow || viewportOnly,
             pending.keepBlink,
+            pending.deferBoundsUpdate,
           );
         } else if (viewportOnly) {
           this.scheduleViewportReport(true);
@@ -265,29 +254,35 @@ export class EditorSurface {
     }
     this.cleanups.length = 0;
     this.editContextBinding.destroy();
-    this.textElement.remove();
     this.renderer.destroy();
   }
 
-  private scheduleRender(forceEditContextSync: boolean, keepBlink = false): void {
+  private scheduleRender(
+    forceEditContextSync: boolean,
+    keepBlink = false,
+    deferBoundsUpdate = false,
+  ): void {
     if (forceEditContextSync) {
       this.pendingForceSync = true;
     }
+    this.pendingKeepBlink = this.pendingKeepBlink && keepBlink;
+    this.pendingDeferBounds = this.pendingDeferBounds && deferBoundsUpdate;
     if (this.rafId !== undefined) {
       return;
     }
     this.rafId = requestAnimationFrame(() => {
       this.rafId = undefined;
       const force = this.pendingForceSync;
+      const keep = this.pendingKeepBlink;
+      const deferBounds = this.pendingDeferBounds;
       this.pendingForceSync = false;
-      this.renderAndSync(force, false, keepBlink);
+      this.pendingKeepBlink = true;
+      this.pendingDeferBounds = true;
+      this.renderAndSync(force, false, keep, deferBounds);
     });
   }
 
   private bindHostListeners(): void {
-    const onRowsFocus = (): void => {
-      this.textElement.focus({ preventScroll: true });
-    };
     const onFocus = (): void => {
       this.focused = true;
       this.renderer.invalidateGeometry();
@@ -299,13 +294,11 @@ export class EditorSurface {
       this.renderAndSync(false, true);
     };
     const onScroll = (): void => {
-      this.scheduleRender(false, true);
+      this.scheduleRender(false, true, true);
     };
     const onMouseDown = (event: MouseEvent): void => {
       const isOnText =
-        event.target === this.host ||
-        this.rowsElement.contains(event.target as Node) ||
-        this.textElement.contains(event.target as Node);
+        event.target === this.host || this.textElement.contains(event.target as Node);
       if (event.button !== 0 || this.controller.isComposing || !isOnText) {
         return;
       }
@@ -418,7 +411,6 @@ export class EditorSurface {
         : undefined;
     resizeObserver?.observe(this.host);
 
-    this.rowsElement.addEventListener("focus", onRowsFocus);
     this.textElement.addEventListener("focus", onFocus);
     this.textElement.addEventListener("blur", onBlur);
     this.host.addEventListener("scroll", onScroll);
@@ -427,13 +419,12 @@ export class EditorSurface {
     window.addEventListener("mouseup", onMouseUp);
     this.textElement.addEventListener("keydown", onKeyDown);
     this.textElement.addEventListener("beforeinput", onBeforeInput);
-    document.addEventListener("copy", onCopy);
-    document.addEventListener("cut", onCut);
-    document.addEventListener("paste", onPaste);
+    this.textElement.addEventListener("copy", onCopy);
+    this.textElement.addEventListener("cut", onCut);
+    this.textElement.addEventListener("paste", onPaste);
 
     this.cleanups.push(() => {
       resizeObserver?.disconnect();
-      this.rowsElement.removeEventListener("focus", onRowsFocus);
       this.textElement.removeEventListener("focus", onFocus);
       this.textElement.removeEventListener("blur", onBlur);
       this.host.removeEventListener("scroll", onScroll);
@@ -442,9 +433,9 @@ export class EditorSurface {
       window.removeEventListener("mouseup", onMouseUp);
       this.textElement.removeEventListener("keydown", onKeyDown);
       this.textElement.removeEventListener("beforeinput", onBeforeInput);
-      document.removeEventListener("copy", onCopy);
-      document.removeEventListener("cut", onCut);
-      document.removeEventListener("paste", onPaste);
+      this.textElement.removeEventListener("copy", onCopy);
+      this.textElement.removeEventListener("cut", onCut);
+      this.textElement.removeEventListener("paste", onPaste);
     });
   }
 
@@ -498,8 +489,14 @@ export class EditorSurface {
         this.batchedRender.forceEditContextSync ||= forceEditContextSync;
         this.batchedRender.reportViewportNow ||= reportViewportNow;
         this.batchedRender.keepBlink &&= keepBlink;
+        this.batchedRender.deferBoundsUpdate &&= deferBoundsUpdate;
       } else {
-        this.batchedRender = { forceEditContextSync, reportViewportNow, keepBlink };
+        this.batchedRender = {
+          forceEditContextSync,
+          reportViewportNow,
+          keepBlink,
+          deferBoundsUpdate,
+        };
       }
       return;
     }
@@ -515,13 +512,7 @@ export class EditorSurface {
       keepBlink,
       scrollLeft,
     });
-    this.editContextBinding.sync(
-      forceEditContextSync,
-      this.renderer.lastMeasuredCaretRect,
-      this.renderer.cachedControlBounds,
-      keepBlink,
-      deferBoundsUpdate,
-    );
+    this.editContextBinding.sync(forceEditContextSync, deferBoundsUpdate);
     this.emitSelectionIfChanged();
     this.scheduleViewportReport(reportViewportNow);
   }

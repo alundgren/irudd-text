@@ -62,33 +62,6 @@
   cursor: crosshair;
 }
 
-::highlight(irudd-keyword) {
-  color: var(--keyword);
-}
-
-::highlight(irudd-string) {
-  color: var(--string);
-}
-
-::highlight(irudd-comment) {
-  color: var(--soft);
-}
-
-::highlight(irudd-number) {
-  color: var(--agent);
-}
-
-::highlight(irudd-name),
-::highlight(irudd-tag),
-::highlight(irudd-link),
-::highlight(irudd-heading) {
-  color: var(--name);
-}
-
-::highlight(irudd-attribute) {
-  color: var(--keyword);
-}
-
 .irudd-tok-keyword {
   color: var(--keyword);
 }

@@ -63,6 +63,15 @@ function reuseParts(previous: unknown, next: unknown): unknown {
   );
 }
 
+function isLeafBlock(block: Block): boolean {
+  return (
+    block.kind === "paragraph" ||
+    block.kind === "heading" ||
+    block.kind === "code" ||
+    block.kind === "rule"
+  );
+}
+
 export function keyBlocks(
   previous: readonly KeyedBlock[],
   blocks: readonly Block[],
@@ -91,7 +100,13 @@ export function keyBlocks(
       : index < previous.length - after
         ? previous[index]
         : undefined;
-    if (isAfter && old && old.block.line === block.line && old.block.endLine === block.endLine) {
+    if (
+      isAfter &&
+      old &&
+      isLeafBlock(block) &&
+      old.block.line === block.line &&
+      old.block.endLine === block.endLine
+    ) {
       return old;
     }
     return old?.block.kind === block.kind

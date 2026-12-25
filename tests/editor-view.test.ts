@@ -34,6 +34,10 @@ describe("windowed EditContext and viewport virtualization math", () => {
 
     const farLine = text.line(25_028);
     expect(shouldRecenterWindow(text, createSelection(farLine.from), window)).toBe(true);
+
+    const twentyLineSelection = createSelection(text.line(10).from, text.line(30).to);
+    const twentyLineWindow = computeEditWindow(text, twentyLineSelection);
+    expect(selectionFitsInWindow(twentyLineSelection, twentyLineWindow)).toBe(true);
   });
 
   it("computes bounded visible and overscan line ranges", () => {
@@ -319,5 +323,91 @@ describe("EditorController ordered actions", () => {
     expect(controller.isComposing).toBe(false);
     expect(cleared).toBe(true);
     expect(controller.text.toString()).toBe("hello!");
+  });
+
+  it("replaces an out-of-window multi-line selection completely on EditContext textupdate", async () => {
+    const { EditContextBinding } =
+      await import("../packages/editor-view/src/surface/edit-context.ts");
+    const lines = Array.from({ length: 300 }, (_, index) => `line-${index + 1}`);
+    const content = lines.join("\n");
+    class FakeEditContext extends EventTarget {
+      text: string;
+      selectionStart: number;
+      selectionEnd: number;
+      constructor(init?: { text?: string; selectionStart?: number; selectionEnd?: number }) {
+        super();
+        this.text = init?.text ?? "";
+        this.selectionStart = init?.selectionStart ?? 0;
+        this.selectionEnd = init?.selectionEnd ?? 0;
+      }
+      updateText(start: number, end: number, text: string): void {
+        this.text = this.text.slice(0, start) + text + this.text.slice(end);
+      }
+      updateSelection(start: number, end: number): void {
+        this.selectionStart = start;
+        this.selectionEnd = end;
+      }
+      updateControlBounds(): void {}
+      updateSelectionBounds(): void {}
+      updateCharacterBounds(): void {}
+    }
+    const previousEditContext = (globalThis as { EditContext?: unknown }).EditContext;
+    const previousDocument = (globalThis as { document?: unknown }).document;
+    (globalThis as { EditContext?: unknown }).EditContext = FakeEditContext;
+    (globalThis as { document?: unknown }).document = { activeElement: null };
+    try {
+      const controller = new EditorController({
+        uri: "file:///workspace/huge-select.txt",
+        content,
+        rev: 0,
+        selection: createSelection(0, content.length),
+        sessionPrefix: "win-huge",
+        onSendEdit: () => undefined,
+        onRequestResync: () => undefined,
+      });
+      const host = {
+        getBoundingClientRect: () =>
+          ({
+            x: 0,
+            y: 0,
+            width: 500,
+            height: 300,
+            left: 0,
+            top: 0,
+            right: 500,
+            bottom: 300,
+          }) as DOMRect,
+      } as unknown as HTMLElement & { editContext?: FakeEditContext | null };
+      const binding = new EditContextBinding({
+        host,
+        controller,
+        renderer: {
+          ensureOffsetVisible: () => undefined,
+          measureCaretClientRect: () => undefined,
+          measureOffsetRect: () => undefined,
+        } as never,
+        defaultLineHeight: 20,
+        onCompositionChange: () => undefined,
+        onSyncNeeded: () => undefined,
+      });
+      const ec = host.editContext!;
+      ec.dispatchEvent(new Event("compositionstart"));
+      const updateEvent = Object.assign(new Event("textupdate"), {
+        updateRangeStart: ec.selectionStart,
+        updateRangeEnd: ec.selectionEnd,
+        text: "é",
+        selectionStart: ec.selectionStart + 1,
+        selectionEnd: ec.selectionStart + 1,
+      });
+      ec.dispatchEvent(updateEvent);
+      ec.dispatchEvent(new Event("compositionend"));
+
+      expect(controller.text.toString()).toBe("é");
+      expect(controller.selection).toEqual({ anchor: 1, head: 1 });
+      binding.destroy();
+    } finally {
+      (globalThis as { EditContext?: unknown }).EditContext = previousEditContext;
+      (globalThis as { document?: unknown }).document = previousDocument;
+    }
   });
 });

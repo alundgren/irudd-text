@@ -190,6 +190,8 @@ export class DeskWindow {
   private readonly notLoadedYet = new Set<DocumentUri>();
   private readonly loadingStashed = new Map<DocumentUri, Promise<void>>();
   private ownArrangement: Arrangement | undefined;
+  private lastSavedStructure: Arrangement | undefined;
+  private saveQueued = false;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private isSwitchingFolder = false;
   private lastFolderSwitch: Promise<void> = Promise.resolve();
@@ -237,7 +239,7 @@ export class DeskWindow {
       bridge,
       folderId: () => this.state.get().folder?.folderId ?? null,
       agents: () => this.state.get().presence.agents,
-      onMarksChanged: () => this.saveArrangementSoon(),
+      onMarksChanged: () => this.saveArrangementDebounced(),
       areasToPicture: (uris) => areasOfMarks(this.panes, uris),
       reportProblem: this.reportProblem,
     });
@@ -259,7 +261,20 @@ export class DeskWindow {
     });
     this.arrangement.subscribe(() => {
       this.rememberPrevious();
-      this.saveArrangementSoon();
+      const current = this.arrangement.get();
+      const previous = this.lastSavedStructure;
+      this.lastSavedStructure = current;
+      const isOnlyShareChange =
+        previous !== undefined &&
+        previous.activeUri === current.activeUri &&
+        previous.sheets === current.sheets &&
+        previous.shown === current.shown &&
+        previous.share !== current.share;
+      if (isOnlyShareChange) {
+        this.saveArrangementDebounced();
+      } else {
+        this.saveArrangementSoon();
+      }
     });
   }
 
@@ -273,13 +288,18 @@ export class DeskWindow {
 
   async start(fontsLoaded: Promise<unknown> = Promise.resolve()): Promise<void> {
     this.restoresUnderWay++;
-    const [desk, { activeUri, activeSnapshot, buffers, recovery }] = await Promise.all([
+    const editorStateRequest = this.bridge
+      .getEditorState({ includeActiveSnapshot: true })
+      .then((state) => {
+        if (state.activeSnapshot) {
+          this.session.acceptSnapshot(state.activeSnapshot.summary.uri, state.activeSnapshot);
+        }
+        return state;
+      });
+    const [desk, { activeUri, buffers, recovery }] = await Promise.all([
       this.bridge.loadDesk({}),
-      this.bridge.getEditorState({ includeActiveSnapshot: true }),
+      editorStateRequest,
     ]);
-    if (activeSnapshot) {
-      this.session.acceptSnapshot(activeSnapshot.summary.uri, activeSnapshot);
-    }
     const folder = desk.folder ?? undefined;
     const settings = { ...FIRST_SETTINGS, ...desk.settings };
     if (!desk.settings) {
@@ -569,6 +589,7 @@ export class DeskWindow {
     if (this.stage.isStashOpen) {
       return;
     }
+    this.wakeDeferredStash?.();
     void LazyStashTextPreview.preload().catch(() => undefined);
     this.stopTyping();
     this.glass.choose("cursor");
@@ -1498,14 +1519,32 @@ export class DeskWindow {
   }
 
   private saveArrangementSoon(): void {
-    if (this.saveTimer === undefined && this.state.get().isReady) {
-      this.saveTimer = setTimeout(() => {
-        void this.saveArrangementNow();
-      }, SAVE_AFTER_MS);
+    if (!this.state.get().isReady) {
+      return;
+    }
+    clearTimeout(this.saveTimer);
+    this.saveTimer = undefined;
+    if (!this.saveQueued) {
+      this.saveQueued = true;
+      queueMicrotask(() => {
+        if (this.saveQueued) {
+          void this.saveArrangementNow();
+        }
+      });
     }
   }
 
+  private saveArrangementDebounced(): void {
+    if (this.saveQueued || this.saveTimer !== undefined || !this.state.get().isReady) {
+      return;
+    }
+    this.saveTimer = setTimeout(() => {
+      void this.saveArrangementNow();
+    }, SAVE_AFTER_MS);
+  }
+
   async saveArrangementNow(): Promise<void> {
+    this.saveQueued = false;
     clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
     const { folder, isReady, authorityLost } = this.state.get();

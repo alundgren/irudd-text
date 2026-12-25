@@ -10,6 +10,7 @@ export interface TextNodePosition {
 export function locateTextOffset(
   content: HTMLElement,
   targetOffset: number,
+  preferStartOfNext = false,
 ): TextNodePosition | undefined {
   let remaining = Math.max(0, targetOffset);
   let lastText: globalThis.Text | undefined;
@@ -24,13 +25,23 @@ export function locateTextOffset(
       continue;
     }
     const length = textNode.data.length;
-    if (remaining <= length) {
+    if (preferStartOfNext ? remaining < length : remaining <= length) {
       return { node: textNode, offset: remaining };
     }
     remaining -= length;
     lastText = textNode;
   }
   return lastText ? { node: lastText, offset: lastText.data.length } : undefined;
+}
+
+function firstNonEmptyRect(rects: DOMRectList): DOMRect | undefined {
+  for (let index = 0; index < rects.length; index++) {
+    const rect = rects[index]!;
+    if (rect.width > 0) {
+      return rect;
+    }
+  }
+  return rects.length > 0 ? rects[0]! : undefined;
 }
 
 export function drawnScaleOf(element: HTMLElement): number {
@@ -53,21 +64,21 @@ export function measureTextOffsetRect(options: {
     return undefined;
   }
   const column = Math.max(0, Math.min(lineInfo.text.length, clamped - lineInfo.from));
-  const startPos = locateTextOffset(row.content, column);
+  const hasNextChar = column < lineInfo.text.length;
+  const startPos = locateTextOffset(row.content, column, hasNextChar);
   if (!startPos) {
     const rect = row.content.getBoundingClientRect();
     return new DOMRect(rect.left, rect.top, 0, lineHeight);
   }
-  const domRange = document.createRange();
-  if (column < lineInfo.text.length) {
+  const domRange = row.content.ownerDocument.createRange();
+  if (hasNextChar) {
     const step = codeUnitStepAt(lineInfo.text, column);
-    const endPos = locateTextOffset(row.content, column + step);
+    const endPos = locateTextOffset(row.content, column + step, false);
     if (endPos) {
       domRange.setStart(startPos.node, startPos.offset);
       domRange.setEnd(endPos.node, endPos.offset);
-      const rects = domRange.getClientRects();
-      if (rects.length > 0) {
-        const first = rects[0]!;
+      const first = firstNonEmptyRect(domRange.getClientRects());
+      if (first) {
         return new DOMRect(first.left, first.top, first.width, lineHeight);
       }
     }

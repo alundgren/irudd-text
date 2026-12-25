@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { AuthorityService } from "@irudd-text/authority";
 
@@ -176,6 +177,39 @@ describe("real filesystem directory browsing", () => {
         paths: [".gitignore", "ignored.log", "src/deep/b.ts"],
         truncated: true,
       });
+    } finally {
+      await authority.close();
+    }
+  });
+
+  it("matches pathToFileURL for filenames with tildes, spaces, and special ASCII characters", async () => {
+    const root = await makeTempDir("irudd-uri-ascii-");
+    const workspace = path.join(root, "workspace");
+    await fs.mkdir(workspace, { recursive: true });
+    const names = [
+      "notes~",
+      "backup~1.txt",
+      "file with space.txt",
+      "hash#name.txt",
+      "percent%20.txt",
+      "plus+comma,semi;.txt",
+      "brackets[1](2){3}.txt",
+      "normal_file-1.0.ts",
+    ];
+    for (const name of names) {
+      await fs.writeFile(path.join(workspace, name), "x\n", "utf8");
+    }
+    const authority = new AuthorityService({
+      stateDir: path.join(root, "state"),
+      enableDiskWatcher: false,
+    });
+    try {
+      const listing = await authority.folders.readDirectory(workspace);
+      for (const entry of listing.entries) {
+        expect(entry.uri).toBe(pathToFileURL(entry.path).href);
+      }
+      const tildeEntry = listing.entries.find((entry) => entry.name === "notes~");
+      expect(tildeEntry?.uri).toContain("notes%7E");
     } finally {
       await authority.close();
     }

@@ -191,6 +191,12 @@ function useScrolledPane(
   }, [desk, pane, picture, uri]);
 
   useLayoutEffect(() => {
+    if (hasMarks && content.current) {
+      setWidth(content.current.offsetWidth);
+    }
+  }, [hasMarks]);
+
+  useLayoutEffect(() => {
     const element = content.current;
     if (!element) {
       return undefined;
@@ -311,7 +317,7 @@ function PicturePane({ uri }: { readonly uri: DocumentUri }): ReactNode {
             onLoad={() => stage.wake()}
           />
         )}
-        <MarkLayer uri={uri} space="page" width={width} place={place} />
+        {hasMarks && <MarkLayer uri={uri} space="page" width={width} place={place} />}
       </div>
     </div>
   );

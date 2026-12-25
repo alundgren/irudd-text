@@ -22,7 +22,7 @@ import {
 
 const MOST_NAMES_SHOWN = 60;
 const MOST_LINES_SHOWN = 300;
-const SEARCH_AFTER_MS = 15;
+const SEARCH_AFTER_MS = 30;
 const NOTHING_FOUND: FolderSearchResult = { matches: [], truncated: false };
 const cachedPreparedFolderPaths = new WeakMap<readonly string[], readonly PreparedPath[]>();
 

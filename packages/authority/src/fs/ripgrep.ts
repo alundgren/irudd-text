@@ -10,6 +10,28 @@ let cachedRipgrepCommand:
   | { readonly pathEnv: string | undefined; readonly command: string }
   | undefined;
 
+function normalizePathDir(rawDir: string): string {
+  const trimmed = rawDir.trim();
+  if (process.platform === "win32" && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
+function isExecutableFile(candidate: string): boolean {
+  try {
+    if (!fs.statSync(candidate).isFile()) {
+      return false;
+    }
+    if (process.platform !== "win32") {
+      fs.accessSync(candidate, fs.constants.X_OK);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function resolveRipgrepCommand(): string {
   const pathEnv = process.env["PATH"] ?? process.env["Path"];
   if (cachedRipgrepCommand && cachedRipgrepCommand.pathEnv === pathEnv) {
@@ -18,19 +40,15 @@ function resolveRipgrepCommand(): string {
   const binaryName = process.platform === "win32" ? "rg.exe" : "rg";
   let resolved = "rg";
   if (pathEnv) {
-    for (const dir of pathEnv.split(path.delimiter)) {
-      if (dir.length === 0) {
+    for (const rawDir of pathEnv.split(path.delimiter)) {
+      const dir = normalizePathDir(rawDir);
+      if (dir.length === 0 || !path.isAbsolute(dir)) {
         continue;
       }
       const candidate = path.join(dir, binaryName);
-      try {
-        const real = fs.realpathSync.native(candidate);
-        if (fs.statSync(real).isFile()) {
-          resolved = real;
-          break;
-        }
-      } catch {
-        continue;
+      if (isExecutableFile(candidate)) {
+        resolved = candidate;
+        break;
       }
     }
   }
@@ -44,9 +62,13 @@ export interface RipgrepRun {
   readonly onLine: (line: string) => "continue" | "stop";
 }
 
-export function runRipgrep(run: RipgrepRun): Effect.Effect<void, AuthorityError> {
+function spawnRipgrepAttempt(
+  command: string,
+  run: RipgrepRun,
+  canRetryOnMissing: boolean,
+): Effect.Effect<void, AuthorityError> {
   return Effect.callback<void, AuthorityError>((resume) => {
-    const child = spawn(resolveRipgrepCommand(), ["--no-config", ...run.args], {
+    const child = spawn(command, ["--no-config", ...run.args], {
       cwd: run.cwd,
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
@@ -77,6 +99,10 @@ export function runRipgrep(run: RipgrepRun): Effect.Effect<void, AuthorityError>
     });
     child.once("error", (error: NodeJS.ErrnoException) => {
       cachedRipgrepCommand = undefined;
+      if (error.code === "ENOENT" && canRetryOnMissing) {
+        resume(spawnRipgrepAttempt(resolveRipgrepCommand(), run, false));
+        return;
+      }
       resume(
         Effect.fail(
           error.code === "ENOENT"
@@ -102,4 +128,9 @@ export function runRipgrep(run: RipgrepRun): Effect.Effect<void, AuthorityError>
       child.kill();
     });
   });
+}
+
+export function runRipgrep(run: RipgrepRun): Effect.Effect<void, AuthorityError> {
+  const command = resolveRipgrepCommand();
+  return spawnRipgrepAttempt(command, run, command !== "rg");
 }

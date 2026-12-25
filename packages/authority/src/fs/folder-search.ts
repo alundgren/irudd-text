@@ -100,7 +100,10 @@ function toSearchMatch(uri: DocumentUri, match: RipgrepMatch["data"]): FolderSea
   };
 }
 
-const RIPGREP_THREADS = String(Math.max(1, os.availableParallelism()));
+const MAX_RIPGREP_THREADS = 8;
+const RIPGREP_THREADS = String(
+  Math.min(MAX_RIPGREP_THREADS, Math.max(1, os.availableParallelism())),
+);
 const WINDOWS_SEARCH_ARGS: readonly string[] = process.platform === "win32" ? ["--no-mmap"] : [];
 
 function buildSearchArgs(params: FolderSearchParams): readonly string[] {

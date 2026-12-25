@@ -80,8 +80,8 @@ function createLineRange(
   if (!row || to <= from) {
     return undefined;
   }
-  const start = locateTextOffset(row.content, from);
-  const end = locateTextOffset(row.content, to);
+  const start = locateTextOffset(row.content, from, true);
+  const end = locateTextOffset(row.content, to, false);
   if (!start || !end || (start.node === end.node && end.offset <= start.offset)) {
     return undefined;
   }

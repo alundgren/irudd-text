@@ -20,7 +20,7 @@ const MAX_PAGE_ENTRIES = 50_000;
 const MAX_PAGE_CHARACTERS = 4_000_000;
 const SYMLINK_STAT_CONCURRENCY = 16;
 
-const SIMPLE_URI_SEGMENT = /^[A-Za-z0-9._~-]+$/;
+const SIMPLE_URI_SEGMENT = /^[A-Za-z0-9._-]+$/;
 
 const NAME_COLLATOR = new Intl.Collator(undefined, {
   numeric: true,
