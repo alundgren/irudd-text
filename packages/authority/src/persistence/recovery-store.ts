@@ -110,8 +110,8 @@ export class RecoveryStore {
     }
     const batch = this.pendingEdits;
     const uris = [...new Set(batch.map((edit) => edit.uri))];
-    const statement = this.prepared(INSERT_EDIT_SQL);
     try {
+      const statement = this.prepared(INSERT_EDIT_SQL);
       this.database.runInTransaction(() => {
         for (const edit of batch) {
           statement.run({
@@ -248,50 +248,62 @@ export class RecoveryStore {
     }, []);
   }
 
+  markStaleDeleted(uri: DocumentUri): void {
+    this.discardPendingEditsFor(uri);
+    this.lastRecordedRevs.delete(uri);
+    this.staleDeletedUris.add(uri);
+  }
+
   moveRecoveryBuffers(move: FileMove): void {
     this.flushPendingEdits();
     const unsaved = this.listUnsavedWork();
     const moves = unsaved
       .map(({ uri }) => ({ uri, movedUri: uriAfterMove(uri, move) }))
       .filter(({ uri, movedUri }) => movedUri !== uri);
-    const affectedUris = moves.flatMap(({ uri, movedUri }) => [uri, movedUri]);
+    if (moves.length === 0) {
+      return;
+    }
     try {
+      let movedAny = false;
       this.database.runInTransaction(() => {
         for (const { uri, movedUri } of moves) {
-          this.moveRecoveryBuffer(uri, movedUri);
+          movedAny = this.moveRecoveryBufferRows(uri, movedUri) || movedAny;
         }
       });
-      this.moveStaleDeletedUris(move);
-      this.database.recordWriteSuccess();
+      for (const { uri, movedUri } of moves) {
+        const lastRecordedRev = this.lastRecordedRevs.get(uri);
+        this.lastRecordedRevs.delete(uri);
+        if (lastRecordedRev !== undefined) {
+          this.lastRecordedRevs.set(movedUri, lastRecordedRev);
+        }
+        this.staleDeletedUris.delete(movedUri);
+      }
+      if (movedAny) {
+        this.database.recordWriteSuccess();
+      }
     } catch (error) {
-      this.moveStaleDeletedUris(move);
-      this.hooks.onWriteFailure?.(affectedUris);
       this.database.recordWriteFailure(error);
       throw error;
     }
   }
 
-  private moveStaleDeletedUris(move: FileMove): void {
-    const updated = [...this.staleDeletedUris].map((uri) => uriAfterMove(uri, move));
-    this.staleDeletedUris.clear();
-    for (const uri of updated) {
-      this.staleDeletedUris.add(uri);
-    }
-  }
-
-  private moveRecoveryBuffer(uri: DocumentUri, movedUri: DocumentUri): void {
-    this.deleteRows(movedUri);
+  private moveRecoveryBufferRows(uri: DocumentUri, movedUri: DocumentUri): boolean {
+    let changed = this.deleteRows(movedUri);
     for (const table of ["recovery_buffers", "recovery_edits"]) {
-      this.prepared(`UPDATE ${table} SET uri = :movedUri WHERE uri = :uri`).run({ uri, movedUri });
+      const result = this.prepared(`UPDATE ${table} SET uri = :movedUri WHERE uri = :uri`).run({
+        uri,
+        movedUri,
+      });
+      changed = changed || Number(result.changes) > 0;
     }
-    const lastRecordedRev = this.lastRecordedRevs.get(uri);
-    this.lastRecordedRevs.delete(uri);
-    if (lastRecordedRev !== undefined) {
-      this.lastRecordedRevs.set(movedUri, lastRecordedRev);
-    }
+    return changed;
   }
 
-  deleteRecoveryBuffer(uri: DocumentUri): void {
+  deleteRecoveryBuffer(
+    uri: DocumentUri,
+    options?: { readonly markStaleOnFailure?: boolean | undefined },
+  ): void {
+    const markStaleOnFailure = options?.markStaleOnFailure ?? true;
     this.discardPendingEditsFor(uri);
     this.lastRecordedRevs.delete(uri);
     try {
@@ -305,8 +317,10 @@ export class RecoveryStore {
         this.database.recordWriteSuccess();
       }
     } catch (error) {
-      this.staleDeletedUris.add(uri);
-      this.hooks.onWriteFailure?.([uri]);
+      if (markStaleOnFailure) {
+        this.staleDeletedUris.add(uri);
+        this.hooks.onWriteFailure?.([uri]);
+      }
       this.database.recordWriteFailure(error);
       throw error;
     }

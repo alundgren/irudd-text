@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -10,11 +11,14 @@ import {
   AuthorityService,
   RecoveryStore,
   StateDatabase,
+  filePathToDocumentUri,
   nodeDiskFiles,
   resolveLocalIpcEndpoint,
   startAuthorityIpcServer,
   type AuthorityEvent,
 } from "@irudd-text/authority";
+import { DeskStore } from "../packages/authority/src/persistence/desk-store.ts";
+import { FolderStore } from "../packages/authority/src/persistence/folder-store.ts";
 import {
   callTool,
   createInMemoryStdioMcpClient,
@@ -605,6 +609,77 @@ describe("state database", () => {
     expect(await fs.readFile(secondCopy!, "utf8")).toBe("second corrupt db");
   });
 
+  it("does not quarantine a healthy database on transient SQLITE_BUSY during startup checks", async () => {
+    await leaveUnsavedWork(path.join(root, "notes.txt"));
+    const originalPrepare = Object.getOwnPropertyDescriptor(DatabaseSync.prototype, "prepare")!
+      .value as (this: DatabaseSync, sql: string) => ReturnType<DatabaseSync["prepare"]>;
+    const busy = Object.assign(new Error("database is locked"), {
+      code: "ERR_SQLITE_ERROR",
+      errcode: 5,
+      errstr: "database is locked",
+    });
+    const spy = vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (
+      this: DatabaseSync,
+      sql: string,
+    ) {
+      if (sql.includes("FROM folders LIMIT 0")) {
+        throw busy;
+      }
+      return originalPrepare.call(this, sql);
+    });
+    try {
+      const database = new StateDatabase(databasePath());
+      expect(database.isEphemeral).toBe(true);
+      expect(database.status).toMatchObject({
+        isProtected: false,
+        wasDamaged: false,
+      });
+      database.close();
+    } finally {
+      spy.mockRestore();
+    }
+
+    const entries = await fs.readdir(stateDir);
+    expect(entries.filter((name) => name.includes(".damaged-"))).toEqual([]);
+    await withAuthority(async (authority) => {
+      expect(authority.getEditorState().recovery).toEqual({
+        isProtected: true,
+        wasDamaged: false,
+      });
+      expect(authority.listUnsavedWork().length).toBe(1);
+    });
+  });
+
+  it("falls straight back to memory without reopening or deleting a pre-copied WAL when quarantine fails", async () => {
+    await fs.mkdir(stateDir, { recursive: true });
+    const corruptMain = Buffer.from("corrupt database bytes");
+    const corruptWal = Buffer.from("important wal bytes");
+    await fs.writeFile(databasePath(), corruptMain);
+    await fs.writeFile(`${databasePath()}-wal`, corruptWal);
+
+    const renameSpy = vi.spyOn(fsSync, "renameSync").mockImplementation(() => {
+      throw new Error("EBUSY: file locked");
+    });
+    try {
+      const database = new StateDatabase(databasePath());
+      expect(database.isEphemeral).toBe(true);
+      expect(database.status).toMatchObject({
+        isProtected: false,
+        wasDamaged: true,
+      });
+      expect(database.status.damagedCopyPath).toBeUndefined();
+      database.close();
+    } finally {
+      renameSpy.mockRestore();
+    }
+
+    expect(await fs.readFile(databasePath())).toEqual(corruptMain);
+    const entries = await fs.readdir(stateDir);
+    const preservedWal = entries.find((name) => name.endsWith(".sqlite-wal"));
+    expect(preservedWal).toBeDefined();
+    expect(await fs.readFile(path.join(stateDir, preservedWal!))).toEqual(corruptWal);
+  });
+
   it.runIf(process.platform !== "win32")(
     "starts in memory and warns when a damaged database cannot even be moved aside",
     async () => {
@@ -892,9 +967,11 @@ describe("when the recovery database cannot be written", () => {
     database.close();
   });
 
-  it("reports failure truthfully when discarding closed unsaved work cannot write to the DB", async () => {
+  it("keeps closed unsaved work intact and recoverable when discardUnsavedWork fails", async () => {
     const filePath = path.join(root, "closed.txt");
+    const otherPath = path.join(root, "other.txt");
     await leaveUnsavedWork(filePath);
+    await fs.writeFile(otherPath, "other\n", "utf8");
     installDiskFullTriggers(databasePath());
 
     await withAuthority(async (authority) => {
@@ -902,6 +979,266 @@ describe("when the recovery database cannot be written", () => {
       expect(work).toBeDefined();
       expect(() => authority.discardUnsavedWork(work!.uri)).toThrow(/full/i);
       expect(authority.getEditorState().recovery?.isProtected).toBe(false);
+
+      expect(authority.listUnsavedWork()).toMatchObject([{ uri: work!.uri, isOpen: false }]);
+
+      removeDiskFullTriggers(databasePath());
+      const openedOther = await authority.openFile(otherPath);
+      authority.applyRawChanges({
+        uri: openedOther.uri,
+        actorId: HUMAN_ACTOR_ID,
+        baseRev: openedOther.rev,
+        changes: [{ from: 0, to: 0, insert: "x" }],
+      });
+      expect(authority.getEditorState().recovery?.isProtected).toBe(true);
+      expect(authority.listUnsavedWork().map((entry) => entry.uri)).toContain(work!.uri);
+
+      const recovered = await authority.openFile(filePath);
+      expect(recovered.recoveredFromStore).toBe(true);
+      expect(authority.getBufferSnapshot(recovered.uri)?.content).toBe("abcon disk\n");
+    });
+  });
+
+  it("does not falsely clear isProtected on 0-row writes, empty moves, pending edits, or failing sweeps", async () => {
+    const cleanFile = path.join(root, "clean.txt");
+    await fs.writeFile(cleanFile, "clean\n", "utf8");
+    const database = new StateDatabase(databasePath());
+    const recoveryStore = new RecoveryStore(database);
+    const deskStore = new DeskStore(database);
+    const folderStore = new FolderStore(database);
+
+    installDiskFullTriggers(databasePath());
+    database.recordWriteFailure(new Error("database or disk is full"));
+    expect(database.status.isProtected).toBe(false);
+
+    expect(deskStore.deleteQuestion("missing-question")).toBe(true);
+    expect(folderStore.saveExpandedPaths("missing-folder", ["a"])).toBe(true);
+    expect(
+      folderStore.moveFolder({
+        folderId: "missing-folder",
+        rootUri: filePathToDocumentUri(root),
+        rootPath: root,
+        openedAtMs: 1,
+      }),
+    ).toBe(true);
+    recoveryStore.moveRecoveryBuffers({
+      from: filePathToDocumentUri(cleanFile),
+      to: filePathToDocumentUri(path.join(root, "clean2.txt")),
+    });
+    database.tryRecoverWrites();
+    expect(database.status.isProtected).toBe(false);
+
+    removeDiskFullTriggers(databasePath());
+    database.tryRecoverWrites();
+    expect(database.status.isProtected).toBe(true);
+    database.close();
+  });
+
+  it("keeps isProtected false until buffered pending edits actually flush", async () => {
+    const filePath = path.join(root, "buffered.txt");
+    await fs.writeFile(filePath, "hello\n", "utf8");
+
+    await withAuthority(async (authority) => {
+      const opened = await authority.openFile(filePath);
+      const first = authority.applyRawChanges({
+        uri: opened.uri,
+        actorId: HUMAN_ACTOR_ID,
+        baseRev: opened.rev,
+        changes: [{ from: 0, to: 0, insert: "1" }],
+      });
+      expect(first.applied).toBe(true);
+
+      const raw = new DatabaseSync(databasePath());
+      raw.exec(
+        "CREATE TRIGGER block_edit_ins BEFORE INSERT ON recovery_edits BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END;",
+      );
+      raw.exec(
+        "CREATE TRIGGER block_state_ins BEFORE INSERT ON window_state BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END;",
+      );
+      raw.exec(
+        "CREATE TRIGGER block_state_upd BEFORE UPDATE ON window_state BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END;",
+      );
+      raw.close();
+
+      authority.desk.saveSettings({
+        textSize: 15,
+        calmMotion: false,
+        filesOpen: true,
+        stashGesture: "swipe_top_edge",
+      });
+      expect(authority.getEditorState().recovery?.isProtected).toBe(false);
+
+      authority.applyRawChanges({
+        uri: opened.uri,
+        actorId: HUMAN_ACTOR_ID,
+        baseRev: first.rev,
+        changes: [{ from: 1, to: 1, insert: "2" }],
+      });
+
+      const raw2 = new DatabaseSync(databasePath());
+      raw2.exec("DROP TRIGGER block_state_ins; DROP TRIGGER block_state_upd;");
+      raw2.close();
+
+      authority.desk.saveSettings({
+        textSize: 16,
+        calmMotion: false,
+        filesOpen: true,
+        stashGesture: "swipe_top_edge",
+      });
+      expect(authority.getEditorState().recovery?.isProtected).toBe(false);
+
+      const raw3 = new DatabaseSync(databasePath());
+      raw3.exec("DROP TRIGGER block_edit_ins;");
+      raw3.close();
+
+      authority.desk.saveSettings({
+        textSize: 17,
+        calmMotion: false,
+        filesOpen: true,
+        stashGesture: "swipe_top_edge",
+      });
+      expect(authority.getEditorState().recovery?.isProtected).toBe(true);
+    });
+
+    await withAuthority(async (reopened) => {
+      const opened = await reopened.openFile(filePath);
+      expect(opened.recoveredFromStore).toBe(true);
+      expect(reopened.getBufferSnapshot(opened.uri)?.content).toBe("12hello\n");
+    });
+  });
+
+  it("handles open dirty rename, saveUntitledAs, and closed dirty rename without duplicates or orphans when DB writes fail", async () => {
+    const openPath = path.join(root, "open-old.txt");
+    const closedPath = path.join(root, "closed-old.txt");
+    const namedUntitledPath = path.join(root, "named-untitled.txt");
+    await leaveUnsavedWork(openPath);
+    await leaveUnsavedWork(closedPath);
+
+    await withAuthority(async (authority) => {
+      const opened = await authority.openFile(openPath);
+      const untitled = authority.createUntitled("brand new\n");
+
+      installDiskFullTriggers(databasePath());
+
+      const renamedOpen = await authority.renameEntry(openPath, "open-new.txt");
+      const renamedClosed = await authority.renameEntry(closedPath, "closed-new.txt");
+      const savedUntitled = await authority.saveUntitledAs(untitled.uri, namedUntitledPath);
+      expect(savedUntitled.dirty).toBe(false);
+      expect(await fs.readFile(namedUntitledPath, "utf8")).toBe("brand new\n");
+
+      const unsavedWhileFull = authority.listUnsavedWork().map((entry) => entry.uri);
+      expect(unsavedWhileFull).toEqual(
+        expect.arrayContaining([renamedOpen.uri, renamedClosed.uri]),
+      );
+      expect(unsavedWhileFull).toHaveLength(2);
+      expect(unsavedWhileFull).not.toContain(opened.uri);
+      expect(unsavedWhileFull).not.toContain(untitled.uri);
+      expect(unsavedWhileFull).not.toContain(filePathToDocumentUri(closedPath));
+
+      removeDiskFullTriggers(databasePath());
+      const triggerSync = authority.applyRawChanges({
+        uri: renamedOpen.uri,
+        actorId: HUMAN_ACTOR_ID,
+        baseRev: opened.rev,
+        changes: [{ from: 0, to: 0, insert: "!" }],
+      });
+      expect(triggerSync.applied).toBe(true);
+      expect(authority.getEditorState().recovery?.isProtected).toBe(true);
+    });
+
+    await withAuthority(async (reopened) => {
+      const openNewPath = path.join(root, "open-new.txt");
+      const closedNewPath = path.join(root, "closed-new.txt");
+      const unsavedAfterRestart = reopened.listUnsavedWork().map((entry) => entry.uri);
+      expect(unsavedAfterRestart).toEqual(
+        expect.arrayContaining([
+          filePathToDocumentUri(openNewPath),
+          filePathToDocumentUri(closedNewPath),
+        ]),
+      );
+      expect(unsavedAfterRestart).toHaveLength(2);
+
+      const recoveredOpen = await reopened.openFile(openNewPath);
+      const recoveredClosed = await reopened.openFile(closedNewPath);
+      expect(recoveredOpen.recoveredFromStore).toBe(true);
+      expect(reopened.getBufferSnapshot(recoveredOpen.uri)?.content).toBe("!abcon disk\n");
+      expect(recoveredClosed.recoveredFromStore).toBe(true);
+      expect(reopened.getBufferSnapshot(recoveredClosed.uri)?.content).toBe("abcon disk\n");
+    });
+  });
+
+  it("keeps moved arrangements and updated questions in memory and persists them when DB writes recover", async () => {
+    const filePath = path.join(root, "doc.txt");
+    await fs.writeFile(filePath, "line 1\n", "utf8");
+    const oldUri = filePathToDocumentUri(filePath);
+    const newPath = path.join(root, "doc-renamed.txt");
+    const newUri = filePathToDocumentUri(newPath);
+
+    await withAuthority(async (authority) => {
+      authority.desk.saveArrangement({
+        folderId: null,
+        sheets: [{ uri: oldUri, view: "text", stashed: false }],
+        shown: [oldUri],
+        share: 0.5,
+        activeUri: oldUri,
+        drafts: [],
+      });
+
+      const raw = new DatabaseSync(databasePath());
+      raw
+        .prepare("INSERT INTO questions (question_id, asked_at_ms, body) VALUES (:id, :at, :body)")
+        .run({
+          id: "q-1",
+          at: 100,
+          body: JSON.stringify({
+            questionId: "q-1",
+            folderId: null,
+            message: "check this",
+            marks: [
+              {
+                markId: "m-1",
+                number: 1,
+                uri: oldUri,
+                space: "text",
+                kind: "box",
+                points: [{ x: 0, y: 0 }],
+                words: "note",
+                anchor: { from: 0, to: 4 },
+                quote: "line",
+              },
+            ],
+            picturePaths: [],
+            agentId: "agent:1",
+            askedAtMs: 100,
+            status: "waiting",
+            answers: [],
+          }),
+        });
+      raw.close();
+    });
+
+    await withAuthority(async (authority) => {
+      authority.desk.load();
+      installDiskFullTriggers(databasePath());
+
+      await authority.renameEntry(filePath, "doc-renamed.txt");
+      expect(authority.desk.currentArrangement?.shown).toEqual([newUri]);
+      expect(authority.desk.load().questions[0]?.marks[0]?.uri).toBe(newUri);
+
+      removeDiskFullTriggers(databasePath());
+      authority.desk.saveSettings({
+        textSize: 15,
+        calmMotion: false,
+        filesOpen: true,
+        stashGesture: "swipe_top_edge",
+      });
+      expect(authority.getEditorState().recovery?.isProtected).toBe(true);
+    });
+
+    await withAuthority(async (reopened) => {
+      const deskState = reopened.desk.load();
+      expect(deskState.arrangement?.shown).toEqual([newUri]);
+      expect(deskState.questions[0]?.marks[0]?.uri).toBe(newUri);
     });
   });
 });

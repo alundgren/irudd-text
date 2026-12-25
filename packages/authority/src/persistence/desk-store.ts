@@ -116,9 +116,10 @@ export class DeskStore {
 
   deleteQuestion(questionId: string): boolean {
     return this.database.tryWrite(() => {
-      this.database.sqlite
+      const result = this.database.sqlite
         .prepare("DELETE FROM questions WHERE question_id = :questionId")
         .run({ questionId });
+      return Number(result.changes) > 0;
     });
   }
 

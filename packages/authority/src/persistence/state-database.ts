@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { MIGRATIONS } from "./migrations.ts";
 
 const SWEEP_INTERVAL_MS = 5 * 60 * 1_000;
+const WRITE_PROBE_KEY = "__irudd_write_probe__";
 const SQLITE_PRIMARY_MASK = 0xff;
 const SQLITE_ERROR = 1;
 const SQLITE_IOERR_SHORT_READ = 522;
@@ -109,7 +110,10 @@ function verifyExpectedTables(sqlite: DatabaseSync): void {
     try {
       sqlite.prepare(probe).all();
     } catch (error) {
-      throw new DamagedDatabaseError(formatError(error));
+      if (isDamagedError(error, true)) {
+        throw new DamagedDatabaseError(formatError(error));
+      }
+      throw error;
     }
   }
 }
@@ -233,6 +237,13 @@ function chooseBackupPath(databasePath: string): string {
   }
 }
 
+function hasNoDatabaseFiles(databasePath: string): boolean {
+  return (
+    !fs.existsSync(databasePath) &&
+    SIDECAR_SUFFIXES.every((suffix) => !fs.existsSync(`${databasePath}${suffix}`))
+  );
+}
+
 function quarantineDamagedDatabase(
   databasePath: string,
   backupPath: string,
@@ -246,7 +257,15 @@ function quarantineDamagedDatabase(
     } catch (error) {
       process.stderr.write(`Could not move damaged database aside: ${formatError(error)}\n`);
       for (const suffix of copiedSidecars) {
-        fs.rmSync(`${backupPath}${suffix}`, { force: true });
+        if (fs.existsSync(`${databasePath}${suffix}`)) {
+          try {
+            fs.rmSync(`${backupPath}${suffix}`, { force: true });
+          } catch (cleanupError) {
+            process.stderr.write(
+              `Could not remove temporary backup sidecar ${backupPath}${suffix}: ${formatError(cleanupError)}\n`,
+            );
+          }
+        }
       }
       return undefined;
     }
@@ -296,6 +315,15 @@ function openWithRecovery(databasePath: string): OpenOutcome {
       process.stderr.write(`Recovery database is damaged: ${formatError(error)}\n`);
       const backupPath = pendingBackupPath ?? chooseBackupPath(databasePath);
       const damagedCopyPath = quarantineDamagedDatabase(databasePath, backupPath, copiedSidecars);
+      if (!hasNoDatabaseFiles(databasePath)) {
+        return {
+          sqlite: openInMemory(),
+          isEphemeral: true,
+          wasDamaged: true,
+          damagedCopyPath,
+          writeProblem: "Could not move the damaged recovery database out of the way.",
+        };
+      }
       try {
         const fresh = openOnDisk(databasePath);
         return {
@@ -341,6 +369,7 @@ export class StateDatabase {
   private writesFailing: boolean;
   private writeProblem: string | undefined;
   private isSyncingRecovery = false;
+  private wroteDuringSync = false;
 
   constructor(databasePath: string) {
     const opened = openWithRecovery(databasePath);
@@ -386,28 +415,29 @@ export class StateDatabase {
   }
 
   recordWriteSuccess(): void {
+    if (this.isEphemeral || !this.writesFailing) {
+      return;
+    }
+    if (this.isSyncingRecovery) {
+      this.wroteDuringSync = true;
+      return;
+    }
+    this.completeRecoverySync(true);
+  }
+
+  tryRecoverWrites(): void {
     if (this.isEphemeral || !this.writesFailing || this.isSyncingRecovery) {
       return;
     }
-    this.isSyncingRecovery = true;
-    try {
-      for (const sync of this.recoverySyncHooks) {
-        if (!sync()) {
-          return;
-        }
-      }
-      this.writesFailing = false;
-      this.writeProblem = undefined;
-      this.emitStatus();
-    } finally {
-      this.isSyncingRecovery = false;
-    }
+    this.completeRecoverySync(false);
   }
 
-  tryWrite(work: () => void): boolean {
+  tryWrite(work: () => boolean | void): boolean {
     try {
-      work();
-      this.recordWriteSuccess();
+      const wrote = work() !== false;
+      if (wrote) {
+        this.recordWriteSuccess();
+      }
       return true;
     } catch (error) {
       this.recordWriteFailure(error);
@@ -456,6 +486,47 @@ export class StateDatabase {
       }
     }
     closeQuietly(this.sqlite);
+  }
+
+  private completeRecoverySync(alreadyWrote: boolean): void {
+    this.isSyncingRecovery = true;
+    this.wroteDuringSync = alreadyWrote;
+    try {
+      for (const sync of this.recoverySyncHooks) {
+        if (!sync()) {
+          return;
+        }
+      }
+      if (!this.wroteDuringSync && !this.probeDatabaseWritable()) {
+        return;
+      }
+      this.writesFailing = false;
+      this.writeProblem = undefined;
+      this.emitStatus();
+    } finally {
+      this.isSyncingRecovery = false;
+      this.wroteDuringSync = false;
+    }
+  }
+
+  private probeDatabaseWritable(): boolean {
+    try {
+      this.runInTransaction(() => {
+        this.sqlite
+          .prepare(
+            `INSERT INTO window_state (key, value) VALUES (:key, :value)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+          )
+          .run({ key: WRITE_PROBE_KEY, value: "1" });
+        this.sqlite
+          .prepare("DELETE FROM window_state WHERE key = :key")
+          .run({ key: WRITE_PROBE_KEY });
+      });
+      return true;
+    } catch (error) {
+      this.recordWriteFailure(error);
+      return false;
+    }
   }
 
   private emitStatus(): void {

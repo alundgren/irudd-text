@@ -33,9 +33,10 @@ export const loadInitialFileState = Effect.fnUntraced(function* (
   diskFiles: DiskFiles,
   uri: DocumentUri,
   filePath: string,
+  recoveryUri: DocumentUri = uri,
 ): Effect.fn.Return<LoadedFile, AuthorityError> {
   const diskRead = yield* Effect.result(readDiskFile(filePath, diskFiles));
-  const recovered = store.getRecoveryBuffer(uri);
+  const recovered = store.getRecoveryBuffer(recoveryUri);
   const loadId = crypto.randomUUID();
 
   if (

@@ -205,6 +205,7 @@ export class AuthorityService {
   private readonly fileTurns = new Map<DocumentUri, Semaphore.Semaphore>();
   private readonly movedUris = new Map<DocumentUri, DocumentUri>();
   private readonly pendingRecoverySync = new Set<DocumentUri>();
+  private readonly pendingMoves: FileMove[] = [];
   private readonly dirtySinceMs = new Map<DocumentUri, number>();
   private activeUri: DocumentUri | undefined;
 
@@ -228,9 +229,7 @@ export class AuthorityService {
     this.onClose(unsubscribeDatabaseStatus);
     this.database.registerRecoverySync(() => this.syncPendingRecovery());
     this.database.registerSweep("sync unsaved recovery", () => {
-      if (!this.database.status.isProtected && !this.database.isEphemeral) {
-        this.database.recordWriteSuccess();
-      }
+      this.database.tryRecoverWrites();
     });
     this.diskFiles = options.diskFiles ?? nodeDiskFiles;
     this.moveToTrash = options.moveToTrash;
@@ -409,17 +408,30 @@ export class AuthorityService {
 
   private followMove(move: FileMove): void {
     const openAffected = this.openUrisAt(move.from);
+    const openSet = new Set(openAffected);
+    const closedAffected = this.store
+      .listUnsavedWork()
+      .map(({ uri }) => this.applyPendingMoves(uri))
+      .filter((uri) => !openSet.has(uri) && uriAfterMove(uri, move) !== uri);
     let movePersisted = true;
-    try {
-      this.store.moveRecoveryBuffers(move);
-    } catch {
+    if (this.pendingMoves.length > 0) {
       movePersisted = false;
+    } else {
+      try {
+        this.store.moveRecoveryBuffers(move);
+      } catch {
+        movePersisted = false;
+      }
     }
-    this.followPendingMove(move);
+    this.followPendingMove(move, openSet);
     if (!movePersisted) {
       for (const uri of openAffected) {
+        this.store.markStaleDeleted(uri);
         this.pendingRecoverySync.add(uri);
         this.pendingRecoverySync.add(uriAfterMove(uri, move));
+      }
+      if (closedAffected.length > 0) {
+        this.pendingMoves.push(move);
       }
     }
     for (const uri of openAffected) {
@@ -435,11 +447,19 @@ export class AuthorityService {
     this.desk.entryMoved(move);
   }
 
-  private followPendingMove(move: FileMove): void {
-    const movedPending = [...this.pendingRecoverySync].map((uri) => uriAfterMove(uri, move));
-    this.pendingRecoverySync.clear();
-    for (const uri of movedPending) {
-      this.pendingRecoverySync.add(uri);
+  private applyPendingMoves(uri: DocumentUri): DocumentUri {
+    let current = uri;
+    for (const move of this.pendingMoves) {
+      current = uriAfterMove(current, move);
+    }
+    return current;
+  }
+
+  private followPendingMove(move: FileMove, openAffected: ReadonlySet<DocumentUri>): void {
+    for (const uri of openAffected) {
+      if (this.pendingRecoverySync.delete(uri)) {
+        this.pendingRecoverySync.add(uriAfterMove(uri, move));
+      }
     }
     for (const [uri, sinceMs] of Array.from(this.dirtySinceMs)) {
       const movedUri = uriAfterMove(uri, move);
@@ -674,7 +694,12 @@ export class AuthorityService {
   listUnsavedWork(): readonly UnsavedWork[] {
     const byUri = new Map<DocumentUri, UnsavedWork>();
     for (const work of this.store.listUnsavedWork()) {
-      byUri.set(work.uri, { ...work, isOpen: this.isOpenOrOpening(work.uri) });
+      const uri = this.applyPendingMoves(work.uri);
+      byUri.set(uri, {
+        uri,
+        unsavedSinceMs: work.unsavedSinceMs,
+        isOpen: this.isOpenOrOpening(uri),
+      });
     }
     for (const state of this.buffers.values()) {
       if (isDirty(state) && !byUri.has(state.uri)) {
@@ -699,10 +724,24 @@ export class AuthorityService {
       });
     }
     try {
-      this.store.deleteRecoveryBuffer(canonicalUri);
+      this.store.deleteRecoveryBuffer(this.storedUriFor(canonicalUri), {
+        markStaleOnFailure: false,
+      });
     } catch (error) {
       throw toFileError(error);
     }
+  }
+
+  private storedUriFor(uri: DocumentUri): DocumentUri {
+    if (this.pendingMoves.length === 0) {
+      return uri;
+    }
+    for (const work of this.store.listUnsavedWork()) {
+      if (this.applyPendingMoves(work.uri) === uri) {
+        return work.uri;
+      }
+    }
+    return uri;
   }
 
   private isOpenOrOpening(uri: DocumentUri): boolean {
@@ -953,16 +992,21 @@ export class AuthorityService {
     uri: DocumentUri,
     filePath: string,
   ): Effect.Effect<LoadedFile, AuthorityError> {
+    const recoveryUri = this.storedUriFor(uri);
     return Effect.try({
       try: () => this.startWatchingFile(uri, filePath),
       catch: toFileError,
     }).pipe(
-      Effect.andThen(loadInitialFileState(this.store, this.diskFiles, uri, filePath)),
+      Effect.andThen(loadInitialFileState(this.store, this.diskFiles, uri, filePath, recoveryUri)),
       Effect.tap((loaded) =>
         Effect.sync(() => {
           this.movedUris.delete(uri);
           this.buffers.set(uri, loaded.state);
           this.trackDirtyTimestamp(loaded.state);
+          if (recoveryUri !== uri) {
+            this.store.markStaleDeleted(recoveryUri);
+            this.pendingRecoverySync.add(recoveryUri);
+          }
           persistDocumentRecovery(this.store, loaded.state);
           this.desk.fileLoaded(uri, loaded.state.text);
         }),
@@ -1113,6 +1157,19 @@ export class AuthorityService {
   }
 
   private syncPendingRecovery(): boolean {
+    try {
+      this.store.flushPendingEdits();
+    } catch {
+      return false;
+    }
+    while (this.pendingMoves.length > 0) {
+      try {
+        this.store.moveRecoveryBuffers(this.pendingMoves[0]!);
+        this.pendingMoves.shift();
+      } catch {
+        return false;
+      }
+    }
     for (const uri of Array.from(this.pendingRecoverySync)) {
       const state = this.buffers.get(uri);
       if (state) {

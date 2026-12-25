@@ -45,14 +45,15 @@ export class FolderStore {
 
   moveFolder({ folderId, rootUri, rootPath }: PersistedFolderRecord): boolean {
     return this.database.tryWrite(() => {
-      this.database.sqlite
+      const deleted = this.database.sqlite
         .prepare("DELETE FROM folders WHERE root_uri = :rootUri AND folder_id <> :folderId")
         .run({ rootUri, folderId });
-      this.database.sqlite
+      const updated = this.database.sqlite
         .prepare(
           "UPDATE folders SET root_uri = :rootUri, root_path = :rootPath WHERE folder_id = :folderId",
         )
         .run({ folderId, rootUri, rootPath });
+      return Number(deleted.changes) > 0 || Number(updated.changes) > 0;
     });
   }
 
@@ -78,9 +79,10 @@ export class FolderStore {
 
   saveExpandedPaths(folderId: string, expandedPaths: readonly string[]): boolean {
     return this.database.tryWrite(() => {
-      this.database.sqlite
+      const result = this.database.sqlite
         .prepare("UPDATE folders SET expanded_paths = :expandedPaths WHERE folder_id = :folderId")
         .run({ folderId, expandedPaths: JSON.stringify(expandedPaths) });
+      return Number(result.changes) > 0;
     });
   }
 
