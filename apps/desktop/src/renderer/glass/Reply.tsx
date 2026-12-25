@@ -1,10 +1,11 @@
+import "../theme/reading-font.css";
 import { Button } from "@ui-sdk/react/button";
 import { Fragment, type ReactNode } from "react";
 import { useDesk, useDeskState, useGlass } from "../app/desk-context.ts";
 import { useMessagePlace } from "./message-place.ts";
 import { MarkdownPage } from "../preview/MarkdownPage.tsx";
 import { AnswerPicture } from "./AnswerPicture.tsx";
-import { useNoteLinks } from "./Notes.tsx";
+import { useNoteLinks } from "./NotesOverlay.tsx";
 
 export function Reply(): ReactNode {
   const desk = useDesk();

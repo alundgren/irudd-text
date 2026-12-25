@@ -1,10 +1,22 @@
 import type { WindowAction, WindowOutcome, WindowRequest } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
-import { fileNameOf, hasNoText } from "../shared/file-names.ts";
+import { fileNameOf, hasNoText, previewKindOf } from "../shared/file-names.ts";
+import { completedLazyLoadCount, waitForPendingLazyViews } from "../shared/lazy-component.tsx";
 import { boxAround, type TextGrid } from "../glass/mark-geometry.ts";
 import { MOST_SHOWN, sheetAt, stashOf } from "../sheets/arrangement.ts";
-import { leaveCloseUp, showCloseUp } from "./close-up.ts";
+import { hasCloseUp, leaveCloseUp, showCloseUp } from "./close-up.ts";
 import type { DeskWindow } from "./desk-window.ts";
+import {
+  LazyComposer,
+  LazyDrawer,
+  LazyFileTree,
+  LazyFindBarContent,
+  LazyFinder,
+  LazyMarkLayer,
+  LazyPagePane,
+  LazySheetViewChoice,
+  LazyStashTextPreview,
+} from "./lazy-views.ts";
 
 const LONGEST_WAIT_FOR_DRAWING_MS = 4_000;
 const NOT_DRAWING =
@@ -53,11 +65,24 @@ function spanOf(
   return { from: Math.min(from, to), to: Math.max(from, to) };
 }
 
+function preloadPreviewFor(uri: DocumentUri, needsPage = true): Promise<unknown> {
+  const loads: Promise<unknown>[] = [];
+  if (needsPage) {
+    loads.push(LazyPagePane.preload());
+  }
+  if (previewKindOf(uri) !== undefined && !hasNoText(uri)) {
+    loads.push(LazySheetViewChoice.preload());
+  }
+  return loads.length > 0 ? Promise.all(loads) : Promise.resolve();
+}
+
 async function show(desk: DeskWindow, { uri, at }: ActionOf<"show">): Promise<void> {
   if (hasNoText(uri)) {
-    await desk.openUri(uri);
+    await Promise.all([LazyPagePane.preload(), desk.openUri(uri)]);
   } else if (!sheetAt(desk.arrangement.get(), uri)) {
     throw new Error(`${uri} is not open. Open it with editor_open.`);
+  } else if (previewKindOf(uri) !== undefined) {
+    await preloadPreviewFor(uri);
   }
   if (at === undefined) {
     desk.goTo(uri);
@@ -114,11 +139,12 @@ function moveInStash(desk: DeskWindow, { uri, after }: ActionOf<"move_in_stash">
   desk.moveInStash(uri, others[after === null ? 0 : others.indexOf(after) + 1]);
 }
 
-function stash(desk: DeskWindow, { isOpen, words }: ActionOf<"stash">): void {
+async function stash(desk: DeskWindow, { isOpen, words }: ActionOf<"stash">): Promise<void> {
   if (!isOpen) {
     desk.leaveStash();
     return;
   }
+  await LazyStashTextPreview.preload();
   desk.openStash();
   desk.searchStash(words ?? "");
 }
@@ -129,9 +155,10 @@ function requireReceiver(desk: DeskWindow): void {
   }
 }
 
-function mark(desk: DeskWindow, { uri, words, ...lines }: ActionOf<"mark">): void {
+async function mark(desk: DeskWindow, { uri, words, ...lines }: ActionOf<"mark">): Promise<void> {
   requireReceiver(desk);
   const grid = requireText(desk, uri);
+  await Promise.all([LazyMarkLayer.preload(), LazyComposer.preload()]);
   desk.glass.finishDrawing({
     uri,
     space: "text",
@@ -167,8 +194,9 @@ type ActionRunners = {
 const RUNNERS: ActionRunners = {
   show,
   close,
-  change_view: (desk, { uri, view }) => {
+  change_view: async (desk, { uri, view }) => {
     requireSheet(desk, uri);
+    await preloadPreviewFor(uri, view !== "text");
     desk.changeView(uri, view);
   },
   share_window: shareWindow,
@@ -176,13 +204,16 @@ const RUNNERS: ActionRunners = {
   move_in_stash: moveInStash,
   undo_arranging: (desk) => desk.undoArranging(),
   stash,
-  close_up: (desk, { uri, zoom = 1, middle }) => {
+  close_up: async (desk, { uri, zoom = 1, middle }) => {
     if (uri === null) {
       leaveCloseUp(desk);
       return;
     }
     requireSheet(desk, uri);
-    showCloseUp(desk, uri);
+    if (hasCloseUp(uri)) {
+      await preloadPreviewFor(uri);
+    }
+    await showCloseUp(desk, uri);
     desk.stage.zoomCloseUpTo(zoom, middle);
   },
   move_message_box: (desk, { to }) => desk.messagePlace.set(to),
@@ -192,12 +223,13 @@ const RUNNERS: ActionRunners = {
     desk.surfaces.at(uri)?.select(span);
     desk.surfaces.at(uri)?.reveal(span.from);
   },
-  find: (desk, { uri, text }) => {
+  find: async (desk, { uri, text }) => {
     if (text === null) {
       desk.find.close();
       return;
     }
     requireText(desk, uri);
+    await LazyFindBarContent.preload();
     desk.goTo(uri);
     desk.find.open(uri);
     desk.find.look(text);
@@ -215,9 +247,24 @@ const RUNNERS: ActionRunners = {
       desk.backToOwnFiles();
     }
   },
-  change_settings: (desk, { settings }) => desk.changeSettings(settings),
-  drawer: (desk, { page }) => desk.state.patch({ drawerPage: page ?? undefined }),
-  finder: (desk, { page }) => desk.state.patch({ finderPage: page ?? undefined }),
+  change_settings: async (desk, { settings }) => {
+    if (settings.filesOpen === true && desk.state.get().folder !== undefined) {
+      await LazyFileTree.preload();
+    }
+    desk.changeSettings(settings);
+  },
+  drawer: async (desk, { page }) => {
+    if (page !== null) {
+      await LazyDrawer.preload();
+    }
+    desk.state.patch({ drawerPage: page ?? undefined });
+  },
+  finder: async (desk, { page }) => {
+    if (page !== null) {
+      await LazyFinder.preload();
+    }
+    desk.state.patch({ finderPage: page ?? undefined });
+  },
 };
 
 function runAction<Kind extends WindowAction["kind"]>(
@@ -233,8 +280,20 @@ function afterTooLongWithoutDrawing(): Promise<never> {
   });
 }
 
+async function settleForPicture(desk: DeskWindow): Promise<void> {
+  for (;;) {
+    await waitForPendingLazyViews();
+    const before = completedLazyLoadCount();
+    await desk.stage.whenStill();
+    await waitForPendingLazyViews();
+    if (completedLazyLoadCount() === before) {
+      return;
+    }
+  }
+}
+
 async function takePicture(desk: DeskWindow): Promise<WindowOutcome> {
-  await Promise.race([desk.stage.whenStill(), afterTooLongWithoutDrawing()]);
+  await Promise.race([settleForPicture(desk), afterTooLongWithoutDrawing()]);
   const [picturePath] = await desk.bridge.takePictures({
     areas: [{ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }],
   });

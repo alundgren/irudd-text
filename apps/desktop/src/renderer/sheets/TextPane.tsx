@@ -2,8 +2,8 @@ import { linesOfAnchor, type DocumentUri } from "@irudd-text/core";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useDesk, useGlass } from "../app/desk-context.ts";
+import { LazyMarkLayer } from "../app/lazy-views.ts";
 import { bindDrawing } from "../glass/drawing.ts";
-import { MarkLayer } from "../glass/MarkLayer.tsx";
 import { placeShape, pointsToDraw } from "../glass/mark-geometry.ts";
 import type { Pane } from "../glass/panes.ts";
 import type { AttachedTextSurface, TextSurface } from "../session/text-surfaces.ts";
@@ -55,7 +55,7 @@ function TextMarkOverlay({
   }, [attached]);
 
   return createPortal(
-    <MarkLayer
+    <LazyMarkLayer.Component
       uri={uri}
       space="text"
       width={width}

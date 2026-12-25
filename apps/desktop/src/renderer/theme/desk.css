@@ -324,7 +324,7 @@
 
 .not-text {
   padding: 30px 34px;
-  font: 17px/1.5 var(--reading-font);
+  font: 17px/1.5 var(--window-font);
 }
 
 .drop-home,

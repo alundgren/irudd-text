@@ -1,7 +1,7 @@
 import { Button } from "@ui-sdk/react/button";
 import { useRef, type ReactNode } from "react";
 import { useDesk, useDeskState, useStage } from "../app/desk-context.ts";
-import { FileTree } from "./FileTree.tsx";
+import { LazyFileTree } from "../app/lazy-views.ts";
 import { FilesEdge } from "./FilesEdge.tsx";
 import { STARTING_FILES_WIDTH } from "./files-width.ts";
 
@@ -15,7 +15,7 @@ export function FilesPanel(): ReactNode {
   return (
     <aside ref={panel} className="files-panel" aria-label="Files" style={{ width }}>
       {folder ? (
-        <FileTree />
+        <LazyFileTree.Component />
       ) : (
         <div className="files-empty">
           <p>Open a folder to see its files here.</p>

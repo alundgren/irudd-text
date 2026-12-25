@@ -1,18 +1,5 @@
-import type { SheetView } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
 import { Button } from "@ui-sdk/react/button";
-import {
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuSeparator,
-  createMenuController,
-} from "@ui-sdk/react/menu";
-import {
-  SegmentedControl,
-  SegmentedControlIndicator,
-  SegmentedControlItem,
-} from "@ui-sdk/react/segmented-control";
 import {
   useEffect,
   useLayoutEffect,
@@ -22,22 +9,27 @@ import {
   type ReactNode,
 } from "react";
 import { hasCloseUp } from "../app/close-up.ts";
-import { useDesk, useDeskState, useStage, useArrangement } from "../app/desk-context.ts";
-import { fileNameOf, folderPathOf, hasNoText, previewKindOf } from "../shared/file-names.ts";
+import { useArrangement, useDesk, useDeskState, useStage } from "../app/desk-context.ts";
+import {
+  LazyPagePane,
+  LazySheetMenuPopup,
+  LazySheetViewChoice,
+  LazyStashTextPreview,
+} from "../app/lazy-views.ts";
 import { FindBar } from "../find/FindBar.tsx";
 import { Notes, SceneNote } from "../glass/Notes.tsx";
-import { PagePane } from "../preview/PagePane.tsx";
 import { usePreviewUrl } from "../preview/use-preview-url.ts";
+import { fileNameOf, folderPathOf, hasNoText, previewKindOf } from "../shared/file-names.ts";
 import { Icon } from "../shared/Icon.tsx";
 import { IconButton } from "../shared/IconButton.tsx";
 import { shortcutText } from "../shared/shortcut-text.ts";
 import { useStore } from "../shared/store.ts";
-import { scrollTogether } from "./scroll-together.ts";
-import { CloseUpControls } from "./CloseUpControls.tsx";
 import type { Sheet } from "./arrangement.ts";
-import { StashTextPreview } from "./StashTextPreview.tsx";
-import { TextPane } from "./TextPane.tsx";
+import { CloseUpControls } from "./CloseUpControls.tsx";
+import { scrollTogether } from "./scroll-together.ts";
 import { SheetEdge } from "./SheetEdge.tsx";
+import type { SheetMenuOpenRequest } from "./SheetMenuPopup.tsx";
+import { TextPane } from "./TextPane.tsx";
 import { PartsOnCard } from "./WindowParts.tsx";
 
 function useFileStatus(uri: DocumentUri): {
@@ -76,19 +68,7 @@ function SheetHeader({
       {isReadOnly && <span className="sheet-state">Can't be edited</span>}
       {isUnsaved && <em className="sheet-state">Unsaved</em>}
       <div className="sheet-actions">
-        {canPreview && (
-          <SegmentedControl
-            className="choice"
-            aria-label={`How to show ${name}`}
-            value={view}
-            onValueChange={(next) => desk.changeView(uri, next as SheetView)}
-          >
-            <SegmentedControlIndicator className="choice-indicator" />
-            <SegmentedControlItem value="text">Text</SegmentedControlItem>
-            <SegmentedControlItem value="both">Both</SegmentedControlItem>
-            <SegmentedControlItem value="preview">Preview</SegmentedControlItem>
-          </SegmentedControl>
-        )}
+        {canPreview && <LazySheetViewChoice.Component uri={uri} name={name} view={view} />}
         {isLive && hasCloseUp(uri) && <CloseUpControls uri={uri} />}
         {isLive && (
           <Button
@@ -109,78 +89,6 @@ function SheetHeader({
         />
       </div>
     </header>
-  );
-}
-
-type SheetMenuAnchor = HTMLElement | { readonly x: number; readonly y: number };
-
-interface SheetMenuOpenRequest {
-  readonly anchor: SheetMenuAnchor;
-  readonly isKeyboard: boolean;
-  readonly event: globalThis.MouseEvent;
-}
-
-function SheetMenuPopup({
-  uri,
-  request,
-  onClose,
-}: {
-  readonly uri: DocumentUri;
-  readonly request: SheetMenuOpenRequest;
-  readonly onClose: () => void;
-}): ReactNode {
-  const desk = useDesk();
-  const isShown = useArrangement(({ shown }) => shown.includes(uri));
-  const [controller] = useState(() => createMenuController<SheetMenuOpenRequest>());
-  const actions: Readonly<Record<string, () => void>> = {
-    away: () => desk.putAway(uri),
-    full: () => desk.fillWindow(uri),
-    left: () => desk.showAt(uri, "left"),
-    right: () => desk.showAt(uri, "right"),
-    close: () => desk.requestClose(uri),
-    others: () => {
-      for (const other of desk.arrangement.get().sheets) {
-        if (other.uri !== uri && desk.isSavedAndLoaded(other.uri)) {
-          desk.requestClose(other.uri);
-        }
-      }
-    },
-  };
-
-  useLayoutEffect(() => {
-    void controller.open({
-      anchor: request.anchor,
-      payload: request,
-      focus: request.isKeyboard ? "first" : "popup",
-      event: request.event,
-    });
-  }, [controller, request]);
-
-  return (
-    <Menu
-      controller={controller}
-      onOpenChangeComplete={(open) => {
-        if (!open) {
-          onClose();
-        }
-      }}
-      onAction={(action) => actions[action]?.()}
-    >
-      <MenuContent className="menu" sideOffset={0}>
-        <MenuItem value="full">Fill the window</MenuItem>
-        <MenuItem value="left">Show on the left</MenuItem>
-        <MenuItem value="right">Show on the right</MenuItem>
-        <MenuSeparator />
-        {isShown && (
-          <>
-            <MenuItem value="away">Put in the stash</MenuItem>
-            <MenuSeparator />
-          </>
-        )}
-        <MenuItem value="close">Close</MenuItem>
-        <MenuItem value="others">Close the other saved files</MenuItem>
-      </MenuContent>
-    </Menu>
   );
 }
 
@@ -210,7 +118,7 @@ function SheetMenu({
         {children}
       </div>
       {openRequest !== undefined && (
-        <SheetMenuPopup
+        <LazySheetMenuPopup.Component
           uri={sheet.uri}
           request={openRequest}
           onClose={() => setOpenRequest(undefined)}
@@ -290,7 +198,7 @@ function SheetBody({ sheet }: { readonly sheet: Sheet }): ReactNode {
   return (
     <>
       {text && showsText && <TextPane uri={sheet.uri} text={text} />}
-      {showsPage && <PagePane uri={sheet.uri} />}
+      {showsPage && <LazyPagePane.Component uri={sheet.uri} />}
     </>
   );
 }
@@ -320,7 +228,7 @@ function StashedSheetBody({ sheet }: { readonly sheet: Sheet }): ReactNode {
   if (!text.isText) {
     return <p className="not-text">This is not a text file, so there is nothing to show here.</p>;
   }
-  return <StashTextPreview uri={sheet.uri} text={text} />;
+  return <LazyStashTextPreview.Component uri={sheet.uri} text={text} />;
 }
 
 export function SheetCard({ sheet }: { readonly sheet: Sheet }): ReactNode {

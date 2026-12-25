@@ -1,8 +1,5 @@
 @layer ui-sdk;
-@import "@fontsource-variable/archivo/standard.css";
-@import "@fontsource-variable/jetbrains-mono/wght.css";
-@import "@fontsource-variable/literata/wght.css";
-@import "@fontsource-variable/literata/wght-italic.css";
+@import "./fonts-latin.css";
 @import "./base.css";
 @import "./bar.css";
 @import "./desk.css";
@@ -12,4 +9,3 @@
 @import "./glass.css";
 @import "./files.css";
 @import "./popups.css";
-@import "./drawer.css";

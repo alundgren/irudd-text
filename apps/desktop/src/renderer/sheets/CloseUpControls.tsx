@@ -55,7 +55,9 @@ export function CloseUpControls({ uri }: { readonly uri: DocumentUri }): ReactNo
         aria-label="Close-up"
         aria-pressed={isShown}
         title={`${isShown ? "Back to the files" : "Close-up"}  ${shortcutText("closeUp")}`}
-        onClick={() => (isShown ? leaveCloseUp(desk) : showCloseUp(desk, uri))}
+        onClick={() =>
+          isShown ? leaveCloseUp(desk) : void desk.attempt(async () => showCloseUp(desk, uri))
+        }
       >
         <Icon name="closeUp" />
       </Button>

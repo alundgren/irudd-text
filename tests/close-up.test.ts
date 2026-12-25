@@ -6,6 +6,7 @@ import type { ElectronApplication, Locator, Page } from "@playwright/test";
 import { it } from "vite-plus/test";
 import { resolveLocalIpcEndpoint } from "@irudd-text/authority";
 import { connectAgentInT3Code } from "../simulation/fakes/agent-in-t3-code.ts";
+import type { InMemoryMcpClient } from "../simulation/fakes/in-memory-mcp-client.ts";
 import { READY_WINDOW_SELECTOR, launchHiddenDesktopApp } from "../tools/hidden-desktop-app.ts";
 
 const STEP_TIMEOUT_MS = 8_000;
@@ -24,7 +25,12 @@ body { margin: 0; font: 16px sans-serif }
   .join("")}</div><div class="tall">below</div>`;
 
 async function withFolderOpen(
-  work: (page: Page, app: ElectronApplication) => Promise<void>,
+  work: (
+    page: Page,
+    app: ElectronApplication,
+    agent: InMemoryMcpClient,
+    folder: string,
+  ) => Promise<void>,
 ): Promise<void> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "irudd-close-up-"));
   const folder = path.join(root, "folder");
@@ -54,7 +60,7 @@ async function withFolderOpen(
     const { agent } = await connectAgentInT3Code(endpoint, root);
     try {
       await page.getByRole("button", { name: "helper is ready" }).waitFor();
-      await work(page, app);
+      await work(page, app, agent, folder);
     } finally {
       await agent.close();
     }
@@ -318,5 +324,33 @@ it.concurrent("lets you move the message box out of the way, and keeps it in the
     const back = await stillBoxOf(box);
     expect(Math.abs(back.x - home.x)).toBeLessThan(CLOSE_TO);
     expect(Math.abs(back.y + back.height - (home.y + home.height))).toBeLessThan(CLOSE_TO);
+  });
+});
+
+it.concurrent("focuses the preview pane and syncs scroll position when entering close-up before PagePane has loaded", async ({
+  expect,
+}) => {
+  await withFolderOpen(async (page, _app, agent, folder) => {
+    await agent.request("tools/call", {
+      name: "files_show",
+      arguments: {
+        title: "Scroll check",
+        sheets: [{ filePath: path.join(folder, "page.md"), line: 70 }],
+        pointers: [],
+      },
+    });
+    const shown = sheet(page, "page.md");
+    await shown.locator(".text-host").waitFor();
+    await expect
+      .poll(() => shown.locator(".text-host").evaluate((el) => el.scrollTop))
+      .toBeGreaterThan(200);
+
+    await closeUp(shown).click();
+    const pagePane = shown.locator(".page-pane");
+    await pagePane.waitFor();
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.matches(".page-pane") ?? false))
+      .toBe(true);
+    await expect.poll(() => pagePane.evaluate((el) => el.scrollTop)).toBeGreaterThan(150);
   });
 });
