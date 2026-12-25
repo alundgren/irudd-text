@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { T3ChatSchema } from "../chats/t3-chat.ts";
 import { isDocumentUri } from "../fs/uri.ts";
 
 export const DocumentUriSchema = Schema.String.pipe(
@@ -48,11 +49,13 @@ export const QuestionSchema = Schema.Struct({
   picturePaths: Schema.Array(Schema.String),
   askedAtMs: Schema.Number,
   status: Schema.Literals(["waiting", "looking", "answered"]),
+  agentId: Schema.optional(Schema.String),
   agentName: Schema.optional(Schema.String),
   answers: Schema.Array(AnswerSchema),
 });
 
 export const NewQuestionSchema = Schema.Struct({
+  agentId: Schema.String,
   folderId: Schema.NullOr(Schema.String),
   message: Schema.String,
   marks: Schema.Array(MarkSchema),
@@ -127,7 +130,21 @@ export const SceneSchema = Schema.Struct({
 });
 
 export const AgentPresenceSchema = Schema.Struct({
-  agents: Schema.Array(Schema.Struct({ name: Schema.String, listening: Schema.Boolean })),
+  canSendMarks: Schema.Boolean,
+  agents: Schema.Array(
+    Schema.Struct({
+      agentId: Schema.String,
+      name: Schema.String,
+      takesMarks: Schema.Boolean,
+      chatTitle: Schema.optional(Schema.String),
+    }),
+  ),
+});
+
+export const RememberedChatSchema = Schema.Struct({
+  chat: T3ChatSchema,
+  name: Schema.String,
+  title: Schema.optional(Schema.String),
 });
 
 export const SheetViewSchema = Schema.Literals(["text", "both", "preview"]);
@@ -176,6 +193,8 @@ export type LineInFile = typeof LineInFileSchema.Type;
 export type NewScene = typeof NewSceneSchema.Type;
 export type Scene = typeof SceneSchema.Type;
 export type AgentPresence = typeof AgentPresenceSchema.Type;
+export type KnownAgent = AgentPresence["agents"][number];
+export type RememberedChat = typeof RememberedChatSchema.Type;
 export type SheetView = typeof SheetViewSchema.Type;
 export type StashGesture = typeof StashGestureSchema.Type;
 export type SavedArrangement = typeof ArrangementSchema.Type;

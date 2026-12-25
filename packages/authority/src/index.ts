@@ -56,7 +56,6 @@ export {
 } from "./ipc/endpoint.ts";
 export {
   AUTHORITY_API,
-  LONGEST_WAIT_MS,
   BufferReadResultSchema,
   DirectoryEntrySchema,
   EntryOnDiskSchema,
@@ -81,6 +80,7 @@ export {
   type UnsavedWork,
 } from "./ipc/authority-api.ts";
 export { isMessageToHost, type MessageFromHost, type MessageToHost } from "./ipc/host-channel.ts";
+export { isT3Chat, type T3Chat } from "./chats/t3-chat.ts";
 export { IPC_PROTOCOL_VERSION } from "./ipc/protocol.ts";
 export {
   AuthorityIpcClient,
@@ -104,6 +104,7 @@ export {
   ArrangementSchema,
   WindowSettingsSchema,
   type AgentPresence,
+  type KnownAgent,
   type Anchor,
   type Answer,
   type Mark,

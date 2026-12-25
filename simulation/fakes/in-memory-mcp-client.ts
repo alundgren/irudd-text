@@ -6,7 +6,7 @@ import * as Queue from "effect/Queue";
 import * as Sink from "effect/Sink";
 import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
-import type { LocalIpcEndpoint } from "@irudd-text/authority";
+import type { LocalIpcEndpoint, T3Chat } from "@irudd-text/authority";
 import { createMcpStdioServerLayer } from "@irudd-text/mcp-bridge";
 
 export interface JsonRpcMessage {
@@ -24,6 +24,7 @@ export interface InMemoryMcpClient {
 
 export async function createInMemoryStdioMcpClient(
   endpoint: LocalIpcEndpoint,
+  t3Chat?: T3Chat,
 ): Promise<InMemoryMcpClient> {
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
@@ -61,7 +62,7 @@ export async function createInMemoryStdioMcpClient(
 
   const { client, layer } = createMcpStdioServerLayer({
     endpoint,
-    clientName: "test-mcp-client",
+    t3Chat,
   });
   const fiber = Effect.runFork(Layer.launch(layer.pipe(Layer.provide(stdioLayer))));
 

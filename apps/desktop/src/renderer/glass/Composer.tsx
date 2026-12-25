@@ -1,24 +1,71 @@
 import { Button } from "@ui-sdk/react/button";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Textarea } from "@ui-sdk/react/textarea";
+import type { KnownAgent } from "@irudd-text/authority";
 import type { KeyboardEvent, ReactNode } from "react";
-import { useDesk, useDeskState, useGlass, useStage } from "../app/desk-context.ts";
+import {
+  useCanMark,
+  useDesk,
+  useDeskState,
+  useDrafts,
+  useGlass,
+  useStage,
+} from "../app/desk-context.ts";
+import { receiverOf } from "./agent-status.ts";
 import { useMessagePlace } from "./message-place.ts";
 import { fileNameOf } from "../shared/file-names.ts";
 import { Icon } from "../shared/Icon.tsx";
 import { shortcutText } from "../shared/shortcut-text.ts";
 
+function nameOfReceiver({ name, chatTitle }: KnownAgent): string {
+  return chatTitle === undefined ? name : `${name}: ${chatTitle}`;
+}
+
+function Receiver(): ReactNode {
+  const { glass } = useDesk();
+  const agents = useDeskState((state) => state.presence.agents);
+  const chosenAgentId = useGlass((state) => state.chosenAgentId);
+  const receiver = receiverOf(agents, chosenAgentId);
+  const others = agents.filter((agent) => agent.takesMarks && agent !== receiver);
+  if (!receiver) {
+    return null;
+  }
+  const name = nameOfReceiver(receiver);
+  if (others.length === 0) {
+    return (
+      <span className="composer-receiver" title={name}>
+        To {name}
+      </span>
+    );
+  }
+  return (
+    <Menu onAction={(agentId) => glass.chooseAgent(agentId)}>
+      <MenuTrigger className="composer-receiver" title={name}>
+        To {name}
+      </MenuTrigger>
+      <MenuContent className="menu">
+        {others.map((agent) => (
+          <MenuItem key={agent.agentId} value={agent.agentId}>
+            {nameOfReceiver(agent)}
+          </MenuItem>
+        ))}
+      </MenuContent>
+    </Menu>
+  );
+}
+
 export function Composer(): ReactNode {
   const desk = useDesk();
   const { glass } = desk;
-  const drafts = useGlass((state) => state.drafts);
+  const drafts = useDrafts();
   const message = useGlass((state) => state.message);
   const isWritingToAgent = useGlass((state) => state.isWritingToAgent);
   const place = useMessagePlace();
   const isSending = useGlass((state) => state.isSending);
-  const hasAgent = useDeskState((state) => state.presence.agents.length > 0);
+  const canMark = useCanMark();
   const isStashOpen = useStage((stage) => stage.isStashOpen);
   const hasSomething = drafts.length > 0 || isWritingToAgent || message.length > 0;
-  if (!hasSomething || isStashOpen) {
+  if (!canMark || !hasSomething || isStashOpen) {
     return null;
   }
   const onKeyDown = (event: KeyboardEvent): void => {
@@ -73,15 +120,7 @@ export function Composer(): ReactNode {
         onKeyDown={onKeyDown}
       />
       <div className="composer-actions">
-        {!hasAgent && (
-          <button
-            type="button"
-            className="composer-hint"
-            onClick={() => desk.state.patch({ drawerPage: "agent" })}
-          >
-            No agent is connected
-          </button>
-        )}
+        <Receiver />
         <Button type="button" className="quiet" onClick={() => glass.wipeDrafts()}>
           Wipe
         </Button>

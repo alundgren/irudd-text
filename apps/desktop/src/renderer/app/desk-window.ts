@@ -130,7 +130,7 @@ export class DeskWindow {
     recentFolders: [],
     folderFiles: undefined,
     settings: FIRST_SETTINGS,
-    presence: { agents: [] },
+    presence: { canSendMarks: false, agents: [] },
     scenes: [],
     shownScene: undefined,
     placeToShow: undefined,
@@ -203,6 +203,7 @@ export class DeskWindow {
     this.glass = new Glass({
       bridge,
       folderId: () => this.state.get().folder?.folderId ?? null,
+      agents: () => this.state.get().presence.agents,
       onMarksChanged: () => this.saveArrangementSoon(),
       areasToPicture: (uris) => areasOfMarks(this.panes, uris),
       reportProblem: this.reportProblem,
@@ -467,6 +468,10 @@ export class DeskWindow {
   private readonly pathOf = (uri: DocumentUri): string =>
     pathInFolder(uri, this.state.get().folder?.rootUri);
 
+  get canMark(): boolean {
+    return this.state.get().presence.canSendMarks;
+  }
+
   chooseTool(tool: Tool): void {
     if (tool !== "cursor") {
       this.leaveStash();
@@ -723,7 +728,7 @@ export class DeskWindow {
   markSelection(): void {
     const { activeUri } = this.arrangement.get();
     const file = this.surfaces.at(activeUri);
-    if (activeUri === undefined || !file || !this.panes.at(activeUri, "text")) {
+    if (!this.canMark || activeUri === undefined || !file || !this.panes.at(activeUri, "text")) {
       return;
     }
     const grid = file.grid();
@@ -1116,6 +1121,7 @@ export class DeskWindow {
         return;
       case "agent_presence":
         this.state.patch({ presence: event.presence });
+        this.glass.agentsChanged();
         return;
       case "question_changed":
         this.glass.questionChanged(event.question);

@@ -283,13 +283,21 @@
   gap: 6px;
 }
 
-.composer-hint {
+.composer-receiver {
+  min-width: 0;
   margin-right: auto;
   padding: 0;
+  overflow: hidden;
   border: 0;
   background: none;
   color: var(--agent);
   font-weight: 600;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.composer-receiver {
   text-decoration: underline;
   text-underline-offset: 3px;
 }

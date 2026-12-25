@@ -20,7 +20,8 @@ import {
   type AuthorityIpcClient,
   type AuthorityResult,
 } from "@irudd-text/authority";
-import { DESK_TOOLS, createDeskHandlers, introduceAgent } from "./desk-tools.ts";
+import { DESK_TOOLS, createDeskHandlers } from "./desk-tools.ts";
+import { introduction } from "./introduction.ts";
 import { OpenedFileSchema, withoutSelection } from "./opened-file.ts";
 import { TEXT_TOOLS, createTextHandlers } from "./text-tools.ts";
 import { McpToolFailureSchema, toToolFailure } from "./tool-failure.ts";
@@ -320,16 +321,13 @@ export function createEditorMcpRegistrations(
   client: AuthorityIpcClient,
 ): Layer.Layer<never, never, McpServer.McpServer> {
   const inTheWindow = <Result>(work: () => Promise<Result>) =>
-    introduceAgent(client).pipe(
-      Effect.andThen(Effect.tryPromise({ try: work, catch: toToolFailure })),
-    );
+    Effect.tryPromise({ try: work, catch: toToolFailure });
   const handlers = EditorMcpToolkit.toLayer({
     ...createTextHandlers(client),
     ...createWindowHandlers(client),
     ...createDeskHandlers(client),
 
-    editor_open: (params) =>
-      introduceAgent(client).pipe(Effect.andThen(handleEditorOpen(client, params))),
+    editor_open: (params) => handleEditorOpen(client, params),
 
     file_list_show: (params) =>
       inTheWindow(async () => {
@@ -429,5 +427,8 @@ export function createEditorMcpRegistrations(
       }),
   });
 
-  return McpServer.toolkit(EditorMcpToolkit).pipe(Layer.provide(handlers));
+  return McpServer.toolkit(EditorMcpToolkit).pipe(
+    Layer.provide(introduction(client).layer),
+    Layer.provide(handlers),
+  );
 }

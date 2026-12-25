@@ -6,7 +6,7 @@ import { useStore } from "../shared/store.ts";
 
 export const AT_HOME: Point = { x: 0.5, y: 1 };
 const LEFT_BUTTON = 0;
-const STAYS_PUT = "button, textarea, a, .reply-text";
+const STAYS_PUT = "button, textarea, a, .reply-text, [role='menu']";
 
 interface Grip {
   readonly pointerId: number;

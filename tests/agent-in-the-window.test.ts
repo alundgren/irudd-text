@@ -6,21 +6,20 @@ import { pathToFileURL } from "node:url";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { resolveLocalIpcEndpoint } from "@irudd-text/authority";
-import {
-  callTool,
-  createInMemoryStdioMcpClient,
-} from "../simulation/fakes/in-memory-mcp-client.ts";
+import { connectAgentInT3Code } from "../simulation/fakes/agent-in-t3-code.ts";
+import { questionIdIn, type FakeT3Code } from "../simulation/fakes/fake-t3-code.ts";
+import { callTool, type InMemoryMcpClient } from "../simulation/fakes/in-memory-mcp-client.ts";
 import { READY_WINDOW_SELECTOR, launchHiddenDesktopApp } from "../tools/hidden-desktop-app.ts";
 
 const STEP_TIMEOUT_MS = 8_000;
-const BAR_HEIGHT = 46;
 const ONE_PIXEL_PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 let root: string;
 let app: ElectronApplication;
 let page: Page;
-let mcp: Awaited<ReturnType<typeof createInMemoryStdioMcpClient>>;
+let mcp: InMemoryMcpClient;
+let t3: FakeT3Code;
 
 async function ask(name: string, args: Record<string, unknown> = {}) {
   const reply = await callTool(mcp, name, args);
@@ -54,13 +53,8 @@ beforeEach(async () => {
   app.context().setDefaultTimeout(STEP_TIMEOUT_MS);
   page = await app.firstWindow();
   await page.waitForSelector(READY_WINDOW_SELECTOR);
-  mcp = await createInMemoryStdioMcpClient(endpoint);
-  await mcp.request("initialize", {
-    protocolVersion: "2025-11-25",
-    capabilities: {},
-    clientInfo: { name: "helper", version: "1" },
-  });
-  await mcp.notify("notifications/initialized");
+  ({ agent: mcp, t3 } = await connectAgentInT3Code(endpoint, root));
+  await page.getByRole("button", { name: "helper is ready" }).waitFor();
 });
 
 afterEach(async () => {
@@ -175,7 +169,8 @@ describe("an agent using the window", () => {
     expect(marked["unsentMarks"]).toMatchObject([{ uri: first.uri, words: "Why beta?" }]);
     expect(marked["folder"]).toMatchObject({ rootPath: path.dirname(one) });
     await act({ kind: "send_marks", message: "Look here" });
-    const { question } = (await ask("marks_wait", { waitSeconds: 5 })) as {
+    const [message] = await t3.messages();
+    const { question } = (await ask("marks_read", { questionId: questionIdIn(message!) })) as {
       question: { questionId: string; marks: { startLine: number; words: string }[] };
     };
     expect(question.marks).toMatchObject([{ startLine: 2, endLine: 2, words: "Why beta?" }]);
@@ -255,15 +250,5 @@ describe("an agent using the window", () => {
     const after = (await box.boundingBox())!;
     expect(after.x).toBeLessThan(before.x);
     expect(after.y).toBeLessThan(before.y);
-  });
-
-  it("is told apart from no agent, and connecting one stays clear of the window's buttons", async () => {
-    await mcp.close();
-    await page.getByRole("button", { name: "Connect an agent" }).click();
-    const drawer = page.getByRole("dialog", { name: "Drawer" });
-    await drawer.getByRole("button", { name: "Copy for Claude Code" }).waitFor();
-    expect((await drawer.boundingBox())!.y).toBeGreaterThanOrEqual(BAR_HEIGHT);
-    await drawer.getByRole("button", { name: "Close the drawer" }).click();
-    await drawer.waitFor({ state: "hidden" });
   });
 });

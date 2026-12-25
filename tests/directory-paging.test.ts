@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import type { Dirent } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -135,9 +136,21 @@ describe("cancelling a directory read", () => {
     await createFiles(Array.from({ length: 1_500 }, (_, index) => `f${index}`));
     const authority = openAuthority();
     const controller = new AbortController();
+    const openFolder = fs.opendir;
+    let closing: { readonly mock: { readonly calls: readonly unknown[] } } | undefined;
+    vi.spyOn(fs, "opendir").mockImplementation(async (...args) => {
+      const opened = await openFolder(...args);
+      closing = vi.spyOn(opened, "close");
+      const read = opened.read.bind(opened) as () => Promise<Dirent | null>;
+      vi.spyOn(opened, "read").mockImplementation((() => {
+        controller.abort();
+        return read();
+      }) as typeof opened.read);
+      return opened;
+    });
     const reading = authority.folders.readDirectory(folder, {}, controller.signal);
-    setTimeout(() => controller.abort(), 2);
     await expect(reading).rejects.toMatchObject({ code: "request_cancelled" });
+    await vi.waitFor(() => expect(closing?.mock.calls.length).toBeGreaterThan(0));
     await expect(
       authority.folders.readDirectory(folder, {}, controller.signal),
     ).rejects.toMatchObject({

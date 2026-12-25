@@ -1,6 +1,6 @@
-import type { AgentPresence, Question } from "@irudd-text/authority";
+import type { AgentPresence, KnownAgent, Question } from "@irudd-text/authority";
 
-export type AgentMood = "none" | "calm" | "busy" | "news" | "stuck";
+export type AgentMood = "none" | "calm" | "busy" | "news";
 
 export interface AgentStatus {
   readonly mood: AgentMood;
@@ -11,8 +11,12 @@ function answersInWords(count: number): string {
   return count === 1 ? "1 new answer" : `${count} new answers`;
 }
 
-function namesInWords(names: readonly string[]): string {
-  return names.length > 1 ? `${names.length} agents` : (names[0] ?? "Agent");
+export function receiverOf(
+  agents: readonly KnownAgent[],
+  wantedAgentId: string | undefined,
+): KnownAgent | undefined {
+  const receivers = agents.filter((agent) => agent.takesMarks);
+  return receivers.find((agent) => agent.agentId === wantedAgentId) ?? receivers[0];
 }
 
 export function describeAgents(
@@ -23,25 +27,30 @@ export function describeAgents(
   if (unseenAnswers > 0) {
     return { mood: "news", words: answersInWords(unseenAnswers) };
   }
-  const isListening = agents.some((agent) => agent.listening);
   const looking = questions.find((question) => question.status === "looking");
-  if (looking && agents.some((agent) => agent.name === looking.agentName)) {
+  if (looking) {
     return { mood: "busy", words: `${looking.agentName ?? "Agent"} is looking` };
   }
-  if (looking || questions.some((question) => question.status === "waiting")) {
-    return isListening && !looking
-      ? { mood: "busy", words: "Sent" }
-      : { mood: "stuck", words: "Waiting for an agent" };
+  const receivers = agents.filter((agent) => agent.takesMarks);
+  const sentTo = receivers.find((agent) =>
+    questions.some(({ status, agentId }) => status === "waiting" && agentId === agent.agentId),
+  );
+  if (sentTo) {
+    return { mood: "busy", words: `Sent to ${sentTo.name}` };
   }
-  if (agents.length === 0) {
+  const [receiver] = receivers;
+  if (receiver) {
+    return { mood: "calm", words: `${receiver.name} is ready` };
+  }
+  const [connected] = agents;
+  if (!connected) {
     return { mood: "none", words: "Connect an agent" };
   }
-  const names = namesInWords(
-    agents.filter((agent) => agent.listening || !isListening).map((agent) => agent.name),
-  );
-  const isMany = names.endsWith(" agents");
   return {
     mood: "calm",
-    words: `${names} ${isMany ? "are" : "is"} ${isListening ? "ready" : "connected"}`,
+    words:
+      agents.length > 1
+        ? `${agents.length} agents are connected`
+        : `${connected.name} is connected`,
   };
 }

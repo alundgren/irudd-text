@@ -1,0 +1,74 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import type { T3Chat } from "@irudd-text/authority";
+
+export interface MessageInChat {
+  readonly threadId: string;
+  readonly text: string;
+}
+
+export interface FakeT3Code {
+  readonly chat: (threadId: string) => T3Chat;
+  readonly messages: () => Promise<readonly MessageInChat[]>;
+  readonly failWith: (problem: string | undefined) => Promise<void>;
+  readonly answerAfter: (delayMs: number) => Promise<void>;
+}
+
+const PROGRAM = `
+import fs from "node:fs";
+const folder = import.meta.dirname;
+const [, action, threadId] = process.argv.slice(2);
+if (fs.existsSync(folder + "/delay.txt")) {
+  const delayMs = Number(fs.readFileSync(folder + "/delay.txt", "utf8"));
+  await new Promise((resolve) => setTimeout(resolve, delayMs));
+}
+if (fs.existsSync(folder + "/problem.txt")) {
+  process.stderr.write(fs.readFileSync(folder + "/problem.txt", "utf8"));
+  process.exit(1);
+}
+if (action === "show") {
+  process.stdout.write(JSON.stringify({ thread: { threadId, title: "Chat " + threadId } }));
+} else {
+  const text = fs.readFileSync(0, "utf8");
+  fs.appendFileSync(folder + "/messages.jsonl", JSON.stringify({ threadId, text }) + "\\n");
+}
+`;
+
+export async function installFakeT3Code(root: string): Promise<FakeT3Code> {
+  const folder = path.join(root, "fake t3");
+  const program = path.join(folder, "t3.mjs");
+  const isWindows = process.platform === "win32";
+  const cliPath = path.join(folder, isWindows ? "t3.cmd" : "t3");
+  await fs.mkdir(folder, { recursive: true });
+  await fs.writeFile(program, PROGRAM);
+  await fs.writeFile(
+    cliPath,
+    isWindows
+      ? `@echo off\r\n"${process.execPath}" "${program}" %*\r\n`
+      : `#!/bin/sh\nexec "${process.execPath}" "${program}" "$@"\n`,
+    { mode: 0o755 },
+  );
+  return {
+    chat: (threadId) => ({ threadId, cliPath }),
+    messages: async () => {
+      const lines = await fs.readFile(path.join(folder, "messages.jsonl"), "utf8").catch(() => "");
+      return lines
+        .split("\n")
+        .filter((line) => line.length > 0)
+        .map((line) => JSON.parse(line) as MessageInChat);
+    },
+    failWith: async (problem) => {
+      const file = path.join(folder, "problem.txt");
+      await (problem === undefined ? fs.rm(file, { force: true }) : fs.writeFile(file, problem));
+    },
+    answerAfter: (delayMs) => fs.writeFile(path.join(folder, "delay.txt"), String(delayMs)),
+  };
+}
+
+export function questionIdIn(message: MessageInChat): string {
+  const questionId = /questionId ([0-9a-f-]+)/.exec(message.text)?.[1];
+  if (questionId === undefined) {
+    throw new Error(`No questionId in: ${message.text}`);
+  }
+  return questionId;
+}

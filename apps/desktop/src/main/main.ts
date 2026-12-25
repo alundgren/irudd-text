@@ -21,6 +21,7 @@ import {
 import { AppUpdates } from "./installation/updates.ts";
 import { WINDOWS_APP_ID } from "./installation/windows-installation.ts";
 import { registerIpcHandlers } from "./ipc-handlers.ts";
+import { MarkMenus } from "./mark-menus.ts";
 import { MarkPictures } from "./mark-pictures.ts";
 import {
   keepCallsOffTheNetwork,
@@ -162,11 +163,14 @@ async function boot(): Promise<void> {
   const sendMenuAction = (action: MenuAction): void => {
     sendToRenderer("menuAction", action);
   };
+  const applicationMenu = Menu.buildFromTemplate(buildApplicationMenuTemplate(sendMenuAction));
+  const markMenus = new MarkMenus(applicationMenu);
   const host = await startAuthorityHost({
     daemonEntryPath: DAEMON_ENTRY,
     env: RUNTIME_PROFILE.authorityEnv,
     moveToTrash: (entryPath) => shell.trashItem(entryPath),
     onEvent: (event) => {
+      markMenus.follow(event);
       sendToRenderer("authorityEvent", event);
     },
     onUnexpectedExit: (code) => {
@@ -194,8 +198,7 @@ async function boot(): Promise<void> {
       getMainWindow: () => mainWindow,
     }),
   });
-  const menuTemplate = buildApplicationMenuTemplate(sendMenuAction);
-  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate));
+  Menu.setApplicationMenu(applicationMenu);
 
   mainWindow = createLockedMainWindow({
     preloadPath: PRELOAD_PATH,
@@ -209,7 +212,7 @@ async function boot(): Promise<void> {
       mainWindow = undefined;
     },
   });
-  installTextMenu(mainWindow, sendMenuAction);
+  installTextMenu(mainWindow, () => markMenus.areShown, sendMenuAction);
   runShortcutsPressedInPreviews(mainWindow, sendMenuAction);
   keepCallsOffTheNetwork(mainWindow.webContents);
   await mainWindow.loadURL(SHELL_URL);
