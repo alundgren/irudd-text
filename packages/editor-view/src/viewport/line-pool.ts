@@ -8,6 +8,9 @@ import { hitTestTextPointToOffset, measureTextOffsetRect } from "./text-geometry
 import { computeVisibleLineRange, type VisibleLineRange } from "./visible-range.ts";
 
 const CURRENT_LINE_ATTRIBUTE = "data-current-line";
+const CARET_WIDTH_PX = 2;
+const CARET_RADIUS_PX = 1;
+const DEFAULT_CARET_COLOR = "#000000";
 const CARET_BLINK_INTERVAL_MS = 550;
 const ROW_REORDER_SETTLE_MS = 150;
 
@@ -45,7 +48,8 @@ export class PooledLineRenderer {
   private readonly host: HTMLElement;
   private readonly spacer: HTMLDivElement;
   private readonly rowsLayer: HTMLDivElement;
-  private readonly caretElement: HTMLDivElement;
+  private readonly caretElement: HTMLCanvasElement;
+  private readonly caretContext: CanvasRenderingContext2D | null;
   private readonly painter = new HighlightPainter();
   private readonly picture: FarPicture;
   private pictureResolution: number | undefined;
@@ -62,7 +66,12 @@ export class PooledLineRenderer {
   private lastCaretRect: DOMRect | undefined;
   private caretBlinkTimer: ReturnType<typeof setInterval> | undefined;
   private caretBlinkVisible = true;
+  private caretPaintedVisible = false;
   private caretShown = false;
+  private caretColor = DEFAULT_CARET_COLOR;
+  private caretBackingWidth = 0;
+  private caretBackingHeight = 0;
+  private caretRadiusBackingPx = 0;
   private rowReorderTimer: ReturnType<typeof setTimeout> | undefined;
   private rowsOutOfOrder = false;
   private pendingHorizontalRevealOffset: number | undefined;
@@ -91,13 +100,22 @@ export class PooledLineRenderer {
     this.rowsLayer.style.right = "0";
     this.rowsLayer.style.minHeight = "100%";
 
-    this.caretElement = document.createElement("div");
+    this.caretElement = document.createElement("canvas");
     this.caretElement.className = "irudd-editor-caret";
+    this.caretElement.width = 0;
+    this.caretElement.height = 0;
+    this.caretElement.setAttribute("aria-hidden", "true");
     this.caretElement.style.position = "absolute";
-    this.caretElement.style.width = "2px";
+    this.caretElement.style.top = "0";
+    this.caretElement.style.left = "0";
+    this.caretElement.style.width = `${CARET_WIDTH_PX}px`;
     this.caretElement.style.height = `${lineHeight}px`;
     this.caretElement.style.pointerEvents = "none";
     this.caretElement.style.display = "none";
+    this.caretContext =
+      typeof this.caretElement.getContext === "function"
+        ? this.caretElement.getContext("2d")
+        : null;
 
     this.spacer.appendChild(this.rowsLayer);
     this.picture = new FarPicture(host, this.spacer);
@@ -367,6 +385,8 @@ export class PooledLineRenderer {
       clearTimeout(this.rowReorderTimer);
       this.rowReorderTimer = undefined;
     }
+    this.caretElement.width = 0;
+    this.caretElement.height = 0;
     this.picture.hide();
     this.painter.clear();
     this.spacer.remove();
@@ -528,21 +548,81 @@ export class PooledLineRenderer {
     if (hasMoved) {
       this.caretElement.style.transform = place;
     }
+    const needsRedraw = this.syncCaretSurface(becameShown);
     if (hasMoved || becameShown || !keepBlink) {
       this.resetCaretBlink();
+    } else if (needsRedraw) {
+      this.drawCaret(this.caretBlinkVisible);
+    }
+  }
+
+  private syncCaretSurface(refreshColor: boolean): boolean {
+    const dpr =
+      typeof window !== "undefined" && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+    const width = Math.max(1, Math.round(CARET_WIDTH_PX * dpr));
+    const height = Math.max(1, Math.round(this.lineHeight * dpr));
+    const radius = CARET_RADIUS_PX * dpr;
+    let needsRedraw = false;
+    if (width !== this.caretBackingWidth || height !== this.caretBackingHeight) {
+      this.caretElement.width = width;
+      this.caretElement.height = height;
+      this.caretBackingWidth = width;
+      this.caretBackingHeight = height;
+      this.caretRadiusBackingPx = radius;
+      this.caretPaintedVisible = false;
+      needsRedraw = true;
+    }
+    if (
+      (refreshColor || needsRedraw) &&
+      typeof window !== "undefined" &&
+      typeof window.getComputedStyle === "function"
+    ) {
+      const computed = window.getComputedStyle(this.caretElement).color;
+      if (computed && computed !== this.caretColor) {
+        this.caretColor = computed;
+        this.caretPaintedVisible = false;
+        needsRedraw = true;
+      }
+    }
+    return needsRedraw;
+  }
+
+  private drawCaret(visible: boolean): void {
+    if (this.caretPaintedVisible === visible) {
+      return;
+    }
+    this.caretPaintedVisible = visible;
+    const context = this.caretContext;
+    if (!context) {
+      this.caretElement.style.opacity = visible ? "1" : "0";
+      return;
+    }
+    const width = this.caretBackingWidth;
+    const height = this.caretBackingHeight;
+    context.clearRect(0, 0, width, height);
+    if (!visible || width === 0 || height === 0) {
+      return;
+    }
+    context.fillStyle = this.caretColor;
+    if (typeof context.roundRect === "function") {
+      context.beginPath();
+      context.roundRect(0, 0, width, height, this.caretRadiusBackingPx);
+      context.fill();
+    } else {
+      context.fillRect(0, 0, width, height);
     }
   }
 
   private resetCaretBlink(): void {
     this.stopCaretBlink();
     this.caretBlinkVisible = true;
-    this.caretElement.style.opacity = "1";
+    this.drawCaret(true);
     if (prefersReducedMotion()) {
       return;
     }
     this.caretBlinkTimer = setInterval(() => {
       this.caretBlinkVisible = !this.caretBlinkVisible;
-      this.caretElement.style.opacity = this.caretBlinkVisible ? "1" : "0";
+      this.drawCaret(this.caretBlinkVisible);
     }, CARET_BLINK_INTERVAL_MS);
   }
 

@@ -464,11 +464,11 @@ it.concurrent("draws files in the stash as pictures, and lets you type again in 
     ).toEqual([0, 0]);
 
     await putInStash(page, "looking.txt", "other.txt");
-    await sheet.locator("canvas").waitFor();
+    await sheet.locator("canvas:not(.irudd-editor-caret)").waitFor();
     expect(await rows.count()).toBe(0);
 
     await sheet.click();
-    await sheet.locator("canvas").waitFor({ state: "hidden" });
+    await sheet.locator("canvas:not(.irudd-editor-caret)").waitFor({ state: "hidden" });
     await sheet.locator(":focus").waitFor({ state: "attached" });
     await page.keyboard.press("Control+Home");
     await page.keyboard.type("zero ");
@@ -797,7 +797,9 @@ it.concurrent("unmounts offscreen stashed sheets and mounts lightweight preview 
     await restoredPreview.getByRole("radio", { name: "Text" }).click();
     const previewRows = restoredPreview.locator(".irudd-editor-row:visible");
     await previewRows.first().waitFor();
-    expect(await restoredPreview.locator("canvas:visible").count()).toBe(0);
+    expect(await restoredPreview.locator("canvas:not(.irudd-editor-caret):visible").count()).toBe(
+      0,
+    );
     await previewRows.first().click();
     await page.keyboard.press("End");
     await page.keyboard.type("!");
