@@ -954,7 +954,7 @@ export class PooledLineRenderer {
       x = (measuredCaret.rect.left - spacerRect.left) / scale;
     }
     const y = (text.lineAt(selection.head).number - 1) * this.lineHeight;
-    const place = `translate3d(${x}px, ${y}px, 0)`;
+    const place = `translate(${x}px, ${y}px)`;
     const hasMoved = this.caretElement.style.transform !== place;
     const becameShown = !this.caretShown;
     if (becameShown) {

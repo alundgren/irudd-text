@@ -54,7 +54,6 @@
 .text-host .irudd-editor-caret {
   border-radius: 1px;
   background: var(--ink);
-  will-change: opacity, transform;
   contain: strict;
 }
 
