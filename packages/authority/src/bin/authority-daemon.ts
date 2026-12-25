@@ -39,7 +39,7 @@ async function main(): Promise<void> {
   });
 
   if (host) {
-    host.announceReady(endpoint);
+    host.announceReady(endpoint, server.secret);
   } else {
     process.stderr.write(`irudd-text authority listening on ${endpoint.socketPath}\n`);
   }

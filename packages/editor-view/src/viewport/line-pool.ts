@@ -242,8 +242,6 @@ export class PooledLineRenderer {
   private lastGutterColumns = 0;
   private lastMarkedRow: PooledRow | undefined;
   private lastHostMarked = false;
-  private lastCurrentLineTop: number | undefined;
-  private lastCurrentLineHeight: number | undefined;
   private lastCaretRect: DOMRect | undefined;
   private geometry: CachedGeometry | undefined;
   private destroyed = false;
@@ -414,7 +412,7 @@ export class PooledLineRenderer {
       compositionRange,
       found,
     });
-    this.markCurrentLine(text, selection, focused, spacerOffsetTop);
+    this.markCurrentLine(text, selection, focused);
     if (this.geometry === undefined && this.pictureResolution === undefined) {
       this.calibrateGeometry();
     }
@@ -867,12 +865,7 @@ export class PooledLineRenderer {
     return undefined;
   }
 
-  private markCurrentLine(
-    text: Text,
-    selection: SelectionRange,
-    focused: boolean,
-    spacerOffsetTop: number,
-  ): void {
+  private markCurrentLine(text: Text, selection: SelectionRange, focused: boolean): void {
     const isMarked = focused && selection.anchor === selection.head;
     const currentLine = isMarked ? text.lineAt(selection.head).number : undefined;
     const nextMarkedRow =
@@ -885,17 +878,6 @@ export class PooledLineRenderer {
     if (this.lastHostMarked !== isMarked) {
       this.host.toggleAttribute(CURRENT_LINE_ATTRIBUTE, isMarked);
       this.lastHostMarked = isMarked;
-    }
-    if (currentLine !== undefined) {
-      const top = spacerOffsetTop + (currentLine - 1) * this.lineHeight;
-      if (top !== this.lastCurrentLineTop) {
-        this.host.style.setProperty("--irudd-current-line-top", `${top}px`);
-        this.lastCurrentLineTop = top;
-      }
-      if (this.lineHeight !== this.lastCurrentLineHeight) {
-        this.host.style.setProperty("--irudd-line-height", `${this.lineHeight}px`);
-        this.lastCurrentLineHeight = this.lineHeight;
-      }
     }
   }
 

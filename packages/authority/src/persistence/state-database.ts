@@ -194,6 +194,11 @@ function openOnDisk(
   const sqlite = new DatabaseSync(databasePath);
   try {
     sqlite.exec("PRAGMA busy_timeout = 5000;");
+    if (!existedBeforeOpen) {
+      const writeProblem = configureJournal(sqlite);
+      runTransaction(sqlite, () => applyMigrations(sqlite, 0));
+      return { sqlite, writeProblem };
+    }
     const knownVersion = readKnownVersion(sqlite);
     verifyQuickCheck(sqlite);
     if (knownVersion < MIGRATIONS.length) {

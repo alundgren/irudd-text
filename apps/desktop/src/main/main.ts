@@ -197,8 +197,12 @@ async function boot(): Promise<void> {
 
   await app.whenReady();
   let markMenus: MarkMenus | undefined;
+  let lastPresenceEvent: Parameters<MarkMenus["follow"]>[0] | undefined;
   let previews: PreviewFiles | undefined;
   authorityStarting = startAuthority((event) => {
+    if (event.kind === "agent_presence") {
+      lastPresenceEvent = event;
+    }
     markMenus?.follow(event);
     previews?.follow(event);
   });
@@ -208,17 +212,8 @@ async function boot(): Promise<void> {
   previews = new PreviewFiles(async () => (await authority).host.client);
   previews.install();
 
-  const sendMenuAction = (action: MenuAction): void => {
-    sendToRenderer("menuAction", action);
-  };
-  const applicationMenu = Menu.buildFromTemplate(buildApplicationMenuTemplate(sendMenuAction));
-  markMenus = new MarkMenus(applicationMenu);
-  showIconInDock();
-
-  const [, installation] = await Promise.all([
-    sendRequestsNowhere(),
-    readManagedInstallation(headlessTest),
-  ]);
+  const networkBlocked = sendRequestsNowhere();
+  const installation = await readManagedInstallation(headlessTest);
   const updates = new AppUpdates(
     installation,
     path.join(APP_ROOT, process.platform === "win32" ? "install.ps1" : "install.sh"),
@@ -260,10 +255,13 @@ async function boot(): Promise<void> {
   if (!headlessTest) {
     revealWindow = openFilledOnceDrawn(mainWindow);
   }
-  const activeMarkMenus = markMenus;
-  installTextMenu(mainWindow, () => activeMarkMenus.areShown, sendMenuAction);
+  const sendMenuAction = (action: MenuAction): void => {
+    sendToRenderer("menuAction", action);
+  };
+  installTextMenu(mainWindow, () => markMenus?.areShown ?? false, sendMenuAction);
   runShortcutsPressedInPreviews(mainWindow, sendMenuAction);
   keepCallsOffTheNetwork(mainWindow.webContents);
+  await networkBlocked;
   const windowLoaded = mainWindow.loadURL(SHELL_URL).then(() => {
     isWindowLoaded = true;
     if (pendingAuthorityLost !== undefined) {
@@ -271,6 +269,12 @@ async function boot(): Promise<void> {
       pendingAuthorityLost = undefined;
     }
   });
+  const applicationMenu = Menu.buildFromTemplate(buildApplicationMenuTemplate(sendMenuAction));
+  markMenus = new MarkMenus(applicationMenu);
+  if (lastPresenceEvent !== undefined) {
+    markMenus.follow(lastPresenceEvent);
+  }
+  showIconInDock();
   Menu.setApplicationMenu(applicationMenu);
   await Promise.all([authority, windowLoaded]);
 

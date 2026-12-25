@@ -39,7 +39,21 @@ interface ConnectionContext {
 }
 
 const isCancelFrame = Schema.is(CancelFrameSchema);
+const decodeHelloFrame = Schema.decodeUnknownSync(HelloFrameSchema);
+const decodeRequestFrame = Schema.decodeUnknownSync(RequestFrameSchema);
+const paramDecoders = new Map<AuthorityMethod, (input: unknown) => unknown>();
 const pendingSocketWrites = new WeakMap<net.Socket, string[]>();
+
+function paramDecoderFor<Method extends AuthorityMethod>(
+  method: Method,
+): (input: unknown) => AuthorityParams<Method> {
+  let decode = paramDecoders.get(method);
+  if (!decode) {
+    decode = Schema.decodeUnknownSync(AUTHORITY_API[method].params);
+    paramDecoders.set(method, decode);
+  }
+  return decode as (input: unknown) => AuthorityParams<Method>;
+}
 
 function flushSocketWrites(socket: net.Socket): void {
   const queued = pendingSocketWrites.get(socket);
@@ -67,13 +81,6 @@ function sendJsonLine(socket: net.Socket, payload: unknown): void {
   queueMicrotask(() => flushSocketWrites(socket));
 }
 
-function decodePayload<S extends Schema.Decoder<unknown, never>>(
-  schema: S,
-  input: unknown,
-): S["Type"] {
-  return Schema.decodeUnknownSync(schema)(input);
-}
-
 function formatErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -88,7 +95,7 @@ function runAuthorityCall<Method extends AuthorityMethod>(
   const call: AuthorityCall<AuthorityParams<Method>, AuthorityResult<Method>> = AUTHORITY_API[
     method
   ];
-  return call.run(authority, decodePayload(call.params, params), actorId, signal);
+  return call.run(authority, paramDecoderFor(method)(params), actorId, signal);
 }
 
 export async function dispatchAuthorityMethod(
@@ -106,6 +113,7 @@ export async function dispatchAuthorityMethod(
 
 export interface AuthorityIpcServer {
   readonly endpoint: LocalIpcEndpoint;
+  readonly secret: string;
   readonly close: () => Promise<void>;
 }
 
@@ -125,7 +133,7 @@ function handleAuthenticatedLine(
   }
   let request;
   try {
-    request = decodePayload(RequestFrameSchema, parsedJson);
+    request = decodeRequestFrame(parsedJson);
   } catch (error) {
     sendJsonLine(context.socket, {
       kind: "response",
@@ -212,7 +220,7 @@ function attachSocketConnection(options: {
     }
     let hello;
     try {
-      hello = decodePayload(HelloFrameSchema, parsedJson);
+      hello = decodeHelloFrame(parsedJson);
     } catch {
       sendJsonLine(socket, {
         kind: "error",
@@ -375,6 +383,7 @@ export async function startAuthorityIpcServer(
 
   return {
     endpoint,
+    secret: handshakeSecret,
     close: async () => {
       for (const cleanup of eventCleanups.values()) {
         cleanup();

@@ -63,6 +63,7 @@ const NEAR_ENOUGH_TO_TYPE = 0.5;
 const SHEETS_REDRAWN_PER_FRAME = 2;
 const NEARLY_OPEN = 0.001;
 const CLEAR_OF_WINDOW = 30;
+const LEAVING_OFFSCREEN_MARGIN = 20;
 const LEAVING_RATE = 8;
 const PULL_THAT_SHRINKS_AWAY = 1_300;
 
@@ -1066,7 +1067,7 @@ export class Stage {
       const standing = this.standing.get(uri);
       const isOffTop =
         standing?.now !== undefined &&
-        standing.now.top + standing.laidOut.height * standing.now.zoom <= -CLEAR_OF_WINDOW;
+        standing.now.top + standing.laidOut.height * standing.now.zoom <= -LEAVING_OFFSCREEN_MARGIN;
       if (isAtRest || !standing || standing.isInPlace || isOffTop) {
         this.arrived(uri);
       }

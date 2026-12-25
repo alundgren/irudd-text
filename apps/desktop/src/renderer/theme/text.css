@@ -47,9 +47,8 @@
   opacity: 1;
 }
 
-.text-host[data-current-line] {
-  background: linear-gradient(var(--current-line), var(--current-line)) 0
-    var(--irudd-current-line-top) / 100% var(--irudd-line-height) no-repeat local;
+.text-host .irudd-editor-row[data-current-line] {
+  background: var(--current-line);
 }
 
 .text-host .irudd-editor-caret {
