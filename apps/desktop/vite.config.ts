@@ -46,7 +46,10 @@ export default defineConfig({
       outExtensions: () => ({ js: ".mjs" }),
     },
     {
-      entry: { "mcp-shim": "../../packages/mcp-bridge/src/bin/mcp-shim.ts" },
+      entry: {
+        "mcp-shim": "../../packages/mcp-bridge/src/bin/mcp-shim.ts",
+        "mcp-server": "../../packages/mcp-bridge/src/bin/mcp-server.ts",
+      },
       outDir: "dist/mcp",
       clean: true,
       format: "esm",

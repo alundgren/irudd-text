@@ -11,7 +11,10 @@
   Reads file listings and contents through the authority rather than directly
   from the filesystem.
 - **Local agent bridge:** Presents the authority to local coding agents as an
-  MCP server, connecting over local IPC.
+  MCP server, connecting over local IPC. An agent starts it once and keeps it for
+  as long as the agent runs, so a small relay stands between the two and
+  replaces the server behind it when the app is updated. The relay itself is
+  never replaced, so it only knows how to find, start and greet a server.
 - **Simulation:** A host for tests. Runs the authority, the editor view, and
   the renderer's window logic in one process and stands in for the disk, the
   IPC connection, and the clock. Nothing in the product depends on it.
