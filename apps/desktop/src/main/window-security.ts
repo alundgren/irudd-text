@@ -94,10 +94,5 @@ export function createLockedMainWindow(options: LockedMainWindowOptions): Browse
   });
   win.on("closed", options.onClosed);
 
-  if (!options.headlessTest) {
-    win.maximize();
-    win.show();
-  }
-
   return win;
 }
