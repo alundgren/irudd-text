@@ -1,16 +1,8 @@
 import { drawnScaleOf } from "@irudd-text/editor-view";
 import type { Mark, Point } from "@irudd-text/authority";
 import { linesOfAnchor, type DocumentUri } from "@irudd-text/core";
-import {
-  useDeferredValue,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import { useDesk, useDeskState } from "../app/desk-context.ts";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useDesk, useDeskState, useGlass } from "../app/desk-context.ts";
 import { fileNameOf, previewKindOf } from "../shared/file-names.ts";
 import { bindDrawing, type AboutDrawing } from "../glass/drawing.ts";
 import { MarkLayer } from "../glass/MarkLayer.tsx";
@@ -249,20 +241,29 @@ function usePageLinks(uri: DocumentUri, scroller: React.RefObject<HTMLElement | 
 
 function MarkdownPane({ uri }: { readonly uri: DocumentUri }): ReactNode {
   const { scroller, content, width, place } = useScrolledPane(uri);
-  const text = useDeferredValue(useTextAfterPaint(uri));
+  const text = useTextAfterPaint(uri);
   const markdown = useMemo(() => text?.toString() ?? "", [text]);
   const links = usePageLinks(uri, scroller);
+  const hasMarks = useGlass(
+    ({ drafts, questions }) =>
+      drafts.some((mark) => mark.uri === uri && mark.space === "page") ||
+      questions.some((question) =>
+        question.marks.some((mark) => mark.uri === uri && mark.space === "page"),
+      ),
+  );
   const [, setLayouts] = useState(0);
 
   useEffect(() => {
-    setLayouts((count) => count + 1);
-  }, [markdown]);
+    if (hasMarks) {
+      setLayouts((count) => count + 1);
+    }
+  }, [hasMarks, markdown]);
 
   return (
     <div ref={scroller} className="page-pane" data-pane="page" data-scrolls tabIndex={0}>
       <div ref={content} className="page-content">
         <MarkdownPage markdown={markdown} links={links} />
-        <MarkLayer uri={uri} space="page" width={width} place={place} />
+        {hasMarks && <MarkLayer uri={uri} space="page" width={width} place={place} />}
       </div>
     </div>
   );
