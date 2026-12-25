@@ -1,4 +1,4 @@
-import { BrowserWindow, session, type IpcMainInvokeEvent } from "electron";
+import { BrowserWindow, type IpcMainInvokeEvent, type Session } from "electron";
 import { PREVIEW_SCHEME } from "../ipc.contract.ts";
 import { WINDOW_ICON_PATH } from "./app-icon.ts";
 import { isAllowedInWindow } from "./shell-permissions.ts";
@@ -8,19 +8,21 @@ const MAC_WINDOW_BUTTONS = { x: 16, y: 16 };
 const TOP_BAR_COLOR = "#202b35";
 const TOP_BAR_BUTTON_COLOR = "#eef1f3";
 
-export interface LockedMainWindowOptions {
+export const STARTING_WINDOW_SIZE = { width: 1_440, height: 900 };
+
+export interface LockedWindowOptions {
   readonly preloadPath: string;
   readonly shellUrl: string;
-  readonly headlessTest: boolean;
+  readonly size: { readonly width: number; readonly height: number };
+  readonly isHidden: boolean;
+  readonly session: Session;
   readonly onClosed: () => void;
 }
 
-export function installDefaultSessionPermissions(shellUrl: string): void {
-  session.defaultSession.setPermissionRequestHandler(
-    (_webContents, permission, callback, details) => {
-      callback(isAllowedInWindow(permission, details, shellUrl));
-    },
-  );
+export function allowOnlyWhatTheWindowNeeds(session: Session, shellUrl: string): void {
+  session.setPermissionRequestHandler((_webContents, permission, callback, details) => {
+    callback(isAllowedInWindow(permission, details, shellUrl));
+  });
 }
 
 export function createShellSenderGuard(options: {
@@ -36,10 +38,10 @@ export function createShellSenderGuard(options: {
   };
 }
 
-export function createLockedMainWindow(options: LockedMainWindowOptions): BrowserWindow {
+export function createLockedWindow(options: LockedWindowOptions): BrowserWindow {
   const win = new BrowserWindow({
-    width: 1_440,
-    height: 900,
+    width: options.size.width,
+    height: options.size.height,
     minWidth: 480,
     minHeight: 360,
     ...(process.platform === "win32" ? { icon: WINDOW_ICON_PATH } : {}),
@@ -52,15 +54,16 @@ export function createLockedMainWindow(options: LockedMainWindowOptions): Browse
       height: TOP_BAR_HEIGHT,
     },
     autoHideMenuBar: true,
-    show: !options.headlessTest,
-    paintWhenInitiallyHidden: options.headlessTest,
+    show: !options.isHidden,
+    paintWhenInitiallyHidden: options.isHidden,
     webPreferences: {
       preload: options.preloadPath,
+      session: options.session,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
       backgroundThrottling: false,
-      offscreen: options.headlessTest,
+      offscreen: options.isHidden,
     },
   });
 

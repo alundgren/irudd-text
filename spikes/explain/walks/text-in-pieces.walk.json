@@ -1,0 +1,707 @@
+{
+  "root": "../../..",
+  "title": "How a large file stays quick to type in",
+  "recorded": {
+    "script": "node spikes/explain/text-in-pieces.ts, which runs spikes/explain/runs/text-in-pieces.ts",
+    "commit": "f015861"
+  },
+  "steps": [
+    {
+      "id": "one-string",
+      "part": "Why",
+      "title": "A new letter must not cost a whole new file",
+      "words": "This file has 110,250 letters. Kept as one long string, a letter in the middle means a new string of 110,251 letters, for each key you press. In a file of many megabytes you would feel it.\n\nSo the text is kept as a tree of small pieces, a *rope*. The text itself is only in the bottom row. Everything above it is there to find the way.",
+      "code": {
+        "file": "packages/core/src/text/rope-text.ts",
+        "line": 3,
+        "endLine": 23,
+        "quote": "const MAX_LEAF_LENGTH = 2_048;\nconst FILLED_LEAF_LENGTH = 1_536;\nconst MIN_LEAF_LENGTH = 512;\nconst MAX_CHILDREN = 32;\nconst FILLED_CHILDREN = 24;\nconst MIN_CHILDREN = 8;\nconst FIRST_LINE_NUMBER = 1;\n\ninterface Leaf {\n  readonly length: number;\n  readonly lineBreaks: number;\n  readonly text: string;\n}\n\ninterface Branch {\n  readonly length: number;\n  readonly lineBreaks: number;\n  readonly children: readonly RopeNode[];\n}\n\ntype RopeNode = Leaf | Branch;"
+      },
+      "draw": [
+        {
+          "tree": {
+            "id": "n1",
+            "text": "The text",
+            "sub": "110,250 letters",
+            "tone": "plain",
+            "children": [
+              {
+                "id": "n4",
+                "text": "36,864 letters",
+                "sub": "819 lines",
+                "tone": "plain",
+                "children": [
+                  {
+                    "id": "0 all",
+                    "text": "24 pieces",
+                    "tone": "plain"
+                  }
+                ]
+              },
+              {
+                "id": "n2",
+                "text": "36,864 letters",
+                "sub": "819 lines",
+                "tone": "plain",
+                "children": [
+                  {
+                    "id": "1 before",
+                    "text": "12 pieces",
+                    "tone": "plain"
+                  },
+                  {
+                    "id": "n3",
+                    "text": "1,536 letters",
+                    "tone": "plain"
+                  },
+                  {
+                    "id": "1 after",
+                    "text": "11 pieces",
+                    "tone": "plain"
+                  }
+                ]
+              },
+              {
+                "id": "n52",
+                "text": "36,522 letters",
+                "sub": "812 lines",
+                "tone": "plain",
+                "children": [
+                  {
+                    "id": "2 all",
+                    "text": "24 pieces",
+                    "tone": "plain"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "values": {
+        "letters": 110250,
+        "pieces": 76
+      }
+    },
+    {
+      "id": "down-1",
+      "part": "Putting in a letter",
+      "title": "Which part has the place?",
+      "words": "You type a “!” at letter 55,325. Each part knows how long it is, so the lengths are added up until the place is reached: part 2 of 3, which starts at letter 36,864.\n\nNo text has been read yet.",
+      "code": {
+        "file": "packages/core/src/text/rope-text.ts",
+        "line": 126,
+        "endLine": 154,
+        "now": 138,
+        "quote": "function replaceInNode(\n  node: RopeNode,\n  from: number,\n  to: number,\n  insert: string,\n): readonly RopeNode[] {\n  if (from === to && insert.length === 0) {\n    return [node];\n  }\n  if (isLeaf(node)) {\n    return splitIntoLeaves(node.text.slice(0, from) + insert + node.text.slice(to));\n  }\n  const first = findChild(node, from);\n  const last = findChild(node, to);\n  const firstChild = node.children[first.index]!;\n  const lastChild = node.children[last.index]!;\n  const replaced =\n    first.index === last.index\n      ? replaceInNode(firstChild, from - first.start, to - first.start, insert)\n      : [\n          ...replaceInNode(firstChild, from - first.start, firstChild.length, insert),\n          ...replaceInNode(lastChild, 0, to - last.start, \"\"),\n        ];\n  return groupIntoBranches(\n    joinAndMergeSmall([\n      node.children.slice(0, first.index),\n      replaced,\n      node.children.slice(last.index + 1),\n    ]),"
+      },
+      "draw": [
+        {
+          "tree": {
+            "id": "n1",
+            "text": "The text",
+            "sub": "110,250 letters",
+            "tone": "lit",
+            "children": [
+              {
+                "id": "n4",
+                "text": "36,864 letters",
+                "sub": "819 lines",
+                "tone": "plain",
+                "children": [
+                  {
+                    "id": "0 all",
+                    "text": "24 pieces",
+                    "tone": "plain"
+                  }
+                ]
+              },
+              {
+                "id": "n2",
+                "text": "36,864 letters",
+                "sub": "819 lines",
+                "tone": "plain",
+                "children": [
+                  {
+                    "id": "1 before",
+                    "text": "12 pieces",
+                    "tone": "plain"
+                  },
+                  {
+                    "id": "n3",
+                    "text": "1,536 letters",
+                    "tone": "plain"
+                  },
+                  {
+                    "id": "1 after",
+                    "text": "11 pieces",
+                    "tone": "plain"
+                  }
+                ]
+              },
+              {
+                "id": "n52",
+                "text": "36,522 letters",
+                "sub": "812 lines",
+                "tone": "plain",
+                "children": [
+                  {
+                    "id": "2 all",
+                    "text": "24 pieces",
+                    "tone": "plain"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "values": {
+        "from": 55325,
+        "first.index": 1,
+        "first.start": 36864,
+        "node.children.length": 3,
+        "node": "n1"
+      }
+    },
+    {
+      "id": "down-2",
+      "part": "Putting in a letter",
+      "title": "The same question, one level down",
+      "words": "Now it counts from the start of this part, so the place is letter 18,461 here. It is in piece 13 of 24.\n\nTwo questions were enough. A file a thousand times larger needs only two or three more.",
+      "code": {
+        "file": "packages/core/src/text/rope-text.ts",
+        "line": 126,
+        "endLine": 154,
+        "now": 144,
+        "quote": "function replaceInNode(\n  node: RopeNode,\n  from: number,\n  to: number,\n  insert: string,\n): readonly RopeNode[] {\n  if (from === to && insert.length === 0) {\n    return [node];\n  }\n  if (isLeaf(node)) {\n    return splitIntoLeaves(node.text.slice(0, from) + insert + node.text.slice(to));\n  }\n  const first = findChild(node, from);\n  const last = findChild(node, to);\n  const firstChild = node.children[first.index]!;\n  const lastChild = node.children[last.index]!;\n  const replaced =\n    first.index === last.index\n      ? replaceInNode(firstChild, from - first.start, to - first.start, insert)\n      : [\n          ...replaceInNode(firstChild, from - first.start, firstChild.length, insert),\n          ...replaceInNode(lastChild, 0, to - last.start, \"\"),\n        ];\n  return groupIntoBranches(\n    joinAndMergeSmall([\n      node.children.slice(0, first.index),\n      replaced,\n      node.children.slice(last.index + 1),\n    ]),"
+      },
+      "draw": [
+        {
+          "tree": {
+            "id": "n1",
+            "text": "The text",
+            "sub": "110,250 letters",
+            "tone": "lit",
+            "children": [
+              {
+                "id": "n4",
+                "text": "36,864 letters",
+                "sub": "819 lines",
+                "tone": "plain",
+                "children": [
+                  {
+                    "id": "0 all",
+                    "text": "24 pieces",
+                    "tone": "plain"
+                  }
+                ]
+              },
+              {
+                "id": "n2",
+                "text": "36,864 letters",
+                "sub": "819 lines",
+                "tone": "lit",
+                "children": [
+                  {
+                    "id": "1 before",
+                    "text": "12 pieces",
+                    "tone": "plain"
+                  },
+                  {
+                    "id": "n3",
+                    "text": "1,536 letters",
+                    "tone": "plain"
+                  },
+                  {
+                    "id": "1 after",
+                    "text": "11 pieces",
+                    "tone": "plain"
+                  }
+                ]
+              },
+              {
+                "id": "n52",
+                "text": "36,522 letters",
+                "sub": "812 lines",
+                "tone": "plain",
+                "children": [
+                  {
+                    "id": "2 all",
+                    "text": "24 pieces",
+                    "tone": "plain"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "values": {
+        "from": 18461,
+        "first.index": 12,
+        "first.start": 18432,
+        "node.children.length": 24,
+        "node": "n2"
+      }
+    },
+    {
+      "id": "leaf",
+      "part": "Putting in a letter",
+      "title": "Only this small piece is written again",
+      "words": "Here is the text at last, 1536 letters of it. A new piece is made with the “!” in it. **The old piece is not changed.** It stays as it was, and that turns out to be the best part.\n\nHad the piece become larger than 2,048 letters, it would have been cut up.",
+      "code": {
+        "file": "packages/core/src/text/rope-text.ts",
+        "line": 126,
+        "endLine": 154,
+        "now": 136,
+        "quote": "function replaceInNode(\n  node: RopeNode,\n  from: number,\n  to: number,\n  insert: string,\n): readonly RopeNode[] {\n  if (from === to && insert.length === 0) {\n    return [node];\n  }\n  if (isLeaf(node)) {\n    return splitIntoLeaves(node.text.slice(0, from) + insert + node.text.slice(to));\n  }\n  const first = findChild(node, from);\n  const last = findChild(node, to);\n  const firstChild = node.children[first.index]!;\n  const lastChild = node.children[last.index]!;\n  const replaced =\n    first.index === last.index\n      ? replaceInNode(firstChild, from - first.start, to - first.start, insert)\n      : [\n          ...replaceInNode(firstChild, from - first.start, firstChild.length, insert),\n          ...replaceInNode(lastChild, 0, to - last.start, \"\"),\n        ];\n  return groupIntoBranches(\n    joinAndMergeSmall([\n      node.children.slice(0, first.index),\n      replaced,\n      node.children.slice(last.index + 1),\n    ]),"
+      },
+      "draw": [
+        {
+          "tree": {
+            "id": "n1",
+            "text": "The text",
+            "sub": "110,250 letters",
+            "tone": "lit",
+            "children": [
+              {
+                "id": "n4",
+                "text": "36,864 letters",
+                "sub": "819 lines",
+                "tone": "plain",
+                "children": [
+                  {
+                    "id": "0 all",
+                    "text": "24 pieces",
+                    "tone": "plain"
+                  }
+                ]
+              },
+              {
+                "id": "n2",
+                "text": "36,864 letters",
+                "sub": "819 lines",
+                "tone": "lit",
+                "children": [
+                  {
+                    "id": "1 before",
+                    "text": "12 pieces",
+                    "tone": "plain"
+                  },
+                  {
+                    "id": "n3",
+                    "text": "1,536 letters",
+                    "tone": "lit"
+                  },
+                  {
+                    "id": "1 after",
+                    "text": "11 pieces",
+                    "tone": "plain"
+                  }
+                ]
+              },
+              {
+                "id": "n52",
+                "text": "36,522 letters",
+                "sub": "812 lines",
+                "tone": "plain",
+                "children": [
+                  {
+                    "id": "2 all",
+                    "text": "24 pieces",
+                    "tone": "plain"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "values": {
+        "from": 29,
+        "insert": "!",
+        "node.length": 1536,
+        "around": "k brown fox jumps over t",
+        "node": "n3"
+      }
+    },
+    {
+      "id": "up",
+      "part": "Putting in a letter",
+      "title": "3 new pieces, 73 used again",
+      "words": "On the way back up each part above needs a new version too, because its length changed. But a new version only *points* at the pieces below, so all the others are simply used again.\n\nGreen is new. The rest is the very same pieces the old text is made of, not copies.",
+      "code": {
+        "file": "packages/core/src/text/rope-text.ts",
+        "line": 149,
+        "endLine": 156,
+        "now": 151,
+        "quote": "  return groupIntoBranches(\n    joinAndMergeSmall([\n      node.children.slice(0, first.index),\n      replaced,\n      node.children.slice(last.index + 1),\n    ]),\n  );\n}"
+      },
+      "draw": [
+        {
+          "tree": {
+            "id": "new n77",
+            "text": "The text",
+            "sub": "110,251 letters",
+            "tone": "new",
+            "children": [
+              {
+                "id": "n4",
+                "text": "36,864 letters",
+                "sub": "819 lines",
+                "tone": "faint",
+                "children": [
+                  {
+                    "id": "0 all",
+                    "text": "24 pieces",
+                    "tone": "faint"
+                  }
+                ]
+              },
+              {
+                "id": "new n78",
+                "text": "36,865 letters",
+                "sub": "819 lines",
+                "tone": "new",
+                "children": [
+                  {
+                    "id": "1 before",
+                    "text": "12 pieces",
+                    "tone": "faint"
+                  },
+                  {
+                    "id": "new n79",
+                    "text": "1,537 letters",
+                    "tone": "new"
+                  },
+                  {
+                    "id": "1 after",
+                    "text": "11 pieces",
+                    "tone": "faint"
+                  }
+                ]
+              },
+              {
+                "id": "n52",
+                "text": "36,522 letters",
+                "sub": "812 lines",
+                "tone": "faint",
+                "children": [
+                  {
+                    "id": "2 all",
+                    "text": "24 pieces",
+                    "tone": "faint"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "values": {
+        "new pieces": 3,
+        "used again": 73
+      }
+    },
+    {
+      "id": "both",
+      "part": "What it gives",
+      "title": "The old text still exists, for next to nothing",
+      "words": "Both trees are whole texts, and they share nearly everything. So the app can hold on to old texts without thinking twice: the text as it was last saved, the text the authority has, the text on your screen.\n\nThis is what makes [two people typing at once](spikes/explain/walks/two-at-once.walk.json) affordable, where several texts are around for every key.",
+      "alone": true,
+      "draw": [
+        {
+          "title": "Before",
+          "tree": {
+            "id": "n1",
+            "text": "The text",
+            "sub": "110,250 letters",
+            "tone": "plain",
+            "children": [
+              {
+                "id": "n4",
+                "text": "36,864 letters",
+                "sub": "819 lines",
+                "tone": "plain",
+                "children": [
+                  {
+                    "id": "0 all",
+                    "text": "24 pieces",
+                    "tone": "plain"
+                  }
+                ]
+              },
+              {
+                "id": "n2",
+                "text": "36,864 letters",
+                "sub": "819 lines",
+                "tone": "plain",
+                "children": [
+                  {
+                    "id": "1 before",
+                    "text": "12 pieces",
+                    "tone": "plain"
+                  },
+                  {
+                    "id": "n3",
+                    "text": "1,536 letters",
+                    "tone": "plain"
+                  },
+                  {
+                    "id": "1 after",
+                    "text": "11 pieces",
+                    "tone": "plain"
+                  }
+                ]
+              },
+              {
+                "id": "n52",
+                "text": "36,522 letters",
+                "sub": "812 lines",
+                "tone": "plain",
+                "children": [
+                  {
+                    "id": "2 all",
+                    "text": "24 pieces",
+                    "tone": "plain"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "After",
+          "tree": {
+            "id": "new n77",
+            "text": "The text",
+            "sub": "110,251 letters",
+            "tone": "new",
+            "children": [
+              {
+                "id": "n4",
+                "text": "36,864 letters",
+                "sub": "819 lines",
+                "tone": "faint",
+                "children": [
+                  {
+                    "id": "0 all",
+                    "text": "24 pieces",
+                    "tone": "faint"
+                  }
+                ]
+              },
+              {
+                "id": "new n78",
+                "text": "36,865 letters",
+                "sub": "819 lines",
+                "tone": "new",
+                "children": [
+                  {
+                    "id": "1 before",
+                    "text": "12 pieces",
+                    "tone": "faint"
+                  },
+                  {
+                    "id": "new n79",
+                    "text": "1,537 letters",
+                    "tone": "new"
+                  },
+                  {
+                    "id": "1 after",
+                    "text": "11 pieces",
+                    "tone": "faint"
+                  }
+                ]
+              },
+              {
+                "id": "n52",
+                "text": "36,522 letters",
+                "sub": "812 lines",
+                "tone": "faint",
+                "children": [
+                  {
+                    "id": "2 all",
+                    "text": "24 pieces",
+                    "tone": "faint"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "same",
+      "part": "What it gives",
+      "title": "Is it saved? 30 looks instead of 110,250 letters",
+      "words": "“Is this the same text as on disk?” is asked after every change. Reading both texts to find out would be slow. But if two parts are the *same piece*, not only alike, everything below them is equal, and it can be skipped unread. (Texts of different length are not even looked at.)\n\nThis was recorded while comparing the text after taking the “!” back with the text from before it. 25 of the 30 looks ended right there. The others were the 3 new pieces, and what is inside them.\n\nThat is why there is no “has been changed” flag that someone could forget to set. It is [worked out each time](packages/core/src/state/document-state.ts#L52-L55), so undoing back to the saved text really counts as saved.",
+      "code": {
+        "file": "packages/core/src/text/rope-text.ts",
+        "line": 234,
+        "endLine": 244,
+        "now": 243,
+        "quote": "function haveSameText(leftRoot: RopeNode, rightRoot: RopeNode): boolean {\n  if (leftRoot.length !== rightRoot.length || leftRoot.lineBreaks !== rightRoot.lineBreaks) {\n    return false;\n  }\n  const leftStack: RopeNode[] = [leftRoot];\n  const rightStack: RopeNode[] = [rightRoot];\n  while (leftStack.length > 0 && rightStack.length > 0) {\n    const left = leftStack.pop()!;\n    const right = rightStack.pop()!;\n    if (left === right) {\n      continue;"
+      },
+      "draw": [
+        {
+          "title": "The text after taking the “!” back. Faint pieces are the old ones",
+          "tree": {
+            "id": "new n80",
+            "text": "The text",
+            "sub": "110,250 letters",
+            "tone": "new",
+            "children": [
+              {
+                "id": "n4",
+                "text": "36,864 letters",
+                "sub": "819 lines",
+                "tone": "faint",
+                "children": [
+                  {
+                    "id": "0 all",
+                    "text": "24 pieces",
+                    "tone": "faint"
+                  }
+                ]
+              },
+              {
+                "id": "new n81",
+                "text": "36,864 letters",
+                "sub": "819 lines",
+                "tone": "new",
+                "children": [
+                  {
+                    "id": "1 before",
+                    "text": "12 pieces",
+                    "tone": "faint"
+                  },
+                  {
+                    "id": "new n82",
+                    "text": "1,536 letters",
+                    "tone": "new"
+                  },
+                  {
+                    "id": "1 after",
+                    "text": "11 pieces",
+                    "tone": "faint"
+                  }
+                ]
+              },
+              {
+                "id": "n52",
+                "text": "36,522 letters",
+                "sub": "812 lines",
+                "tone": "faint",
+                "children": [
+                  {
+                    "id": "2 all",
+                    "text": "24 pieces",
+                    "tone": "faint"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "values": {
+        "looks": 30,
+        "skipped unread": 25,
+        "left.length": 36522,
+        "isSamePiece": true,
+        "isLeaf": false
+      }
+    },
+    {
+      "id": "lines",
+      "part": "What it gives",
+      "title": "Go to line 900 without counting lines",
+      "words": "Each part also knows how many lines are in it. So the same walk down finds a line: skip whole parts while the line is further on, and only count line by line inside the last small piece.\n\nThis is asked for every line that is drawn, each time you scroll.",
+      "code": {
+        "file": "packages/core/src/text/rope-text.ts",
+        "line": 208,
+        "endLine": 225,
+        "now": 214,
+        "quote": "function offsetOfLineBreak(root: RopeNode, breakNumber: number): number {\n  let node = root;\n  let remaining = breakNumber;\n  let offset = 0;\n  while (!isLeaf(node)) {\n    let index = 0;\n    while (remaining > node.children[index]!.lineBreaks) {\n      remaining -= node.children[index]!.lineBreaks;\n      offset += node.children[index]!.length;\n      index++;\n    }\n    node = node.children[index]!;\n  }\n  let breakIndex = -1;\n  for (let found = 0; found < remaining; found++) {\n    breakIndex = node.text.indexOf(\"\\n\", breakIndex + 1);\n  }\n  return offset + breakIndex;"
+      },
+      "draw": [
+        {
+          "tree": {
+            "id": "new n77",
+            "text": "The text",
+            "sub": "110,251 letters",
+            "tone": "faint",
+            "children": [
+              {
+                "id": "n4",
+                "text": "36,864 letters",
+                "sub": "819 lines",
+                "tone": "faint",
+                "children": [
+                  {
+                    "id": "0 all",
+                    "text": "24 pieces",
+                    "tone": "faint"
+                  }
+                ]
+              },
+              {
+                "id": "new n78",
+                "text": "36,865 letters",
+                "sub": "819 lines",
+                "tone": "faint",
+                "children": [
+                  {
+                    "id": "1 before",
+                    "text": "12 pieces",
+                    "tone": "faint"
+                  },
+                  {
+                    "id": "new n79",
+                    "text": "1,537 letters",
+                    "tone": "faint"
+                  },
+                  {
+                    "id": "1 after",
+                    "text": "11 pieces",
+                    "tone": "faint"
+                  }
+                ]
+              },
+              {
+                "id": "n52",
+                "text": "36,522 letters",
+                "sub": "812 lines",
+                "tone": "faint",
+                "children": [
+                  {
+                    "id": "2 all",
+                    "text": "24 pieces",
+                    "tone": "faint"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "values": {
+        "level 1": {
+          "index": 1,
+          "offset": 36864,
+          "remaining": 80,
+          "breakNumber": 899
+        },
+        "level 2": {
+          "index": 2,
+          "offset": 39936,
+          "remaining": 12,
+          "breakNumber": 899
+        }
+      }
+    }
+  ]
+}

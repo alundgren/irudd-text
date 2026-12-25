@@ -44,6 +44,7 @@ export const QuestionSchema = Schema.Struct({
   questionId: Schema.String,
   folderId: Schema.NullOr(Schema.String),
   message: Schema.String,
+  about: Schema.optional(Schema.String),
   marks: Schema.Array(MarkSchema),
   picturePaths: Schema.Array(Schema.String),
   askedAtMs: Schema.Number,
@@ -55,6 +56,7 @@ export const QuestionSchema = Schema.Struct({
 export const NewQuestionSchema = Schema.Struct({
   folderId: Schema.NullOr(Schema.String),
   message: Schema.String,
+  about: Schema.optional(Schema.String),
   marks: Schema.Array(MarkSchema),
   picturePaths: Schema.Array(Schema.String),
 });
@@ -77,6 +79,7 @@ export const MarkForAgentSchema = Schema.Struct({
 export const QuestionForAgentSchema = Schema.Struct({
   questionId: Schema.String,
   message: Schema.String,
+  about: Schema.optional(Schema.String),
   marks: Schema.Array(MarkForAgentSchema),
   picturePaths: Schema.Array(Schema.String),
 });
@@ -132,6 +135,12 @@ export const AgentPresenceSchema = Schema.Struct({
 
 export const SheetViewSchema = Schema.Literals(["text", "both", "preview"]);
 
+export const SavedWalkSchema = Schema.Struct({
+  step: Schema.optional(Schema.String),
+  everyStep: Schema.Boolean,
+  watched: Schema.Array(Schema.String),
+});
+
 export const ArrangementSchema = Schema.Struct({
   folderId: Schema.NullOr(Schema.String),
   sheets: Schema.Array(
@@ -139,6 +148,7 @@ export const ArrangementSchema = Schema.Struct({
       uri: DocumentUriSchema,
       view: SheetViewSchema,
       stashed: Schema.Boolean,
+      walk: Schema.optional(SavedWalkSchema),
     }),
   ),
   shown: Schema.Array(DocumentUriSchema),
@@ -178,5 +188,6 @@ export type Scene = typeof SceneSchema.Type;
 export type AgentPresence = typeof AgentPresenceSchema.Type;
 export type SheetView = typeof SheetViewSchema.Type;
 export type StashGesture = typeof StashGestureSchema.Type;
+export type SavedWalk = typeof SavedWalkSchema.Type;
 export type SavedArrangement = typeof ArrangementSchema.Type;
 export type WindowSettings = typeof WindowSettingsSchema.Type;

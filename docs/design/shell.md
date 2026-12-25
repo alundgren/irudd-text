@@ -70,6 +70,10 @@ Formats with a preview show Text, Both, or Preview, chosen in the sheet's
 header. Both is one wide sheet, not two, so it moves and closes as one. Text is
 always editable. There is no separate mode for viewing.
 
+A walk explains code in steps and only has a preview. It is written by an agent,
+never by hand, so its text is not offered. The agent checks its drafts where you
+do not see them, and what opens in your window is the finished walk.
+
 - **A close-up for looking.** A preview or picture can fill the window for a
   while, whatever view its file is in. The other files and the file list wait
   where they were, and Escape or the same button goes back to them.
@@ -128,6 +132,8 @@ blue is you, rust is the agent.
 - **Closing never asks.** The window can close or restart at any time. Unsaved
   work is kept and comes back. Only closing a single file with unsaved changes
   asks, on the sheet itself.
+- **Raised means clickable.** Keys stand up from the page and links in text are
+  underlined. Drawings and labels that do nothing lie flat.
 - **Everything has a name.** Every control can be found by its name, by people
   using a screen reader and by tests alike.
 - **Native window buttons share the top bar:** left on macOS, right on Windows.

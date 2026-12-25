@@ -45,6 +45,7 @@ function startGlass(takePictures: () => Promise<readonly string[]> = () => Promi
   const glass = new Glass({
     bridge: bridge as DesktopBridge,
     folderId: () => null,
+    about: () => undefined,
     onMarksChanged: () => {
       changes++;
     },

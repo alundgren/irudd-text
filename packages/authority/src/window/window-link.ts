@@ -1,17 +1,21 @@
 import crypto from "node:crypto";
 import type { DocumentUri, ViewportSnapshot } from "@irudd-text/core";
 import { AuthorityError } from "../authority-error.ts";
+import { filePathToDocumentUri, normalizeTargetToFilePath } from "../fs/uri.ts";
 import type { AuthorityEvent } from "../authority/authority-types.ts";
 import type {
+  LooksAtWalk,
   PlaceInFileList,
+  WalkToLookAt,
   WindowAction,
   WindowOutcome,
   WindowRequest,
 } from "./window-actions.ts";
 
 const LONGEST_ACTION_MS = 8_000;
+export const LONGEST_LOOK_AT_WALK_MS = 45_000;
 const NO_ANSWER =
-  "The window did not answer within 8 seconds. It may still finish; editor_state tells what it shows without asking the window.";
+  "The window did not answer in time. It may still finish; editor_state tells what it shows without asking the window.";
 
 interface Waiting {
   readonly finish: (outcome: WindowOutcome) => void;
@@ -68,6 +72,25 @@ export class WindowLink {
     return picturePath;
   }
 
+  async lookAtWalk(pathOrUri: string, steps: readonly string[] | undefined): Promise<LooksAtWalk> {
+    const filePath = normalizeTargetToFilePath(pathOrUri);
+    if (filePath === undefined) {
+      throw new AuthorityError({
+        code: "invalid_target",
+        message: "Only a walk that is saved on disk can be looked at.",
+      });
+    }
+    const walk: WalkToLookAt = { uri: filePathToDocumentUri(filePath), steps };
+    const { looksAtWalk } = await this.ask({ kind: "look_at_walk", walk }, LONGEST_LOOK_AT_WALK_MS);
+    if (looksAtWalk === undefined) {
+      throw new AuthorityError({
+        code: "window_refused",
+        message: "The walk could not be pictured.",
+      });
+    }
+    return looksAtWalk;
+  }
+
   answered(requestId: string, outcome: WindowOutcome): void {
     const waiting = this.waiting.get(requestId);
     if (waiting) {
@@ -77,7 +100,7 @@ export class WindowLink {
     }
   }
 
-  private async ask(request: WindowRequest): Promise<WindowOutcome> {
+  private async ask(request: WindowRequest, longestMs = LONGEST_ACTION_MS): Promise<WindowOutcome> {
     if (!this.isOpen) {
       throw new AuthorityError({ code: "invalid_target", message: "No window is open." });
     }
@@ -85,7 +108,7 @@ export class WindowLink {
     const outcome = await new Promise<WindowOutcome>((resolve) => {
       const timer = setTimeout(() => {
         this.answered(requestId, { problem: NO_ANSWER });
-      }, LONGEST_ACTION_MS);
+      }, longestMs);
       this.waiting.set(requestId, { finish: resolve, timer });
       this.options.emit({ kind: "window_requested", requestId, request });
     });

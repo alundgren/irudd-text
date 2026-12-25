@@ -1,0 +1,711 @@
+{
+  "root": "../../..",
+  "title": "A change explained: undo, and then typing on",
+  "recorded": {
+    "script": "node spikes/explain/undo-order.ts, which runs spikes/explain/runs/undo-then-type.ts, on the code before 0250da2 and on the code now",
+    "commit": "f015861"
+  },
+  "steps": [
+    {
+      "id": "problem",
+      "part": "What was wrong",
+      "title": "You undo, type on, and lose what you just typed",
+      "words": "You write “Good”, change your mind, press undo, and type “Nice”. Three things, quickly after each other.\n\nThe result was “ morning”. **Both words were gone.** You had to be quicker than the answer from the authority, so it happened seldom and looked like bad luck. This is the kind of bug that makes you stop trusting an editor.\n\nThe steps here come from running the same three key presses on the code from before the change and on the code now.",
+      "alone": true,
+      "draw": [
+        {
+          "rows": [
+            {
+              "name": "The file",
+              "parts": [
+                {
+                  "id": "m",
+                  "text": " morning",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "You wanted",
+              "parts": [
+                {
+                  "id": "n",
+                  "text": "Nice",
+                  "tone": "you"
+                },
+                {
+                  "id": "m",
+                  "text": " morning",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "You got",
+              "parts": [
+                {
+                  "id": "m",
+                  "text": " morning",
+                  "tone": "lit"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "values": {
+        "before": " morning",
+        "now": "Nice morning"
+      }
+    },
+    {
+      "id": "waiting",
+      "part": "What was wrong",
+      "title": "Undo waited until everything was quiet",
+      "words": "Undo is done by the authority, and it must not get there before the letters it should take back. So undo waited for `whenSettled`: *until nothing is on its way*.\n\nIt sounds careful. But it waits for the wrong thing. It says nothing about what you type **while** it waits. Red is how it was, green is what replaced it.",
+      "alone": true,
+      "draw": [
+        {
+          "title": "Before the change",
+          "lanes": [
+            {
+              "id": "you",
+              "name": "You"
+            },
+            {
+              "id": "window",
+              "name": "The window"
+            },
+            {
+              "id": "authority",
+              "name": "The authority"
+            }
+          ],
+          "messages": [
+            {
+              "from": "you",
+              "to": "window",
+              "text": "type Good"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add Good"
+            },
+            {
+              "from": "you",
+              "to": "window",
+              "text": "press undo",
+              "tone": "lit"
+            }
+          ]
+        }
+      ],
+      "change": {
+        "file": "apps/desktop/src/renderer/desktop-session.ts",
+        "before": "  private async runHistoryAction(direction: \"undo\" | \"redo\"): Promise<void> {\n    if (!this.currentUri || !this.currentController || this.authorityDisconnected) {\n      return;\n    }\n    const targetUri = this.currentUri;\n    await this.currentController.whenSettled();\n    if (this.currentUri !== targetUri) {\n      return;\n    }\n    try {\n      if (direction === \"undo\") {\n        await this.bridge.undo(targetUri);\n      } else {\n        await this.bridge.redo(targetUri);",
+        "after": "  private async runHistoryAction(direction: \"undo\" | \"redo\"): Promise<void> {\n    if (!this.currentUri || !this.currentController || this.authorityDisconnected) {\n      return;\n    }\n    const targetUri = this.currentUri;\n    const controller = this.currentController;\n    await controller.enqueueOrderedAction(async () => {\n      if (this.currentUri !== targetUri || this.authorityDisconnected) {\n        return;\n      }\n      try {\n        if (direction === \"undo\") {\n          await this.bridge.undo(targetUri);\n        } else {\n          await this.bridge.redo(targetUri);"
+      },
+      "values": {
+        "hasPendingEdits": true
+      }
+    },
+    {
+      "id": "overtaken",
+      "part": "What was wrong",
+      "title": "“Nice” slipped past, and was undone too",
+      "words": "Your new word was sent while undo stood waiting. When it was quiet at last, the authority had “GoodNice morning”.\n\nBoth words were typed in one go, so to the authority they are **one thing to undo**. It did what it was asked, and took back both.",
+      "alone": true,
+      "draw": [
+        {
+          "title": "Before the change",
+          "lanes": [
+            {
+              "id": "you",
+              "name": "You"
+            },
+            {
+              "id": "window",
+              "name": "The window"
+            },
+            {
+              "id": "authority",
+              "name": "The authority"
+            }
+          ],
+          "messages": [
+            {
+              "from": "you",
+              "to": "window",
+              "text": "type Good"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add Good"
+            },
+            {
+              "from": "you",
+              "to": "window",
+              "text": "press undo"
+            },
+            {
+              "from": "you",
+              "to": "window",
+              "text": "type Nice"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "“Good morning”"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add Nice",
+              "tone": "gone"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "“GoodNice morning”"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "undo"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "undo: “ morning”",
+              "tone": "gone"
+            }
+          ]
+        }
+      ],
+      "values": {
+        "textBefore": "GoodNice morning",
+        "sharedText": " morning"
+      }
+    },
+    {
+      "id": "idea",
+      "part": "The idea",
+      "title": "Undo stands in line, among the letters",
+      "words": "The order you did things in is the only thing that matters, and there was already a line that keeps an order: the changes that wait to be sent. So undo is put in it as an item of its own, called a *barrier*.\n\nHow long things take no longer matters. That is why this is better than a cleverer way of waiting.",
+      "code": {
+        "file": "packages/core/src/sync/optimistic-replica.ts",
+        "line": 100,
+        "endLine": 110,
+        "now": 104,
+        "quote": "export function queueReplicaBarrier(\n  replica: OptimisticReplica,\n  barrierId: string,\n): OptimisticReplica {\n  const nextPending: PendingReplicaItem[] = [...replica.pending, { kind: \"barrier\", barrierId }];\n  return {\n    ...replica,\n    pending: nextPending,\n  };\n}\n"
+      },
+      "draw": [
+        {
+          "width": 640,
+          "height": 150,
+          "boxes": [
+            {
+              "id": "area",
+              "x": 0,
+              "y": 10,
+              "w": 440,
+              "h": 134,
+              "look": "area",
+              "text": "Waiting, first in line to the right"
+            },
+            {
+              "id": "way",
+              "x": 462,
+              "y": 10,
+              "w": 178,
+              "h": 134,
+              "look": "area",
+              "text": "On its way",
+              "tone": "lit"
+            },
+            {
+              "id": "undo",
+              "x": 300,
+              "y": 66,
+              "w": 126,
+              "h": 58,
+              "text": "Undo",
+              "tone": "lit",
+              "sub": "nothing passes"
+            },
+            {
+              "id": "good",
+              "x": 488,
+              "y": 66,
+              "w": 126,
+              "h": 58,
+              "text": "Good",
+              "tone": "you"
+            }
+          ],
+          "links": []
+        }
+      ],
+      "values": {
+        "onScreen": "Good morning",
+        "inFlight": [
+          {
+            "from": 0,
+            "to": 0,
+            "insert": "Good"
+          }
+        ],
+        "pending": ["barrier"]
+      }
+    },
+    {
+      "id": "behind",
+      "part": "The idea",
+      "title": "What you type next ends up behind it",
+      "words": "Letters that wait are normally put together into one change, so a whole word goes in one trip. But only with the **last** item in line, and only if that is text.\n\nThe last item is now the barrier. So “Nice” becomes a new item behind it, and cannot be mixed up with “Good”. No line of code had to say “do not mix across an undo”.",
+      "code": {
+        "file": "packages/core/src/sync/optimistic-replica.ts",
+        "line": 76,
+        "endLine": 88,
+        "now": 78,
+        "quote": "  const nextPending = [...replica.pending];\n  const last = nextPending[nextPending.length - 1];\n  if (last?.kind === \"edit\") {\n    const merged = last.changeSet.compose(changeSet);\n    if (merged.empty) {\n      nextPending.pop();\n    } else {\n      nextPending[nextPending.length - 1] = { kind: \"edit\", changeSet: merged };\n    }\n  } else if (!changeSet.empty) {\n    nextPending.push({ kind: \"edit\", changeSet });\n  }\n"
+      },
+      "draw": [
+        {
+          "width": 640,
+          "height": 150,
+          "boxes": [
+            {
+              "id": "area",
+              "x": 0,
+              "y": 10,
+              "w": 440,
+              "h": 134,
+              "look": "area",
+              "text": "Waiting, first in line to the right"
+            },
+            {
+              "id": "way",
+              "x": 462,
+              "y": 10,
+              "w": 178,
+              "h": 134,
+              "look": "area",
+              "text": "On its way",
+              "tone": "lit"
+            },
+            {
+              "id": "undo",
+              "x": 300,
+              "y": 66,
+              "w": 126,
+              "h": 58,
+              "text": "Undo",
+              "tone": "lit",
+              "sub": "nothing passes"
+            },
+            {
+              "id": "nice",
+              "x": 158,
+              "y": 66,
+              "w": 126,
+              "h": 58,
+              "text": "Nice",
+              "tone": "you"
+            },
+            {
+              "id": "good",
+              "x": 488,
+              "y": 66,
+              "w": 126,
+              "h": 58,
+              "text": "Good",
+              "tone": "you"
+            }
+          ],
+          "links": []
+        }
+      ],
+      "values": {
+        "insert": "Nice",
+        "onScreen": "GoodNice morning",
+        "inFlight": [
+          {
+            "from": 0,
+            "to": 0,
+            "insert": "Good"
+          }
+        ],
+        "pending": [
+          "barrier",
+          [
+            {
+              "from": 4,
+              "to": 4,
+              "insert": "Nice"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "one-at-a-time",
+      "part": "The idea",
+      "title": "“Good” has arrived, so undo may go",
+      "words": "One thing is on its way at a time, whether it is text or an undo. When the answer for “Good” has come, the first in line is the barrier, and undo is sent.\n\n“Nice” is on your screen all along. It is only not told yet.",
+      "code": {
+        "file": "packages/editor-view/src/editor-controller.ts",
+        "line": 389,
+        "endLine": 417,
+        "now": 416,
+        "quote": "  private flushOutbound(): void {\n    if (\n      this.composing ||\n      this.inFlightAction !== undefined ||\n      this.replica.inFlight !== undefined\n    ) {\n      return;\n    }\n    const clientEditId = `${this.sessionPrefix}-${this.nextEditSequence}`;\n    const taken = takeOutboundReplicaEdit(this.replica, clientEditId);\n    if (taken.outbound) {\n      this.nextEditSequence++;\n      this.replica = taken.replica;\n      this.onSendEdit(taken.outbound);\n      return;\n    }\n    const barrier = takeReplicaBarrier(this.replica);\n    if (barrier.barrierId === undefined) {\n      return;\n    }\n    this.replica = barrier.replica;\n    const entry = this.queuedActions.get(barrier.barrierId);\n    if (!entry) {\n      this.flushOutbound();\n      return;\n    }\n    this.queuedActions.delete(barrier.barrierId);\n    this.startInFlightAction(entry);\n  }"
+      },
+      "draw": [
+        {
+          "width": 640,
+          "height": 150,
+          "boxes": [
+            {
+              "id": "area",
+              "x": 0,
+              "y": 10,
+              "w": 440,
+              "h": 134,
+              "look": "area",
+              "text": "Waiting, first in line to the right"
+            },
+            {
+              "id": "way",
+              "x": 462,
+              "y": 10,
+              "w": 178,
+              "h": 134,
+              "look": "area",
+              "text": "On its way",
+              "tone": "lit"
+            },
+            {
+              "id": "nice",
+              "x": 300,
+              "y": 66,
+              "w": 126,
+              "h": 58,
+              "text": "Nice",
+              "tone": "you"
+            },
+            {
+              "id": "undo",
+              "x": 488,
+              "y": 66,
+              "w": 126,
+              "h": 58,
+              "text": "Undo",
+              "tone": "lit",
+              "sub": "takes back Good"
+            }
+          ],
+          "links": []
+        }
+      ],
+      "values": {
+        "onScreen": "GoodNice morning",
+        "inFlight": null,
+        "pending": [
+          [
+            {
+              "from": 4,
+              "to": 4,
+              "insert": "Nice"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "then-nice",
+      "part": "The idea",
+      "title": "Only now is “Nice” sent",
+      "words": "The undo took back “Good” and nothing else, because nothing else was there. Your new word goes in after it.\n\n[Undo and redo](apps/desktop/src/renderer/session/open-file.ts#L153-L164) stand in this line. Save still waits for quiet, and there it does no harm: at worst a few letters more are saved.",
+      "code": {
+        "file": "packages/editor-view/src/editor-controller.ts",
+        "line": 389,
+        "endLine": 417,
+        "now": 402,
+        "quote": "  private flushOutbound(): void {\n    if (\n      this.composing ||\n      this.inFlightAction !== undefined ||\n      this.replica.inFlight !== undefined\n    ) {\n      return;\n    }\n    const clientEditId = `${this.sessionPrefix}-${this.nextEditSequence}`;\n    const taken = takeOutboundReplicaEdit(this.replica, clientEditId);\n    if (taken.outbound) {\n      this.nextEditSequence++;\n      this.replica = taken.replica;\n      this.onSendEdit(taken.outbound);\n      return;\n    }\n    const barrier = takeReplicaBarrier(this.replica);\n    if (barrier.barrierId === undefined) {\n      return;\n    }\n    this.replica = barrier.replica;\n    const entry = this.queuedActions.get(barrier.barrierId);\n    if (!entry) {\n      this.flushOutbound();\n      return;\n    }\n    this.queuedActions.delete(barrier.barrierId);\n    this.startInFlightAction(entry);\n  }"
+      },
+      "draw": [
+        {
+          "width": 640,
+          "height": 150,
+          "boxes": [
+            {
+              "id": "area",
+              "x": 0,
+              "y": 10,
+              "w": 440,
+              "h": 134,
+              "look": "area",
+              "text": "Waiting, first in line to the right"
+            },
+            {
+              "id": "way",
+              "x": 462,
+              "y": 10,
+              "w": 178,
+              "h": 134,
+              "look": "area",
+              "text": "On its way",
+              "tone": "lit"
+            },
+            {
+              "id": "nice",
+              "x": 488,
+              "y": 66,
+              "w": 126,
+              "h": 58,
+              "text": "Nice",
+              "tone": "you"
+            }
+          ],
+          "links": []
+        }
+      ],
+      "values": {
+        "sent": [
+          {
+            "from": 0,
+            "to": 0,
+            "insert": "Nice"
+          }
+        ],
+        "onScreen": "Nice morning",
+        "inFlight": [
+          {
+            "from": 0,
+            "to": 0,
+            "insert": "Nice"
+          }
+        ],
+        "pending": []
+      }
+    },
+    {
+      "id": "three-places",
+      "part": "The idea",
+      "title": "The whole idea is in three places",
+      "words": "Undo is put last in line. What you type later cannot be merged past it. And it leaves the line only when it is first and nothing is on its way.\n\nThe rest of the change is there to carry this through.",
+      "alone": true,
+      "pieces": [
+        {
+          "file": "packages/core/src/sync/optimistic-replica.ts",
+          "line": 104,
+          "endLine": 104,
+          "quote": "  const nextPending: PendingReplicaItem[] = [...replica.pending, { kind: \"barrier\", barrierId }];"
+        },
+        {
+          "file": "packages/core/src/sync/optimistic-replica.ts",
+          "line": 78,
+          "endLine": 87,
+          "now": 86,
+          "quote": "  if (last?.kind === \"edit\") {\n    const merged = last.changeSet.compose(changeSet);\n    if (merged.empty) {\n      nextPending.pop();\n    } else {\n      nextPending[nextPending.length - 1] = { kind: \"edit\", changeSet: merged };\n    }\n  } else if (!changeSet.empty) {\n    nextPending.push({ kind: \"edit\", changeSet });\n  }"
+        },
+        {
+          "file": "packages/core/src/sync/optimistic-replica.ts",
+          "line": 147,
+          "endLine": 149,
+          "now": 147,
+          "quote": "  if (replica.inFlight !== undefined || first?.kind !== \"barrier\") {\n    return { replica, barrierId: undefined };\n  }"
+        }
+      ]
+    },
+    {
+      "id": "side-by-side",
+      "part": "Before and now",
+      "title": "The same three key presses, before and now",
+      "words": "They part where the window speaks for the second time. Before, “Nice” went first and undo came last. Now undo goes first, in the order you did it.",
+      "alone": true,
+      "draw": [
+        {
+          "title": "Before",
+          "lanes": [
+            {
+              "id": "you",
+              "name": "You"
+            },
+            {
+              "id": "window",
+              "name": "The window"
+            },
+            {
+              "id": "authority",
+              "name": "The authority"
+            }
+          ],
+          "messages": [
+            {
+              "from": "you",
+              "to": "window",
+              "text": "type Good"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add Good"
+            },
+            {
+              "from": "you",
+              "to": "window",
+              "text": "press undo"
+            },
+            {
+              "from": "you",
+              "to": "window",
+              "text": "type Nice"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "“Good morning”"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add Nice",
+              "tone": "gone"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "“GoodNice morning”"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "undo"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "undo: “ morning”",
+              "tone": "gone"
+            }
+          ]
+        },
+        {
+          "title": "Now",
+          "lanes": [
+            {
+              "id": "you",
+              "name": "You"
+            },
+            {
+              "id": "window",
+              "name": "The window"
+            },
+            {
+              "id": "authority",
+              "name": "The authority"
+            }
+          ],
+          "messages": [
+            {
+              "from": "you",
+              "to": "window",
+              "text": "type Good"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add Good"
+            },
+            {
+              "from": "you",
+              "to": "window",
+              "text": "press undo"
+            },
+            {
+              "from": "you",
+              "to": "window",
+              "text": "type Nice"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "“Good morning”"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "undo",
+              "tone": "lit"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "undo: “ morning”"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add Nice"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "“Nice morning”",
+              "tone": "new"
+            }
+          ]
+        }
+      ],
+      "values": {
+        "before": " morning",
+        "now": "Nice morning"
+      }
+    },
+    {
+      "id": "excused",
+      "part": "Will it stay fixed?",
+      "title": "The tests had been told to look away",
+      "words": "This is the most useful part of the change. A hundred random runs check that nothing you type is ever lost. They did **not** find this, because the model of what must be true made an exception: *after an undo, typing may be replaced*.\n\nUndo no longer gets that exception. Only reading the file again from disk does, where it is true.",
+      "code": {
+        "file": "simulation/window/model.ts",
+        "line": 33,
+        "endLine": 40,
+        "quote": "  recordHistoryRequested(uri: DocumentUri): void {\n    this.typedCharactersByBuffer.delete(uri);\n  }\n\n  recordReloadRequested(uri: DocumentUri): void {\n    this.typedCharactersByBuffer.delete(uri);\n    this.buffersWhereTypingMayBeReplaced.add(uri);\n  }"
+      },
+      "change": {
+        "file": "simulation/window/model.ts",
+        "before": "  recordHistoryOrReloadRequested(uri: DocumentUri): void {\n    this.typedCharactersByBuffer.delete(uri);\n    this.buffersWhereTypingMayBeReplaced.add(uri);\n  }",
+        "after": "  recordHistoryRequested(uri: DocumentUri): void {\n    this.typedCharactersByBuffer.delete(uri);\n  }\n\n  recordReloadRequested(uri: DocumentUri): void {\n    this.typedCharactersByBuffer.delete(uri);\n    this.buffersWhereTypingMayBeReplaced.add(uri);\n  }"
+      }
+    },
+    {
+      "id": "case",
+      "part": "Will it stay fixed?",
+      "title": "And your three key presses are a test now",
+      "words": "The order is written down and played the same way each time, so this does not depend on luck: type, undo, type, with no time in between.",
+      "code": {
+        "file": "simulation/window/timing-cases.ts",
+        "line": 242,
+        "endLine": 249,
+        "now": 243,
+        "quote": "  {\n    name: \"keeps text typed after undo is pressed while earlier typing is still unconfirmed\",\n    steps: [\n      { kind: \"humanType\", clockAdvanceMs: 0, positionFraction: 0, newline: false },\n      { kind: \"humanMenu\", clockAdvanceMs: 0, menu: \"undo\" },\n      { kind: \"humanType\", clockAdvanceMs: 0, positionFraction: 0, newline: false },\n    ],\n  },"
+      }
+    },
+    {
+      "id": "not-told",
+      "part": "Will it stay fixed?",
+      "title": "What this walk did not show you",
+      "words": "The change touched 9 files. These were not shown:\n\n- `packages/core/src/index.ts`\n- `simulation/window/world.ts`\n- `tests/desktop-session.test.ts`\n- `tests/editor-view.test.ts`\n\nOne thing in the files that were shown is worth your own look: [undo that is still in line is dropped](packages/editor-view/src/editor-controller.ts#L447-L456) when the text is fetched again from the authority. The press is then lost without a word. It is seldom, and hard to do better, but it was a decision.",
+      "code": {
+        "file": "packages/editor-view/src/editor-controller.ts",
+        "line": 447,
+        "endLine": 456,
+        "quote": "  private dropQueuedActions(): void {\n    if (this.queuedActions.size === 0) {\n      return;\n    }\n    const pending = [...this.queuedActions.values()];\n    this.queuedActions.clear();\n    for (const entry of pending) {\n      entry.resolve();\n    }\n  }"
+      }
+    }
+  ]
+}

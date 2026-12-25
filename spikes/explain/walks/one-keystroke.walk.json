@@ -1,0 +1,2065 @@
+{
+  "root": "../../..",
+  "title": "What happens when you press a key",
+  "recorded": {
+    "script": "node spikes/explain/one-keystroke.ts, which runs spikes/explain/runs/one-keystroke.ts",
+    "commit": "f015861"
+  },
+  "steps": [
+    {
+      "id": "key",
+      "part": "On your side",
+      "title": "You press h",
+      "words": "Chromium does not put the letter in the page itself. It asks the editor what to do with it, which is how things like ’´’ followed by ’e’, or Japanese input, come out right. The editor turns “letter 5 in this little piece of text” into a place in the whole file.\n\n*This one step happens in a real browser window, so it is not part of the recording. Everything after it was recorded.*",
+      "code": {
+        "file": "packages/editor-view/src/surface/edit-context.ts",
+        "line": 146,
+        "endLine": 178,
+        "now": 167,
+        "quote": "    const onTextUpdate = (rawEvent: Event): void => {\n      const event = rawEvent as TextUpdateEventLike;\n      const normalizedText = event.text.replace(/\\r\\n/g, \"\\n\");\n      const docFrom = toDocumentOffset(event.updateRangeStart, this.editWindow);\n      const docTo = toDocumentOffset(event.updateRangeEnd, this.editWindow);\n\n      const nextWindowText =\n        this.editWindow.text.slice(0, event.updateRangeStart) +\n        normalizedText +\n        this.editWindow.text.slice(event.updateRangeEnd);\n      const nextEndOffset = this.editWindow.startOffset + nextWindowText.length;\n      const tentativeWindow: EditContextWindow = {\n        ...this.editWindow,\n        endOffset: nextEndOffset,\n        text: nextWindowText,\n      };\n      const nextSelection = createSelection(\n        toDocumentOffset(event.selectionStart, tentativeWindow),\n        toDocumentOffset(event.selectionEnd, tentativeWindow),\n      );\n\n      const applied = this.controller.applyLocalReplace(\n        docFrom,\n        docTo,\n        normalizedText,\n        nextSelection,\n      );\n      if (!applied) {\n        this.onSyncNeeded(true, false);\n        return;\n      }\n\n      const endLine = this.controller.text.lineAt("
+      },
+      "draw": [
+        {
+          "lanes": [
+            {
+              "id": "you",
+              "name": "You",
+              "sub": "keyboard and screen"
+            },
+            {
+              "id": "window",
+              "name": "The window",
+              "sub": "your own copy"
+            },
+            {
+              "id": "authority",
+              "name": "The authority",
+              "sub": "the shared text"
+            },
+            {
+              "id": "disk",
+              "name": "Safe copy",
+              "sub": "on disk"
+            }
+          ],
+          "messages": [
+            {
+              "from": "you",
+              "to": "window",
+              "text": "h"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "own-copy",
+      "part": "On your side",
+      "title": "The window writes it in its own copy",
+      "words": "The window has its own copy of the text, called a *replica*. The letter goes in there at once. No one is asked, nothing is waited for.\n\nTwo texts are kept: `baseText` is what the authority is known to have, and `onScreen` is that plus everything you have typed since.",
+      "code": {
+        "file": "packages/editor-view/src/editor-controller.ts",
+        "line": 217,
+        "endLine": 239,
+        "now": 231,
+        "quote": "    from: number,\n    to: number,\n    insert: string,\n    selectionAfter?: SelectionRange,\n  ): boolean {\n    if (this.readOnlyFlag) {\n      return false;\n    }\n    const clampedFrom = Math.max(0, Math.min(this.text.length, from));\n    const clampedTo = Math.max(clampedFrom, Math.min(this.text.length, to));\n    const normalizedInsert = insert.replace(/\\r\\n/g, \"\\n\");\n    const nextCaret = clampedFrom + normalizedInsert.length;\n    const targetSelection = selectionAfter ?? createSelection(nextCaret, nextCaret);\n\n    const applied = applyLocalReplicaEdit(this.replica, {\n      changes: [{ from: clampedFrom, to: clampedTo, insert: normalizedInsert }],\n      selectionAfter: targetSelection,\n    });\n    this.replica = applied.replica;\n    this.onTextChange(applied.changeSet);\n    if (!this.composing) {\n      this.flushOutbound();\n    }"
+      },
+      "draw": [
+        {
+          "lanes": [
+            {
+              "id": "you",
+              "name": "You",
+              "sub": "keyboard and screen"
+            },
+            {
+              "id": "window",
+              "name": "The window",
+              "sub": "your own copy"
+            },
+            {
+              "id": "authority",
+              "name": "The authority",
+              "sub": "the shared text"
+            },
+            {
+              "id": "disk",
+              "name": "Safe copy",
+              "sub": "on disk"
+            }
+          ],
+          "messages": [
+            {
+              "from": "you",
+              "to": "window",
+              "text": "h"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "put h in my copy"
+            }
+          ]
+        }
+      ],
+      "values": {
+        "insert": "h",
+        "clampedFrom": 4,
+        "onScreen": "say ",
+        "baseText": "say ",
+        "baseRev": 0,
+        "inFlight": null,
+        "pending": []
+      },
+      "calls": [
+        {
+          "name": "typeText",
+          "file": "simulation/window/window-over-real-ipc.ts",
+          "line": 141
+        },
+        {
+          "name": "replaceSelection",
+          "file": "packages/editor-view/src/editor-controller.ts",
+          "line": 245
+        },
+        {
+          "name": "applyLocalReplace",
+          "file": "packages/editor-view/src/editor-controller.ts",
+          "line": 231
+        }
+      ]
+    },
+    {
+      "id": "on-screen",
+      "part": "On your side",
+      "title": "You see the letter",
+      "words": "It is drawn now, before anyone else has heard of it. This is why the editor never feels slow, even if the authority is busy with a large file or a slow disk.\n\nThe new letter waits in `pending`: typed, but not yet told.",
+      "code": {
+        "file": "packages/editor-view/src/editor-controller.ts",
+        "line": 231,
+        "endLine": 240,
+        "now": 236,
+        "quote": "    const applied = applyLocalReplicaEdit(this.replica, {\n      changes: [{ from: clampedFrom, to: clampedTo, insert: normalizedInsert }],\n      selectionAfter: targetSelection,\n    });\n    this.replica = applied.replica;\n    this.onTextChange(applied.changeSet);\n    if (!this.composing) {\n      this.flushOutbound();\n    }\n    return true;"
+      },
+      "draw": [
+        {
+          "lanes": [
+            {
+              "id": "you",
+              "name": "You",
+              "sub": "keyboard and screen"
+            },
+            {
+              "id": "window",
+              "name": "The window",
+              "sub": "your own copy"
+            },
+            {
+              "id": "authority",
+              "name": "The authority",
+              "sub": "the shared text"
+            },
+            {
+              "id": "disk",
+              "name": "Safe copy",
+              "sub": "on disk"
+            }
+          ],
+          "messages": [
+            {
+              "from": "you",
+              "to": "window",
+              "text": "h"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "put h in my copy"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say h"
+            }
+          ]
+        }
+      ],
+      "values": {
+        "onScreen": "say h",
+        "baseText": "say ",
+        "baseRev": 0,
+        "inFlight": null,
+        "pending": [
+          [
+            {
+              "from": 4,
+              "to": 4,
+              "insert": "h"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "send",
+      "part": "On your side",
+      "title": "It is sent to the authority",
+      "words": "The change moves from `pending` to `inFlight`. It carries the number of the text it was made on, `baseRev`, so the authority can tell whether someone else got in first.\n\n**Only one change is on its way at a time.** That keeps the sums simple when others are writing too.",
+      "code": {
+        "file": "packages/editor-view/src/editor-controller.ts",
+        "line": 390,
+        "endLine": 404,
+        "now": 402,
+        "quote": "    if (\n      this.composing ||\n      this.inFlightAction !== undefined ||\n      this.replica.inFlight !== undefined\n    ) {\n      return;\n    }\n    const clientEditId = `${this.sessionPrefix}-${this.nextEditSequence}`;\n    const taken = takeOutboundReplicaEdit(this.replica, clientEditId);\n    if (taken.outbound) {\n      this.nextEditSequence++;\n      this.replica = taken.replica;\n      this.onSendEdit(taken.outbound);\n      return;\n    }"
+      },
+      "draw": [
+        {
+          "lanes": [
+            {
+              "id": "you",
+              "name": "You",
+              "sub": "keyboard and screen"
+            },
+            {
+              "id": "window",
+              "name": "The window",
+              "sub": "your own copy"
+            },
+            {
+              "id": "authority",
+              "name": "The authority",
+              "sub": "the shared text"
+            },
+            {
+              "id": "disk",
+              "name": "Safe copy",
+              "sub": "on disk"
+            }
+          ],
+          "messages": [
+            {
+              "from": "you",
+              "to": "window",
+              "text": "h"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "put h in my copy"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say h"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add h, on text 0"
+            }
+          ]
+        }
+      ],
+      "values": {
+        "taken.outbound": {
+          "clientEditId": "win-b2y23ow0-1-1",
+          "baseRev": 0,
+          "changes": [
+            {
+              "from": 4,
+              "to": 4,
+              "insert": "h"
+            }
+          ]
+        },
+        "onScreen": "say h",
+        "baseText": "say ",
+        "baseRev": 0,
+        "inFlight": [
+          {
+            "from": 4,
+            "to": 4,
+            "insert": "h"
+          }
+        ],
+        "pending": []
+      },
+      "calls": [
+        {
+          "name": "typeText",
+          "file": "simulation/window/window-over-real-ipc.ts",
+          "line": 141
+        },
+        {
+          "name": "replaceSelection",
+          "file": "packages/editor-view/src/editor-controller.ts",
+          "line": 245
+        },
+        {
+          "name": "applyLocalReplace",
+          "file": "packages/editor-view/src/editor-controller.ts",
+          "line": 238
+        },
+        {
+          "name": "flushOutbound",
+          "file": "packages/editor-view/src/editor-controller.ts",
+          "line": 402
+        }
+      ]
+    },
+    {
+      "id": "second-letter",
+      "part": "On your side",
+      "title": "You press i before any answer has come",
+      "words": "The first letter is still on its way, so the second waits in `pending`. It is on your screen all the same. Type a whole word while the authority is busy and it all gathers here, as one change.\n\nWatch `pending` and `inFlight` to see them hand over.",
+      "code": {
+        "file": "packages/editor-view/src/editor-controller.ts",
+        "line": 389,
+        "endLine": 397,
+        "now": 393,
+        "quote": "  private flushOutbound(): void {\n    if (\n      this.composing ||\n      this.inFlightAction !== undefined ||\n      this.replica.inFlight !== undefined\n    ) {\n      return;\n    }\n    const clientEditId = `${this.sessionPrefix}-${this.nextEditSequence}`;"
+      },
+      "draw": [
+        {
+          "lanes": [
+            {
+              "id": "you",
+              "name": "You",
+              "sub": "keyboard and screen"
+            },
+            {
+              "id": "window",
+              "name": "The window",
+              "sub": "your own copy"
+            },
+            {
+              "id": "authority",
+              "name": "The authority",
+              "sub": "the shared text"
+            },
+            {
+              "id": "disk",
+              "name": "Safe copy",
+              "sub": "on disk"
+            }
+          ],
+          "messages": [
+            {
+              "from": "you",
+              "to": "window",
+              "text": "h"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "put h in my copy"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say h"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add h, on text 0"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say hi"
+            }
+          ]
+        }
+      ],
+      "values": {
+        "onScreen": "say hi",
+        "baseText": "say ",
+        "baseRev": 0,
+        "inFlight": [
+          {
+            "from": 4,
+            "to": 4,
+            "insert": "h"
+          }
+        ],
+        "pending": [
+          [
+            {
+              "from": 5,
+              "to": 5,
+              "insert": "i"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "wire",
+      "part": "To the authority",
+      "title": "Out through a pipe, as one line of text",
+      "words": "The authority is another program. It is reached through a pipe that only programs on this computer can open, never through the network.\n\nIn the app the window cannot open the pipe itself. The main process does it, and only for the calls on [this list](apps/desktop/src/ipc.contract.ts#L64-L72).",
+      "code": {
+        "file": "packages/authority/src/ipc/rpc-client.ts",
+        "line": 153,
+        "endLine": 159,
+        "now": 157,
+        "quote": "      const timer = setTimeout(() => {\n        abandon(new Error(`Authority RPC request timed out: ${method}`));\n      }, longestMs);\n      this.pending.set(id, { resolve, reject, timer });\n      socket.write(`${JSON.stringify({ kind: \"request\", id, method, params })}\\n`);\n    }).finally(() => {\n      signal?.removeEventListener(\"abort\", cancel);"
+      },
+      "draw": [
+        {
+          "lanes": [
+            {
+              "id": "you",
+              "name": "You",
+              "sub": "keyboard and screen"
+            },
+            {
+              "id": "window",
+              "name": "The window",
+              "sub": "your own copy"
+            },
+            {
+              "id": "authority",
+              "name": "The authority",
+              "sub": "the shared text"
+            },
+            {
+              "id": "disk",
+              "name": "Safe copy",
+              "sub": "on disk"
+            }
+          ],
+          "messages": [
+            {
+              "from": "you",
+              "to": "window",
+              "text": "h"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "put h in my copy"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say h"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add h, on text 0"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say hi"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "write one line to the pipe"
+            }
+          ]
+        }
+      ],
+      "values": {
+        "method": "applyRawChanges",
+        "params": {
+          "uri": "file:///somewhere/note.txt",
+          "baseRev": 0,
+          "changes": [
+            {
+              "from": 4,
+              "to": 4,
+              "insert": "h"
+            }
+          ],
+          "clientEditId": "win-b2y23ow0-1-1",
+          "selectionAfter": {
+            "anchor": 5,
+            "head": 5
+          },
+          "groupable": true
+        }
+      }
+    },
+    {
+      "id": "arrived",
+      "part": "To the authority",
+      "title": "The authority checks it before using it",
+      "words": "`decodePayload` checks the shape of what came in. Nothing that arrives from outside is believed.\n\nLook at `actorId`: it is `human`. An agent’s change comes in through **exactly this door**, with `agent:…` instead. That is how an agent can do what you can, and why each has an undo of their own.",
+      "code": {
+        "file": "packages/authority/src/ipc/rpc-server.ts",
+        "line": 58,
+        "endLine": 70,
+        "now": 69,
+        "quote": "\nfunction runAuthorityCall<Method extends AuthorityMethod>(\n  authority: AuthorityService,\n  actorId: ActorId,\n  method: Method,\n  params: unknown,\n  signal: AbortSignal | undefined,\n): unknown {\n  const call: AuthorityCall<AuthorityParams<Method>, AuthorityResult<Method>> = AUTHORITY_API[\n    method\n  ];\n  return call.run(authority, decodePayload(call.params, params), actorId, signal);\n}"
+      },
+      "draw": [
+        {
+          "lanes": [
+            {
+              "id": "you",
+              "name": "You",
+              "sub": "keyboard and screen"
+            },
+            {
+              "id": "window",
+              "name": "The window",
+              "sub": "your own copy"
+            },
+            {
+              "id": "authority",
+              "name": "The authority",
+              "sub": "the shared text"
+            },
+            {
+              "id": "disk",
+              "name": "Safe copy",
+              "sub": "on disk"
+            }
+          ],
+          "messages": [
+            {
+              "from": "you",
+              "to": "window",
+              "text": "h"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "put h in my copy"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say h"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add h, on text 0"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say hi"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "write one line to the pipe"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "is this well formed? who is it?"
+            }
+          ]
+        }
+      ],
+      "values": {
+        "method": "applyRawChanges",
+        "actorId": "human",
+        "params": {
+          "uri": "file:///somewhere/note.txt",
+          "baseRev": 0,
+          "changes": [
+            {
+              "from": 4,
+              "to": 4,
+              "insert": "h"
+            }
+          ],
+          "clientEditId": "win-b2y23ow0-1-1",
+          "selectionAfter": {
+            "anchor": 5,
+            "head": 5
+          },
+          "groupable": true
+        }
+      }
+    },
+    {
+      "id": "shared",
+      "part": "To the authority",
+      "title": "The letter goes into the shared text",
+      "words": "This is the text that counts. `options.baseRev` is the same as `state.rev`, so nobody got in between and the change fits as it is.\n\nHad an agent written something in that moment, the change would first have been moved. That is another walk: *When you and an agent type at the same moment*.",
+      "code": {
+        "file": "packages/authority/src/authority/authority-service.ts",
+        "line": 673,
+        "endLine": 688,
+        "now": 683,
+        "quote": "  applyRawChanges(options: {\n    readonly uri: DocumentUri;\n    readonly actorId: ActorId;\n    readonly baseRev: number;\n    readonly changes: readonly TextChange[];\n    readonly clientEditId?: string | undefined;\n    readonly selectionAfter?: SelectionRange | undefined;\n    readonly groupable?: boolean | undefined;\n  }): BufferEditOutcome {\n    const state = this.requireBuffer(options.uri);\n    const mutated = applyRawChangesToState(state, options);\n    if (mutated.nextState && mutated.commit) {\n      this.commitState(mutated.nextState, mutated.commit);\n    }\n    return mutated.outcome;\n  }"
+      },
+      "draw": [
+        {
+          "lanes": [
+            {
+              "id": "you",
+              "name": "You",
+              "sub": "keyboard and screen"
+            },
+            {
+              "id": "window",
+              "name": "The window",
+              "sub": "your own copy"
+            },
+            {
+              "id": "authority",
+              "name": "The authority",
+              "sub": "the shared text"
+            },
+            {
+              "id": "disk",
+              "name": "Safe copy",
+              "sub": "on disk"
+            }
+          ],
+          "messages": [
+            {
+              "from": "you",
+              "to": "window",
+              "text": "h"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "put h in my copy"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say h"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add h, on text 0"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say hi"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "write one line to the pipe"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "is this well formed? who is it?"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "text 1 is “say h”"
+            }
+          ]
+        }
+      ],
+      "values": {
+        "state.text": "say ",
+        "state.rev": 0,
+        "options.baseRev": 0,
+        "options.changes": [
+          {
+            "from": 4,
+            "to": 4,
+            "insert": "h"
+          }
+        ]
+      },
+      "calls": [
+        {
+          "name": "handleLine",
+          "file": "packages/authority/src/ipc/rpc-server.ts",
+          "line": 251
+        },
+        {
+          "name": "handleAuthenticatedLine",
+          "file": "packages/authority/src/ipc/rpc-server.ts",
+          "line": 119
+        },
+        {
+          "name": "dispatchAuthorityMethod",
+          "file": "packages/authority/src/ipc/rpc-server.ts",
+          "line": 82
+        },
+        {
+          "name": "runAuthorityCall",
+          "file": "packages/authority/src/ipc/rpc-server.ts",
+          "line": 69
+        },
+        {
+          "name": "run",
+          "file": "packages/authority/src/ipc/authority-api.ts",
+          "line": 428
+        },
+        {
+          "name": "applyRawChanges",
+          "file": "packages/authority/src/authority/authority-service.ts",
+          "line": 683
+        }
+      ]
+    },
+    {
+      "id": "safe",
+      "part": "To the authority",
+      "title": "It is written down in case of a crash",
+      "words": "Before anyone is told, the text is put in a small database. If the power goes now, the letter is still there when you start again, although you never saved.\n\nThis is the first change since the file was opened, so the database has nothing to add to yet, and the whole text goes in. For the next letter only the change is written, so typing in a large file stays cheap. Turn on *Every step* and look for [that moment](#step-i-written).",
+      "code": {
+        "file": "packages/authority/src/authority/buffer-file-ops.ts",
+        "line": 104,
+        "endLine": 117,
+        "now": 116,
+        "quote": "  const onlyTextChanged =\n    previous !== undefined &&\n    previous.knownFileText === state.knownFileText &&\n    previous.lineEnding === state.lineEnding &&\n    previous.hasBom === state.hasBom;\n  if (\n    onlyTextChanged &&\n    isDirty(state) &&\n    store.appendRecoveryEdit(state.uri, commit.rev, commit.changes)\n  ) {\n    return;\n  }\n  persistDocumentRecovery(store, state);\n}"
+      },
+      "draw": [
+        {
+          "lanes": [
+            {
+              "id": "you",
+              "name": "You",
+              "sub": "keyboard and screen"
+            },
+            {
+              "id": "window",
+              "name": "The window",
+              "sub": "your own copy"
+            },
+            {
+              "id": "authority",
+              "name": "The authority",
+              "sub": "the shared text"
+            },
+            {
+              "id": "disk",
+              "name": "Safe copy",
+              "sub": "on disk"
+            }
+          ],
+          "messages": [
+            {
+              "from": "you",
+              "to": "window",
+              "text": "h"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "put h in my copy"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say h"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add h, on text 0"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say hi"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "write one line to the pipe"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "is this well formed? who is it?"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "text 1 is “say h”"
+            },
+            {
+              "from": "authority",
+              "to": "disk",
+              "text": "text 1: say h"
+            }
+          ]
+        }
+      ],
+      "values": {
+        "state.text": "say h",
+        "commit.rev": 1
+      },
+      "calls": [
+        {
+          "name": "handleLine",
+          "file": "packages/authority/src/ipc/rpc-server.ts",
+          "line": 251
+        },
+        {
+          "name": "handleAuthenticatedLine",
+          "file": "packages/authority/src/ipc/rpc-server.ts",
+          "line": 119
+        },
+        {
+          "name": "dispatchAuthorityMethod",
+          "file": "packages/authority/src/ipc/rpc-server.ts",
+          "line": 82
+        },
+        {
+          "name": "runAuthorityCall",
+          "file": "packages/authority/src/ipc/rpc-server.ts",
+          "line": 69
+        },
+        {
+          "name": "run",
+          "file": "packages/authority/src/ipc/authority-api.ts",
+          "line": 428
+        },
+        {
+          "name": "applyRawChanges",
+          "file": "packages/authority/src/authority/authority-service.ts",
+          "line": 685
+        },
+        {
+          "name": "commitState",
+          "file": "packages/authority/src/authority/authority-service.ts",
+          "line": 971
+        },
+        {
+          "name": "persistCommitForRecovery",
+          "file": "packages/authority/src/authority/buffer-file-ops.ts",
+          "line": 116
+        }
+      ]
+    },
+    {
+      "id": "told",
+      "part": "Back again",
+      "title": "Everyone is told",
+      "words": "Not only the window that typed: anyone who listens hears that the text is now number 1. The event also says whether the file has unsaved text, so the window never has to work that out for itself.",
+      "code": {
+        "file": "packages/authority/src/authority/authority-service.ts",
+        "line": 1038,
+        "endLine": 1042,
+        "now": 1040,
+        "quote": "  private emit(event: AuthorityEvent): void {\n    for (const listener of this.subscribers) {\n      listener(event);\n    }\n  }"
+      },
+      "draw": [
+        {
+          "lanes": [
+            {
+              "id": "you",
+              "name": "You",
+              "sub": "keyboard and screen"
+            },
+            {
+              "id": "window",
+              "name": "The window",
+              "sub": "your own copy"
+            },
+            {
+              "id": "authority",
+              "name": "The authority",
+              "sub": "the shared text"
+            },
+            {
+              "id": "disk",
+              "name": "Safe copy",
+              "sub": "on disk"
+            }
+          ],
+          "messages": [
+            {
+              "from": "you",
+              "to": "window",
+              "text": "h"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "put h in my copy"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say h"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add h, on text 0"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say hi"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "write one line to the pipe"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "is this well formed? who is it?"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "text 1 is “say h”"
+            },
+            {
+              "from": "authority",
+              "to": "disk",
+              "text": "text 1: say h"
+            },
+            {
+              "from": "authority",
+              "to": "window",
+              "text": "text 1: h was added"
+            }
+          ]
+        }
+      ],
+      "values": {
+        "event.kind": "buffer_committed",
+        "event.rev": 1,
+        "event.clientEditId": "win-b2y23ow0-1-1",
+        "event.dirty": true,
+        "listeners": 1
+      },
+      "calls": [
+        {
+          "name": "handleLine",
+          "file": "packages/authority/src/ipc/rpc-server.ts",
+          "line": 251
+        },
+        {
+          "name": "handleAuthenticatedLine",
+          "file": "packages/authority/src/ipc/rpc-server.ts",
+          "line": 119
+        },
+        {
+          "name": "dispatchAuthorityMethod",
+          "file": "packages/authority/src/ipc/rpc-server.ts",
+          "line": 82
+        },
+        {
+          "name": "runAuthorityCall",
+          "file": "packages/authority/src/ipc/rpc-server.ts",
+          "line": 69
+        },
+        {
+          "name": "run",
+          "file": "packages/authority/src/ipc/authority-api.ts",
+          "line": 428
+        },
+        {
+          "name": "applyRawChanges",
+          "file": "packages/authority/src/authority/authority-service.ts",
+          "line": 685
+        },
+        {
+          "name": "commitState",
+          "file": "packages/authority/src/authority/authority-service.ts",
+          "line": 978
+        },
+        {
+          "name": "emit",
+          "file": "packages/authority/src/authority/authority-service.ts",
+          "line": 1040
+        }
+      ]
+    },
+    {
+      "id": "own-letter",
+      "part": "Back again",
+      "title": "The window knows its own letter",
+      "words": "`clientEditId` is the mark the window put on the change when it sent it. So the letter is not put in a second time. The window only learns: *your h is in*. The text on the screen stays as it was, and so does the cursor.\n\n`isNews` is true here, and still nothing is added: it only says that the number is newer than the one the window had.\n\n`baseText` catches up with the authority. The `i` is still only yours.",
+      "code": {
+        "file": "packages/core/src/sync/optimistic-replica.ts",
+        "line": 182,
+        "endLine": 200,
+        "now": 188,
+        "quote": "  const nextBaseText = replica.baseText.apply(commit.changeSet);\n  if (\n    replica.inFlight !== undefined &&\n    commit.clientEditId !== undefined &&\n    replica.inFlight.clientEditId === commit.clientEditId\n  ) {\n    const nextDisplay = applyPendingEdits(nextBaseText, replica.pending);\n    return {\n      replica: {\n        baseRev: commit.rev,\n        baseText: nextBaseText,\n        displayText: nextDisplay,\n        inFlight: undefined,\n        pending: replica.pending,\n        selection: clampSelection(replica.selection, nextDisplay.length),\n      },\n      displayChange: undefined,\n    };\n  }"
+      },
+      "draw": [
+        {
+          "lanes": [
+            {
+              "id": "you",
+              "name": "You",
+              "sub": "keyboard and screen"
+            },
+            {
+              "id": "window",
+              "name": "The window",
+              "sub": "your own copy"
+            },
+            {
+              "id": "authority",
+              "name": "The authority",
+              "sub": "the shared text"
+            },
+            {
+              "id": "disk",
+              "name": "Safe copy",
+              "sub": "on disk"
+            }
+          ],
+          "messages": [
+            {
+              "from": "you",
+              "to": "window",
+              "text": "h"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "put h in my copy"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say h"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add h, on text 0"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say hi"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "write one line to the pipe"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "is this well formed? who is it?"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "text 1 is “say h”"
+            },
+            {
+              "from": "authority",
+              "to": "disk",
+              "text": "text 1: say h"
+            },
+            {
+              "from": "authority",
+              "to": "window",
+              "text": "text 1: h was added"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "that one is mine, done"
+            }
+          ]
+        }
+      ],
+      "values": {
+        "event.rev": 1,
+        "event.clientEditId": "win-b2y23ow0-1-1",
+        "isNews": true,
+        "onScreen": "say hi",
+        "nextBaseText": "say h",
+        "commit.rev": 1,
+        "pending": [
+          [
+            {
+              "from": 5,
+              "to": 5,
+              "insert": "i"
+            }
+          ]
+        ]
+      },
+      "calls": [
+        {
+          "name": "handleIncomingLine",
+          "file": "packages/authority/src/ipc/rpc-client.ts",
+          "line": 220
+        },
+        {
+          "name": "handleAuthenticatedMessage",
+          "file": "packages/authority/src/ipc/rpc-client.ts",
+          "line": 277
+        },
+        {
+          "name": "handleAuthorityEvent",
+          "file": "apps/desktop/src/renderer/session/desktop-session.ts",
+          "line": 244
+        },
+        {
+          "name": "handleEvent",
+          "file": "apps/desktop/src/renderer/session/open-file.ts",
+          "line": 183
+        },
+        {
+          "name": "applyEvent",
+          "file": "apps/desktop/src/renderer/session/open-file.ts",
+          "line": 189
+        },
+        {
+          "name": "receiveCommit",
+          "file": "apps/desktop/src/renderer/session/open-file.ts",
+          "line": 278
+        },
+        {
+          "name": "receiveCommit",
+          "file": "simulation/window/headless-window.ts",
+          "line": 75
+        },
+        {
+          "name": "receiveAuthorityCommit",
+          "file": "packages/editor-view/src/editor-controller.ts",
+          "line": 328
+        },
+        {
+          "name": "applyCommitNow",
+          "file": "packages/editor-view/src/editor-controller.ts",
+          "line": 378
+        },
+        {
+          "name": "reconcileCommit",
+          "file": "packages/core/src/sync/optimistic-replica.ts",
+          "line": 188
+        }
+      ]
+    },
+    {
+      "id": "next-one",
+      "part": "Back again",
+      "title": "Now the i may go",
+      "words": "The way is free, so what waited in `pending` is sent, on top of text 1. The same round again.",
+      "code": {
+        "file": "packages/editor-view/src/editor-controller.ts",
+        "line": 390,
+        "endLine": 404,
+        "now": 402,
+        "quote": "    if (\n      this.composing ||\n      this.inFlightAction !== undefined ||\n      this.replica.inFlight !== undefined\n    ) {\n      return;\n    }\n    const clientEditId = `${this.sessionPrefix}-${this.nextEditSequence}`;\n    const taken = takeOutboundReplicaEdit(this.replica, clientEditId);\n    if (taken.outbound) {\n      this.nextEditSequence++;\n      this.replica = taken.replica;\n      this.onSendEdit(taken.outbound);\n      return;\n    }"
+      },
+      "draw": [
+        {
+          "lanes": [
+            {
+              "id": "you",
+              "name": "You",
+              "sub": "keyboard and screen"
+            },
+            {
+              "id": "window",
+              "name": "The window",
+              "sub": "your own copy"
+            },
+            {
+              "id": "authority",
+              "name": "The authority",
+              "sub": "the shared text"
+            },
+            {
+              "id": "disk",
+              "name": "Safe copy",
+              "sub": "on disk"
+            }
+          ],
+          "messages": [
+            {
+              "from": "you",
+              "to": "window",
+              "text": "h"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "put h in my copy"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say h"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add h, on text 0"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say hi"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "write one line to the pipe"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "is this well formed? who is it?"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "text 1 is “say h”"
+            },
+            {
+              "from": "authority",
+              "to": "disk",
+              "text": "text 1: say h"
+            },
+            {
+              "from": "authority",
+              "to": "window",
+              "text": "text 1: h was added"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "that one is mine, done"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add i, on text 1"
+            }
+          ]
+        }
+      ],
+      "values": {
+        "taken.outbound": {
+          "clientEditId": "win-b2y23ow0-1-2",
+          "baseRev": 1,
+          "changes": [
+            {
+              "from": 5,
+              "to": 5,
+              "insert": "i"
+            }
+          ]
+        },
+        "onScreen": "say hi",
+        "baseText": "say h",
+        "baseRev": 1,
+        "inFlight": [
+          {
+            "from": 5,
+            "to": 5,
+            "insert": "i"
+          }
+        ],
+        "pending": []
+      }
+    },
+    {
+      "id": "i-wire",
+      "part": "Back again",
+      "title": "Through the pipe again",
+      "words": "The same as for the h.",
+      "small": true,
+      "code": {
+        "file": "packages/authority/src/ipc/rpc-client.ts",
+        "line": 153,
+        "endLine": 159,
+        "now": 157,
+        "quote": "      const timer = setTimeout(() => {\n        abandon(new Error(`Authority RPC request timed out: ${method}`));\n      }, longestMs);\n      this.pending.set(id, { resolve, reject, timer });\n      socket.write(`${JSON.stringify({ kind: \"request\", id, method, params })}\\n`);\n    }).finally(() => {\n      signal?.removeEventListener(\"abort\", cancel);"
+      },
+      "draw": [
+        {
+          "lanes": [
+            {
+              "id": "you",
+              "name": "You",
+              "sub": "keyboard and screen"
+            },
+            {
+              "id": "window",
+              "name": "The window",
+              "sub": "your own copy"
+            },
+            {
+              "id": "authority",
+              "name": "The authority",
+              "sub": "the shared text"
+            },
+            {
+              "id": "disk",
+              "name": "Safe copy",
+              "sub": "on disk"
+            }
+          ],
+          "messages": [
+            {
+              "from": "you",
+              "to": "window",
+              "text": "h"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "put h in my copy"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say h"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add h, on text 0"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say hi"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "write one line to the pipe"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "is this well formed? who is it?"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "text 1 is “say h”"
+            },
+            {
+              "from": "authority",
+              "to": "disk",
+              "text": "text 1: say h"
+            },
+            {
+              "from": "authority",
+              "to": "window",
+              "text": "text 1: h was added"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "that one is mine, done"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add i, on text 1"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "write one line to the pipe"
+            }
+          ]
+        }
+      ],
+      "values": {
+        "method": "applyRawChanges",
+        "params": {
+          "uri": "file:///somewhere/note.txt",
+          "baseRev": 1,
+          "changes": [
+            {
+              "from": 5,
+              "to": 5,
+              "insert": "i"
+            }
+          ],
+          "clientEditId": "win-b2y23ow0-1-2",
+          "selectionAfter": {
+            "anchor": 6,
+            "head": 6
+          },
+          "groupable": true
+        }
+      }
+    },
+    {
+      "id": "i-arrived",
+      "part": "Back again",
+      "title": "Checked again",
+      "words": "The same as for the h.",
+      "small": true,
+      "code": {
+        "file": "packages/authority/src/ipc/rpc-server.ts",
+        "line": 65,
+        "endLine": 71,
+        "now": 69,
+        "quote": "): unknown {\n  const call: AuthorityCall<AuthorityParams<Method>, AuthorityResult<Method>> = AUTHORITY_API[\n    method\n  ];\n  return call.run(authority, decodePayload(call.params, params), actorId, signal);\n}\n"
+      },
+      "draw": [
+        {
+          "lanes": [
+            {
+              "id": "you",
+              "name": "You",
+              "sub": "keyboard and screen"
+            },
+            {
+              "id": "window",
+              "name": "The window",
+              "sub": "your own copy"
+            },
+            {
+              "id": "authority",
+              "name": "The authority",
+              "sub": "the shared text"
+            },
+            {
+              "id": "disk",
+              "name": "Safe copy",
+              "sub": "on disk"
+            }
+          ],
+          "messages": [
+            {
+              "from": "you",
+              "to": "window",
+              "text": "h"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "put h in my copy"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say h"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add h, on text 0"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say hi"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "write one line to the pipe"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "is this well formed? who is it?"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "text 1 is “say h”"
+            },
+            {
+              "from": "authority",
+              "to": "disk",
+              "text": "text 1: say h"
+            },
+            {
+              "from": "authority",
+              "to": "window",
+              "text": "text 1: h was added"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "that one is mine, done"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add i, on text 1"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "write one line to the pipe"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "well formed, and from you"
+            }
+          ]
+        }
+      ],
+      "values": {
+        "method": "applyRawChanges",
+        "actorId": "human",
+        "params": {
+          "uri": "file:///somewhere/note.txt",
+          "baseRev": 1,
+          "changes": [
+            {
+              "from": 5,
+              "to": 5,
+              "insert": "i"
+            }
+          ],
+          "clientEditId": "win-b2y23ow0-1-2",
+          "selectionAfter": {
+            "anchor": 6,
+            "head": 6
+          },
+          "groupable": true
+        }
+      }
+    },
+    {
+      "id": "i-applied",
+      "part": "Back again",
+      "title": "Into the shared text",
+      "words": "The same as for the h.",
+      "small": true,
+      "code": {
+        "file": "packages/authority/src/authority/authority-service.ts",
+        "line": 679,
+        "endLine": 685,
+        "now": 683,
+        "quote": "    readonly selectionAfter?: SelectionRange | undefined;\n    readonly groupable?: boolean | undefined;\n  }): BufferEditOutcome {\n    const state = this.requireBuffer(options.uri);\n    const mutated = applyRawChangesToState(state, options);\n    if (mutated.nextState && mutated.commit) {\n      this.commitState(mutated.nextState, mutated.commit);"
+      },
+      "draw": [
+        {
+          "lanes": [
+            {
+              "id": "you",
+              "name": "You",
+              "sub": "keyboard and screen"
+            },
+            {
+              "id": "window",
+              "name": "The window",
+              "sub": "your own copy"
+            },
+            {
+              "id": "authority",
+              "name": "The authority",
+              "sub": "the shared text"
+            },
+            {
+              "id": "disk",
+              "name": "Safe copy",
+              "sub": "on disk"
+            }
+          ],
+          "messages": [
+            {
+              "from": "you",
+              "to": "window",
+              "text": "h"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "put h in my copy"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say h"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add h, on text 0"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say hi"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "write one line to the pipe"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "is this well formed? who is it?"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "text 1 is “say h”"
+            },
+            {
+              "from": "authority",
+              "to": "disk",
+              "text": "text 1: say h"
+            },
+            {
+              "from": "authority",
+              "to": "window",
+              "text": "text 1: h was added"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "that one is mine, done"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add i, on text 1"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "write one line to the pipe"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "well formed, and from you"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "text 2 is “say hi”"
+            }
+          ]
+        }
+      ],
+      "values": {
+        "state.text": "say h",
+        "state.rev": 1,
+        "options.baseRev": 1,
+        "options.changes": [
+          {
+            "from": 5,
+            "to": 5,
+            "insert": "i"
+          }
+        ]
+      }
+    },
+    {
+      "id": "i-written",
+      "part": "Back again",
+      "title": "Only the change is written now",
+      "words": "The database already has text 1, so the letter is enough.",
+      "small": true,
+      "code": {
+        "file": "packages/authority/src/persistence/recovery-store.ts",
+        "line": 67,
+        "endLine": 73,
+        "now": 71,
+        "quote": "      return false;\n    }\n    this.database.sqlite\n      .prepare(\"INSERT INTO recovery_edits (uri, rev, changes) VALUES (:uri, :rev, :changes)\")\n      .run({ uri, rev, changes: JSON.stringify(changes) });\n    this.lastRecordedRevs.set(uri, rev);\n    return true;"
+      },
+      "draw": [
+        {
+          "lanes": [
+            {
+              "id": "you",
+              "name": "You",
+              "sub": "keyboard and screen"
+            },
+            {
+              "id": "window",
+              "name": "The window",
+              "sub": "your own copy"
+            },
+            {
+              "id": "authority",
+              "name": "The authority",
+              "sub": "the shared text"
+            },
+            {
+              "id": "disk",
+              "name": "Safe copy",
+              "sub": "on disk"
+            }
+          ],
+          "messages": [
+            {
+              "from": "you",
+              "to": "window",
+              "text": "h"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "put h in my copy"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say h"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add h, on text 0"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say hi"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "write one line to the pipe"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "is this well formed? who is it?"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "text 1 is “say h”"
+            },
+            {
+              "from": "authority",
+              "to": "disk",
+              "text": "text 1: say h"
+            },
+            {
+              "from": "authority",
+              "to": "window",
+              "text": "text 1: h was added"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "that one is mine, done"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add i, on text 1"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "write one line to the pipe"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "well formed, and from you"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "text 2 is “say hi”"
+            },
+            {
+              "from": "authority",
+              "to": "disk",
+              "text": "text 2: add i"
+            }
+          ]
+        }
+      ],
+      "values": {
+        "rev": 2,
+        "changes": [
+          {
+            "from": 5,
+            "to": 5,
+            "insert": "i"
+          }
+        ]
+      }
+    },
+    {
+      "id": "i-told",
+      "part": "Back again",
+      "title": "Everyone is told",
+      "words": "The same as for the h.",
+      "small": true,
+      "code": {
+        "file": "packages/authority/src/authority/authority-service.ts",
+        "line": 1036,
+        "endLine": 1042,
+        "now": 1040,
+        "quote": "  }\n\n  private emit(event: AuthorityEvent): void {\n    for (const listener of this.subscribers) {\n      listener(event);\n    }\n  }"
+      },
+      "draw": [
+        {
+          "lanes": [
+            {
+              "id": "you",
+              "name": "You",
+              "sub": "keyboard and screen"
+            },
+            {
+              "id": "window",
+              "name": "The window",
+              "sub": "your own copy"
+            },
+            {
+              "id": "authority",
+              "name": "The authority",
+              "sub": "the shared text"
+            },
+            {
+              "id": "disk",
+              "name": "Safe copy",
+              "sub": "on disk"
+            }
+          ],
+          "messages": [
+            {
+              "from": "you",
+              "to": "window",
+              "text": "h"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "put h in my copy"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say h"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add h, on text 0"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say hi"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "write one line to the pipe"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "is this well formed? who is it?"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "text 1 is “say h”"
+            },
+            {
+              "from": "authority",
+              "to": "disk",
+              "text": "text 1: say h"
+            },
+            {
+              "from": "authority",
+              "to": "window",
+              "text": "text 1: h was added"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "that one is mine, done"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add i, on text 1"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "write one line to the pipe"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "well formed, and from you"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "text 2 is “say hi”"
+            },
+            {
+              "from": "authority",
+              "to": "disk",
+              "text": "text 2: add i"
+            },
+            {
+              "from": "authority",
+              "to": "window",
+              "text": "text 2: i was added"
+            }
+          ]
+        }
+      ],
+      "values": {
+        "event.kind": "buffer_committed",
+        "event.rev": 2,
+        "event.clientEditId": "win-b2y23ow0-1-2",
+        "event.dirty": true,
+        "listeners": 1
+      }
+    },
+    {
+      "id": "agree",
+      "part": "Back again",
+      "title": "Both have the same text",
+      "words": "Nothing is in flight and nothing is pending. Your copy and the shared text are the same again.\n\nIt took two rounds and you noticed none of them: the letters were on the screen from the first step. **Your screen is always ahead, and the authority is always right.**",
+      "code": {
+        "file": "packages/core/src/sync/optimistic-replica.ts",
+        "line": 182,
+        "endLine": 200,
+        "now": 188,
+        "quote": "  const nextBaseText = replica.baseText.apply(commit.changeSet);\n  if (\n    replica.inFlight !== undefined &&\n    commit.clientEditId !== undefined &&\n    replica.inFlight.clientEditId === commit.clientEditId\n  ) {\n    const nextDisplay = applyPendingEdits(nextBaseText, replica.pending);\n    return {\n      replica: {\n        baseRev: commit.rev,\n        baseText: nextBaseText,\n        displayText: nextDisplay,\n        inFlight: undefined,\n        pending: replica.pending,\n        selection: clampSelection(replica.selection, nextDisplay.length),\n      },\n      displayChange: undefined,\n    };\n  }"
+      },
+      "draw": [
+        {
+          "lanes": [
+            {
+              "id": "you",
+              "name": "You",
+              "sub": "keyboard and screen"
+            },
+            {
+              "id": "window",
+              "name": "The window",
+              "sub": "your own copy"
+            },
+            {
+              "id": "authority",
+              "name": "The authority",
+              "sub": "the shared text"
+            },
+            {
+              "id": "disk",
+              "name": "Safe copy",
+              "sub": "on disk"
+            }
+          ],
+          "messages": [
+            {
+              "from": "you",
+              "to": "window",
+              "text": "h"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "put h in my copy"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say h"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add h, on text 0"
+            },
+            {
+              "from": "window",
+              "to": "you",
+              "text": "say hi"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "write one line to the pipe"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "is this well formed? who is it?"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "text 1 is “say h”"
+            },
+            {
+              "from": "authority",
+              "to": "disk",
+              "text": "text 1: say h"
+            },
+            {
+              "from": "authority",
+              "to": "window",
+              "text": "text 1: h was added"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "that one is mine, done"
+            },
+            {
+              "from": "window",
+              "to": "authority",
+              "text": "add i, on text 1"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "write one line to the pipe"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "well formed, and from you"
+            },
+            {
+              "from": "authority",
+              "to": "authority",
+              "text": "text 2 is “say hi”"
+            },
+            {
+              "from": "authority",
+              "to": "disk",
+              "text": "text 2: add i"
+            },
+            {
+              "from": "authority",
+              "to": "window",
+              "text": "text 2: i was added"
+            },
+            {
+              "from": "window",
+              "to": "window",
+              "text": "same text again"
+            }
+          ]
+        }
+      ],
+      "values": {
+        "nextBaseText": "say hi",
+        "commit.rev": 2,
+        "onScreen": "say hi",
+        "pending": []
+      }
+    }
+  ]
+}

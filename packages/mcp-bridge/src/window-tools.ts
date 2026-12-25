@@ -22,6 +22,7 @@ const WindowActTool = Tool.make("window_act", {
     "share_window: how much of the window the left one of two files gets, from 0.1 to 0.9.",
     "put_away: take a file out of the window and into the stash.",
     "move_in_stash: place a file after another one in the stash, or first when after is null.",
+    "walk: go to a step of a walk (see walk_show) by its id, turn its small steps on or off with everyStep, and watch or stopWatching a value such as replica.pending.length.",
     "undo_arranging: take back the last move, change of share or close.",
     "stash: open the stash over the whole window, or go back down. words shows only the files whose name or folder has them.",
     "close_up: let the preview of a Markdown or HTML file, or a picture, fill the window for a while, whatever view the file is in; null uri goes back. zoom (1 to 8) enlarges it further, and middle says which part of what shows at zoom 1 comes to the middle, as x and y from 0 to 1.",

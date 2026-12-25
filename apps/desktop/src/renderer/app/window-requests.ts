@@ -1,10 +1,12 @@
 import type { WindowAction, WindowOutcome, WindowRequest } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
-import { fileNameOf, hasNoText } from "../shared/file-names.ts";
+import type { PictureArea } from "../../ipc.contract.ts";
 import { boxAround, type TextGrid } from "../glass/mark-geometry.ts";
+import { fileNameOf, hasNoText, possibleView } from "../shared/file-names.ts";
 import { MOST_SHOWN, sheetAt, stashOf } from "../sheets/arrangement.ts";
 import { leaveCloseUp, showCloseUp } from "./close-up.ts";
 import type { DeskWindow } from "./desk-window.ts";
+import { lookAtWalk, runWalkAction } from "./walk-requests.ts";
 
 const LONGEST_WAIT_FOR_DRAWING_MS = 4_000;
 const NOT_DRAWING =
@@ -161,11 +163,15 @@ const RUNNERS: ActionRunners = {
   close,
   change_view: (desk, { uri, view }) => {
     requireSheet(desk, uri);
+    if (possibleView(uri, view) !== view) {
+      throw new Error(`${uri} is a walk. The window only shows its preview.`);
+    }
     desk.changeView(uri, view);
   },
   share_window: shareWindow,
   put_away: putAway,
   move_in_stash: moveInStash,
+  walk: runWalkAction,
   undo_arranging: (desk) => desk.undoArranging(),
   stash,
   close_up: (desk, { uri, zoom = 1, middle }) => {
@@ -225,12 +231,22 @@ function afterTooLongWithoutDrawing(): Promise<never> {
   });
 }
 
-async function takePicture(desk: DeskWindow): Promise<WindowOutcome> {
+async function takePicture(desk: DeskWindow, area: PictureArea): Promise<string> {
   await Promise.race([desk.stage.whenStill(), afterTooLongWithoutDrawing()]);
-  const [picturePath] = await desk.bridge.takePictures({
-    areas: [{ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }],
-  });
-  return { picturePath };
+  const [picturePath] = await desk.bridge.takePictures({ areas: [area] });
+  if (picturePath === undefined) {
+    throw new Error(NOT_DRAWING);
+  }
+  return picturePath;
+}
+
+function wholeWindow(): PictureArea {
+  return { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
+}
+
+function besideFileList(): PictureArea {
+  const desk = document.querySelector("[data-desk]")?.getBoundingClientRect();
+  return desk ? { x: desk.x, y: desk.y, width: desk.width, height: desk.height } : wholeWindow();
 }
 
 export async function runWindowRequest(
@@ -238,7 +254,10 @@ export async function runWindowRequest(
   request: WindowRequest,
 ): Promise<WindowOutcome> {
   if (request.kind === "take_picture") {
-    return takePicture(desk);
+    return { picturePath: await takePicture(desk, wholeWindow()) };
+  }
+  if (request.kind === "look_at_walk") {
+    return lookAtWalk(desk, request.walk, () => takePicture(desk, besideFileList()));
   }
   if (request.kind === "show_in_file_list") {
     await desk.showInFileList(request.place);

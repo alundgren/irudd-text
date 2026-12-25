@@ -56,6 +56,7 @@ export interface GlassOptions {
   readonly folderId: () => string | null;
   readonly onMarksChanged: () => void;
   readonly areasToPicture: (uris: ReadonlySet<DocumentUri>) => Promise<readonly PictureArea[]>;
+  readonly about: (marks: readonly Mark[]) => string | undefined;
   readonly reportProblem: (problem: string) => void;
 }
 
@@ -208,22 +209,43 @@ export class Glass {
         message: message.trim(),
         marks: drafts,
         picturePaths,
+        about: this.options.about(drafts),
       });
       const left = this.state.get();
       this.state.patch({
         drafts: left.drafts.filter((mark) => !chosenIds.has(mark.markId)),
         message: left.message === message ? "" : left.message,
         isWritingToAgent: false,
-        questions: [
-          ...left.questions.filter((other) => other.questionId !== question.questionId),
-          left.questions.find((other) => other.questionId === question.questionId) ?? question,
-        ],
       });
+      this.asked(question);
       this.options.onMarksChanged();
     } catch (error) {
       this.options.reportProblem(error instanceof Error ? error.message : String(error));
     } finally {
       this.state.patch({ isSending: false });
+    }
+  }
+
+  async ask(message: string): Promise<void> {
+    try {
+      this.asked(
+        await this.options.bridge.askQuestion({
+          folderId: this.options.folderId(),
+          message,
+          marks: [],
+          picturePaths: [],
+          about: this.options.about([]),
+        }),
+      );
+    } catch (error) {
+      this.options.reportProblem(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  private asked(question: Question): void {
+    const { questions } = this.state.get();
+    if (!questions.some(({ questionId }) => questionId === question.questionId)) {
+      this.state.patch({ questions: [...questions, question] });
     }
   }
 

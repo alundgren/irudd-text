@@ -1,0 +1,1793 @@
+{
+  "root": "../../..",
+  "title": "When you and an agent type at the same moment",
+  "recorded": {
+    "script": "node spikes/explain/two-at-once.ts, which runs spikes/explain/runs/two-at-once.ts",
+    "commit": "f015861"
+  },
+  "steps": [
+    {
+      "id": "start",
+      "part": "The problem",
+      "title": "Two changes to the same text, at the same moment",
+      "words": "You write “black cat” where it said “cat”. In the same instant an agent changes “the” to “A”. Neither of you has seen what the other did.\n\nYour own letters show at once, without asking anyone. That is why typing never feels slow, and also why there is something to sort out now: **your screen and the shared text have gone different ways.**",
+      "code": {
+        "file": "packages/core/src/sync/optimistic-replica.ts",
+        "line": 169,
+        "endLine": 182,
+        "quote": "export function reconcileCommit(\n  replica: OptimisticReplica,\n  commit: Pick<RevisionCommit, \"rev\" | \"clientEditId\" | \"changeSet\">,\n): ReconciledCommit {\n  if (commit.rev <= replica.baseRev) {\n    return { replica, displayChange: undefined };\n  }\n  if (commit.rev !== replica.baseRev + 1) {\n    throw new RangeError(\n      `Authority revision gap: expected ${replica.baseRev + 1}, received ${commit.rev}.`,\n    );\n  }\n\n  const nextBaseText = replica.baseText.apply(commit.changeSet);"
+      },
+      "draw": [
+        {
+          "rows": [
+            {
+              "name": "Both started at",
+              "parts": [
+                {
+                  "id": "a",
+                  "text": "the cat sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "You",
+              "parts": [
+                {
+                  "id": "y0",
+                  "text": "the ",
+                  "tone": "plain"
+                },
+                {
+                  "id": "y1",
+                  "text": "cat",
+                  "tone": "gone"
+                },
+                {
+                  "id": "y2",
+                  "text": "black cat",
+                  "tone": "you"
+                },
+                {
+                  "id": "y3",
+                  "text": " sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "The agent",
+              "parts": [
+                {
+                  "id": "g0",
+                  "text": "the",
+                  "tone": "gone"
+                },
+                {
+                  "id": "g1",
+                  "text": "A",
+                  "tone": "agent"
+                },
+                {
+                  "id": "g2",
+                  "text": " cat sat",
+                  "tone": "plain"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "values": {
+        "replica.baseText": "the cat sat",
+        "replica.displayText": "the black cat sat",
+        "replica.inFlight": [
+          {
+            "from": 4,
+            "to": 7,
+            "insert": "black cat"
+          }
+        ],
+        "nextBaseText": "A cat sat",
+        "commit.rev": 2,
+        "commit.changes": [
+          {
+            "from": 0,
+            "to": 3,
+            "insert": "A"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wrong",
+      "part": "The problem",
+      "title": "Doing your change as you wrote it would ruin the text",
+      "words": "Your change says: *replace letters 4 to 7*. That was the word “cat” in the old text. But the agent’s “A” is two letters shorter than “the”, so letters 4 to 7 are now something else.\n\nThis row is what you would get. The app never does it: your change has to be **moved** first, so that it means the same thing in the new text.",
+      "code": {
+        "file": "packages/core/src/sync/optimistic-replica.ts",
+        "line": 202,
+        "endLine": 213,
+        "now": 207,
+        "quote": "  let incoming = commit.changeSet;\n  let nextInFlight = replica.inFlight;\n  let nextDisplay = nextBaseText;\n\n  if (nextInFlight !== undefined) {\n    const mappedInFlight = nextInFlight.changeSet.map(incoming, 1);\n    incoming = incoming.map(nextInFlight.changeSet, -1);\n    nextInFlight = {\n      ...nextInFlight,\n      changeSet: mappedInFlight,\n    };\n    nextDisplay = nextDisplay.apply(mappedInFlight);"
+      },
+      "draw": [
+        {
+          "rows": [
+            {
+              "name": "After the agent",
+              "parts": [
+                {
+                  "id": "all",
+                  "text": "A cat sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "Letters 4 to 7",
+              "parts": [
+                {
+                  "id": "a",
+                  "text": "A ca",
+                  "tone": "faint"
+                },
+                {
+                  "id": "b",
+                  "text": "t s",
+                  "tone": "lit"
+                },
+                {
+                  "id": "c",
+                  "text": "at",
+                  "tone": "faint"
+                }
+              ]
+            },
+            {
+              "name": "Ruined",
+              "parts": [
+                {
+                  "id": "all",
+                  "text": "A cablack catat",
+                  "tone": "gone"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lists",
+      "part": "Moving your change",
+      "title": "A change is a list that covers the whole text",
+      "words": "Each change is written as a row of parts from the first letter to the last: *leave this alone*, *take this away*, *add this*. Now both can be read side by side, from left to right, like two people reading the same line with a finger each.\n\nThe third row is what comes out: your change, as it should be in the text that has the agent’s change in it.",
+      "code": {
+        "file": "packages/core/src/text/operations.ts",
+        "line": 179,
+        "endLine": 186,
+        "quote": "export function mapOperationLists(\n  targetOperations: readonly EditOperation[],\n  otherOperations: readonly EditOperation[],\n  bias: MapBias,\n): readonly EditOperation[] {\n  const builder = new OperationBuilder();\n  const targetCursor: CursorState = { index: 0, offset: 0 };\n  const otherCursor: CursorState = { index: 0, offset: 0 };"
+      },
+      "draw": [
+        {
+          "rows": [
+            {
+              "name": "Your change",
+              "parts": [
+                {
+                  "id": "t0",
+                  "text": "the ",
+                  "tone": "plain"
+                },
+                {
+                  "id": "t1",
+                  "text": "cat",
+                  "tone": "gone"
+                },
+                {
+                  "id": "t2",
+                  "text": "black cat",
+                  "tone": "you"
+                },
+                {
+                  "id": "t3",
+                  "text": " sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "The agent’s",
+              "parts": [
+                {
+                  "id": "o0",
+                  "text": "the",
+                  "tone": "gone"
+                },
+                {
+                  "id": "o1",
+                  "text": "A",
+                  "tone": "agent"
+                },
+                {
+                  "id": "o2",
+                  "text": " cat sat",
+                  "tone": "plain"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "values": {
+        "targetOperations": [
+          {
+            "kind": "retain",
+            "length": 4
+          },
+          {
+            "kind": "delete",
+            "length": 3
+          },
+          {
+            "kind": "insert",
+            "text": "black cat"
+          },
+          {
+            "kind": "retain",
+            "length": 4
+          }
+        ],
+        "otherOperations": [
+          {
+            "kind": "delete",
+            "length": 3
+          },
+          {
+            "kind": "insert",
+            "text": "A"
+          },
+          {
+            "kind": "retain",
+            "length": 8
+          }
+        ]
+      }
+    },
+    {
+      "id": "yours-1",
+      "part": "Moving your change",
+      "title": "“the” is already gone",
+      "words": "The other change has already taken this away. There is nothing left to leave alone or to take away, so **nothing is written**. If both had removed the same word, this is where it would have been removed once instead of twice.",
+      "code": {
+        "file": "packages/core/src/text/operations.ts",
+        "line": 202,
+        "endLine": 209,
+        "now": 208,
+        "quote": "    const take = Math.min(target.length - targetCursor.offset, other.length - otherCursor.offset);\n    if (other.kind === \"retain\") {\n      if (target.kind === \"retain\") builder.retain(take);\n      else builder.delete(take);\n    }\n\n    advanceCursor(targetCursor, take, target.length);\n    advanceCursor(otherCursor, take, other.length);"
+      },
+      "draw": [
+        {
+          "rows": [
+            {
+              "name": "Your change",
+              "parts": [
+                {
+                  "id": "t0",
+                  "text": "the ",
+                  "tone": "lit"
+                },
+                {
+                  "id": "t1",
+                  "text": "cat",
+                  "tone": "gone"
+                },
+                {
+                  "id": "t2",
+                  "text": "black cat",
+                  "tone": "you"
+                },
+                {
+                  "id": "t3",
+                  "text": " sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "The agent’s",
+              "parts": [
+                {
+                  "id": "o0",
+                  "text": "the",
+                  "tone": "lit"
+                },
+                {
+                  "id": "o1",
+                  "text": "A",
+                  "tone": "agent"
+                },
+                {
+                  "id": "o2",
+                  "text": " cat sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "Yours, moved",
+              "parts": []
+            }
+          ]
+        }
+      ],
+      "values": {
+        "target": {
+          "kind": "retain",
+          "length": 4
+        },
+        "other": {
+          "kind": "delete",
+          "length": 3
+        },
+        "take": 3,
+        "targetCursor": {
+          "index": 0,
+          "offset": 0
+        },
+        "otherCursor": {
+          "index": 0,
+          "offset": 0
+        },
+        "built": []
+      }
+    },
+    {
+      "id": "yours-2",
+      "part": "Moving your change",
+      "title": "Step over “A”",
+      "words": "This text was put there by the other change. It is in the text now, so the moved change has to count its 1 letter as something to leave alone. **This is what moves everything after it.**",
+      "code": {
+        "file": "packages/core/src/text/operations.ts",
+        "line": 148,
+        "endLine": 180,
+        "now": 172,
+        "quote": "function handleLeadingInsertDuringMap(\n  builder: OperationBuilder,\n  target: EditOperation | undefined,\n  other: EditOperation | undefined,\n  targetCursor: CursorState,\n  otherCursor: CursorState,\n  bias: MapBias,\n): boolean {\n  if (target?.kind === \"insert\" && other?.kind === \"insert\") {\n    if (bias < 0) {\n      builder.insert(target.text);\n      targetCursor.index++;\n    } else {\n      builder.retain(other.text.length);\n      otherCursor.index++;\n    }\n    return true;\n  }\n  if (target?.kind === \"insert\") {\n    builder.insert(target.text);\n    targetCursor.index++;\n    return true;\n  }\n  if (other?.kind === \"insert\") {\n    builder.retain(other.text.length);\n    otherCursor.index++;\n    return true;\n  }\n  return false;\n}\n\nexport function mapOperationLists(\n  targetOperations: readonly EditOperation[],"
+      },
+      "draw": [
+        {
+          "rows": [
+            {
+              "name": "Your change",
+              "parts": [
+                {
+                  "id": "t0 done",
+                  "text": "the",
+                  "tone": "faint"
+                },
+                {
+                  "id": "t0",
+                  "text": " ",
+                  "tone": "lit"
+                },
+                {
+                  "id": "t1",
+                  "text": "cat",
+                  "tone": "gone"
+                },
+                {
+                  "id": "t2",
+                  "text": "black cat",
+                  "tone": "you"
+                },
+                {
+                  "id": "t3",
+                  "text": " sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "The agent’s",
+              "parts": [
+                {
+                  "id": "o0",
+                  "text": "the",
+                  "tone": "faint"
+                },
+                {
+                  "id": "o1",
+                  "text": "A",
+                  "tone": "lit"
+                },
+                {
+                  "id": "o2",
+                  "text": " cat sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "Yours, moved",
+              "parts": [
+                {
+                  "id": "b0",
+                  "text": "A",
+                  "tone": "plain"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "values": {
+        "target": {
+          "kind": "retain",
+          "length": 4
+        },
+        "other": {
+          "kind": "insert",
+          "text": "A"
+        },
+        "targetCursor": {
+          "index": 0,
+          "offset": 3
+        },
+        "otherCursor": {
+          "index": 1,
+          "offset": 0
+        },
+        "built": [
+          {
+            "kind": "retain",
+            "length": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "yours-3",
+      "part": "Moving your change",
+      "title": "Both leave a space alone",
+      "words": "Neither change touches this letter, so the moved change leaves it alone too.",
+      "code": {
+        "file": "packages/core/src/text/operations.ts",
+        "line": 202,
+        "endLine": 209,
+        "now": 204,
+        "quote": "    const take = Math.min(target.length - targetCursor.offset, other.length - otherCursor.offset);\n    if (other.kind === \"retain\") {\n      if (target.kind === \"retain\") builder.retain(take);\n      else builder.delete(take);\n    }\n\n    advanceCursor(targetCursor, take, target.length);\n    advanceCursor(otherCursor, take, other.length);"
+      },
+      "draw": [
+        {
+          "rows": [
+            {
+              "name": "Your change",
+              "parts": [
+                {
+                  "id": "t0 done",
+                  "text": "the",
+                  "tone": "faint"
+                },
+                {
+                  "id": "t0",
+                  "text": " ",
+                  "tone": "lit"
+                },
+                {
+                  "id": "t1",
+                  "text": "cat",
+                  "tone": "gone"
+                },
+                {
+                  "id": "t2",
+                  "text": "black cat",
+                  "tone": "you"
+                },
+                {
+                  "id": "t3",
+                  "text": " sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "The agent’s",
+              "parts": [
+                {
+                  "id": "o0",
+                  "text": "the",
+                  "tone": "faint"
+                },
+                {
+                  "id": "o1",
+                  "text": "A",
+                  "tone": "faint"
+                },
+                {
+                  "id": "o2",
+                  "text": " cat sat",
+                  "tone": "lit"
+                }
+              ]
+            },
+            {
+              "name": "Yours, moved",
+              "parts": [
+                {
+                  "id": "b0",
+                  "text": "A ",
+                  "tone": "plain"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "values": {
+        "target": {
+          "kind": "retain",
+          "length": 4
+        },
+        "other": {
+          "kind": "retain",
+          "length": 8
+        },
+        "take": 1,
+        "targetCursor": {
+          "index": 0,
+          "offset": 3
+        },
+        "otherCursor": {
+          "index": 2,
+          "offset": 0
+        },
+        "built": [
+          {
+            "kind": "retain",
+            "length": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "yours-4",
+      "part": "Moving your change",
+      "title": "Take away “cat”",
+      "words": "The other change left this where it was, so it is still there to take away.",
+      "code": {
+        "file": "packages/core/src/text/operations.ts",
+        "line": 202,
+        "endLine": 209,
+        "now": 204,
+        "quote": "    const take = Math.min(target.length - targetCursor.offset, other.length - otherCursor.offset);\n    if (other.kind === \"retain\") {\n      if (target.kind === \"retain\") builder.retain(take);\n      else builder.delete(take);\n    }\n\n    advanceCursor(targetCursor, take, target.length);\n    advanceCursor(otherCursor, take, other.length);"
+      },
+      "draw": [
+        {
+          "rows": [
+            {
+              "name": "Your change",
+              "parts": [
+                {
+                  "id": "t0",
+                  "text": "the ",
+                  "tone": "faint"
+                },
+                {
+                  "id": "t1",
+                  "text": "cat",
+                  "tone": "lit"
+                },
+                {
+                  "id": "t2",
+                  "text": "black cat",
+                  "tone": "you"
+                },
+                {
+                  "id": "t3",
+                  "text": " sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "The agent’s",
+              "parts": [
+                {
+                  "id": "o0",
+                  "text": "the",
+                  "tone": "faint"
+                },
+                {
+                  "id": "o1",
+                  "text": "A",
+                  "tone": "faint"
+                },
+                {
+                  "id": "o2 done",
+                  "text": " ",
+                  "tone": "faint"
+                },
+                {
+                  "id": "o2",
+                  "text": "cat sat",
+                  "tone": "lit"
+                }
+              ]
+            },
+            {
+              "name": "Yours, moved",
+              "parts": [
+                {
+                  "id": "b0",
+                  "text": "A ",
+                  "tone": "plain"
+                },
+                {
+                  "id": "b1",
+                  "text": "cat",
+                  "tone": "gone"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "values": {
+        "target": {
+          "kind": "delete",
+          "length": 3
+        },
+        "other": {
+          "kind": "retain",
+          "length": 8
+        },
+        "take": 3,
+        "targetCursor": {
+          "index": 1,
+          "offset": 0
+        },
+        "otherCursor": {
+          "index": 2,
+          "offset": 1
+        },
+        "built": [
+          {
+            "kind": "retain",
+            "length": 2
+          },
+          {
+            "kind": "delete",
+            "length": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "yours-5",
+      "part": "Moving your change",
+      "title": "Your change adds “black cat”",
+      "words": "New text goes straight into the moved change. Nothing in the other change can be in its way, because everything before this point has already been counted.",
+      "code": {
+        "file": "packages/core/src/text/operations.ts",
+        "line": 148,
+        "endLine": 180,
+        "now": 167,
+        "quote": "function handleLeadingInsertDuringMap(\n  builder: OperationBuilder,\n  target: EditOperation | undefined,\n  other: EditOperation | undefined,\n  targetCursor: CursorState,\n  otherCursor: CursorState,\n  bias: MapBias,\n): boolean {\n  if (target?.kind === \"insert\" && other?.kind === \"insert\") {\n    if (bias < 0) {\n      builder.insert(target.text);\n      targetCursor.index++;\n    } else {\n      builder.retain(other.text.length);\n      otherCursor.index++;\n    }\n    return true;\n  }\n  if (target?.kind === \"insert\") {\n    builder.insert(target.text);\n    targetCursor.index++;\n    return true;\n  }\n  if (other?.kind === \"insert\") {\n    builder.retain(other.text.length);\n    otherCursor.index++;\n    return true;\n  }\n  return false;\n}\n\nexport function mapOperationLists(\n  targetOperations: readonly EditOperation[],"
+      },
+      "draw": [
+        {
+          "rows": [
+            {
+              "name": "Your change",
+              "parts": [
+                {
+                  "id": "t0",
+                  "text": "the ",
+                  "tone": "faint"
+                },
+                {
+                  "id": "t1",
+                  "text": "cat",
+                  "tone": "faint"
+                },
+                {
+                  "id": "t2",
+                  "text": "black cat",
+                  "tone": "lit"
+                },
+                {
+                  "id": "t3",
+                  "text": " sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "The agent’s",
+              "parts": [
+                {
+                  "id": "o0",
+                  "text": "the",
+                  "tone": "faint"
+                },
+                {
+                  "id": "o1",
+                  "text": "A",
+                  "tone": "faint"
+                },
+                {
+                  "id": "o2 done",
+                  "text": " cat",
+                  "tone": "faint"
+                },
+                {
+                  "id": "o2",
+                  "text": " sat",
+                  "tone": "lit"
+                }
+              ]
+            },
+            {
+              "name": "Yours, moved",
+              "parts": [
+                {
+                  "id": "b0",
+                  "text": "A ",
+                  "tone": "plain"
+                },
+                {
+                  "id": "b1",
+                  "text": "cat",
+                  "tone": "gone"
+                },
+                {
+                  "id": "b2",
+                  "text": "black cat",
+                  "tone": "you"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "values": {
+        "target": {
+          "kind": "insert",
+          "text": "black cat"
+        },
+        "other": {
+          "kind": "retain",
+          "length": 8
+        },
+        "targetCursor": {
+          "index": 2,
+          "offset": 0
+        },
+        "otherCursor": {
+          "index": 2,
+          "offset": 4
+        },
+        "built": [
+          {
+            "kind": "retain",
+            "length": 2
+          },
+          {
+            "kind": "delete",
+            "length": 3
+          },
+          {
+            "kind": "insert",
+            "text": "black cat"
+          }
+        ]
+      }
+    },
+    {
+      "id": "yours-6",
+      "part": "Moving your change",
+      "title": "Both leave “ sat” alone",
+      "words": "Neither change touches these 4 letters, so the moved change leaves them alone too.",
+      "code": {
+        "file": "packages/core/src/text/operations.ts",
+        "line": 202,
+        "endLine": 209,
+        "now": 204,
+        "quote": "    const take = Math.min(target.length - targetCursor.offset, other.length - otherCursor.offset);\n    if (other.kind === \"retain\") {\n      if (target.kind === \"retain\") builder.retain(take);\n      else builder.delete(take);\n    }\n\n    advanceCursor(targetCursor, take, target.length);\n    advanceCursor(otherCursor, take, other.length);"
+      },
+      "draw": [
+        {
+          "rows": [
+            {
+              "name": "Your change",
+              "parts": [
+                {
+                  "id": "t0",
+                  "text": "the ",
+                  "tone": "faint"
+                },
+                {
+                  "id": "t1",
+                  "text": "cat",
+                  "tone": "faint"
+                },
+                {
+                  "id": "t2",
+                  "text": "black cat",
+                  "tone": "faint"
+                },
+                {
+                  "id": "t3",
+                  "text": " sat",
+                  "tone": "lit"
+                }
+              ]
+            },
+            {
+              "name": "The agent’s",
+              "parts": [
+                {
+                  "id": "o0",
+                  "text": "the",
+                  "tone": "faint"
+                },
+                {
+                  "id": "o1",
+                  "text": "A",
+                  "tone": "faint"
+                },
+                {
+                  "id": "o2 done",
+                  "text": " cat",
+                  "tone": "faint"
+                },
+                {
+                  "id": "o2",
+                  "text": " sat",
+                  "tone": "lit"
+                }
+              ]
+            },
+            {
+              "name": "Yours, moved",
+              "parts": [
+                {
+                  "id": "b0",
+                  "text": "A ",
+                  "tone": "plain"
+                },
+                {
+                  "id": "b1",
+                  "text": "cat",
+                  "tone": "gone"
+                },
+                {
+                  "id": "b2",
+                  "text": "black cat",
+                  "tone": "you"
+                },
+                {
+                  "id": "b3",
+                  "text": " sat",
+                  "tone": "plain"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "values": {
+        "target": {
+          "kind": "retain",
+          "length": 4
+        },
+        "other": {
+          "kind": "retain",
+          "length": 8
+        },
+        "take": 4,
+        "targetCursor": {
+          "index": 3,
+          "offset": 0
+        },
+        "otherCursor": {
+          "index": 2,
+          "offset": 4
+        },
+        "built": [
+          {
+            "kind": "retain",
+            "length": 2
+          },
+          {
+            "kind": "delete",
+            "length": 3
+          },
+          {
+            "kind": "insert",
+            "text": "black cat"
+          },
+          {
+            "kind": "retain",
+            "length": 4
+          }
+        ]
+      }
+    },
+    {
+      "id": "same-the-other-way",
+      "part": "Moving the agent’s",
+      "title": "The agent’s change is moved past yours the same way",
+      "words": "The shared text now needs your moved change. But your **screen** already has your letters and lacks the agent’s. So the agent’s change is moved past yours too, and only that small change is made on your screen. Nothing you wrote is taken away and put back, so the cursor stays where it was.\n\nThe one difference is the last argument, [`1` or `-1`](packages/core/src/sync/optimistic-replica.ts#L207-L208): if both add text at the very same place, it decides whose comes first, so that everyone ends up with the same order.\n\nTurn on *Every step* to go through it letter by letter.",
+      "code": {
+        "file": "packages/core/src/sync/optimistic-replica.ts",
+        "line": 207,
+        "endLine": 213,
+        "now": 208,
+        "quote": "    const mappedInFlight = nextInFlight.changeSet.map(incoming, 1);\n    incoming = incoming.map(nextInFlight.changeSet, -1);\n    nextInFlight = {\n      ...nextInFlight,\n      changeSet: mappedInFlight,\n    };\n    nextDisplay = nextDisplay.apply(mappedInFlight);"
+      },
+      "draw": [
+        {
+          "rows": [
+            {
+              "name": "On your screen",
+              "parts": [
+                {
+                  "id": "all",
+                  "text": "the black cat sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "The agent’s, moved",
+              "parts": [
+                {
+                  "id": "b0",
+                  "text": "the",
+                  "tone": "gone"
+                },
+                {
+                  "id": "b1",
+                  "text": "A",
+                  "tone": "agent"
+                },
+                {
+                  "id": "b2",
+                  "text": " black cat sat",
+                  "tone": "plain"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "values": {
+        "mappedInFlight": [
+          {
+            "from": 2,
+            "to": 5,
+            "insert": "black cat"
+          }
+        ],
+        "incoming": [
+          {
+            "from": 0,
+            "to": 3,
+            "insert": "A"
+          }
+        ],
+        "nextBaseText": "A cat sat"
+      }
+    },
+    {
+      "id": "agents-1",
+      "part": "Moving the agent’s",
+      "title": "Take away “the”",
+      "words": "The other change left this where it was, so it is still there to take away.",
+      "small": true,
+      "code": {
+        "file": "packages/core/src/text/operations.ts",
+        "line": 202,
+        "endLine": 209,
+        "now": 204,
+        "quote": "    const take = Math.min(target.length - targetCursor.offset, other.length - otherCursor.offset);\n    if (other.kind === \"retain\") {\n      if (target.kind === \"retain\") builder.retain(take);\n      else builder.delete(take);\n    }\n\n    advanceCursor(targetCursor, take, target.length);\n    advanceCursor(otherCursor, take, other.length);"
+      },
+      "draw": [
+        {
+          "rows": [
+            {
+              "name": "The agent’s",
+              "parts": [
+                {
+                  "id": "t0",
+                  "text": "the",
+                  "tone": "lit"
+                },
+                {
+                  "id": "t1",
+                  "text": "A",
+                  "tone": "agent"
+                },
+                {
+                  "id": "t2",
+                  "text": " cat sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "Your change",
+              "parts": [
+                {
+                  "id": "o0",
+                  "text": "the ",
+                  "tone": "lit"
+                },
+                {
+                  "id": "o1",
+                  "text": "cat",
+                  "tone": "gone"
+                },
+                {
+                  "id": "o2",
+                  "text": "black cat",
+                  "tone": "you"
+                },
+                {
+                  "id": "o3",
+                  "text": " sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "Agent’s, moved",
+              "parts": [
+                {
+                  "id": "b0",
+                  "text": "the",
+                  "tone": "gone"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "values": {
+        "target": {
+          "kind": "delete",
+          "length": 3
+        },
+        "other": {
+          "kind": "retain",
+          "length": 4
+        },
+        "take": 3,
+        "targetCursor": {
+          "index": 0,
+          "offset": 0
+        },
+        "otherCursor": {
+          "index": 0,
+          "offset": 0
+        },
+        "built": [
+          {
+            "kind": "delete",
+            "length": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "agents-2",
+      "part": "Moving the agent’s",
+      "title": "The agent’s change adds “A”",
+      "words": "New text goes straight into the moved change. Nothing in the other change can be in its way, because everything before this point has already been counted.",
+      "small": true,
+      "code": {
+        "file": "packages/core/src/text/operations.ts",
+        "line": 148,
+        "endLine": 180,
+        "now": 167,
+        "quote": "function handleLeadingInsertDuringMap(\n  builder: OperationBuilder,\n  target: EditOperation | undefined,\n  other: EditOperation | undefined,\n  targetCursor: CursorState,\n  otherCursor: CursorState,\n  bias: MapBias,\n): boolean {\n  if (target?.kind === \"insert\" && other?.kind === \"insert\") {\n    if (bias < 0) {\n      builder.insert(target.text);\n      targetCursor.index++;\n    } else {\n      builder.retain(other.text.length);\n      otherCursor.index++;\n    }\n    return true;\n  }\n  if (target?.kind === \"insert\") {\n    builder.insert(target.text);\n    targetCursor.index++;\n    return true;\n  }\n  if (other?.kind === \"insert\") {\n    builder.retain(other.text.length);\n    otherCursor.index++;\n    return true;\n  }\n  return false;\n}\n\nexport function mapOperationLists(\n  targetOperations: readonly EditOperation[],"
+      },
+      "draw": [
+        {
+          "rows": [
+            {
+              "name": "The agent’s",
+              "parts": [
+                {
+                  "id": "t0",
+                  "text": "the",
+                  "tone": "faint"
+                },
+                {
+                  "id": "t1",
+                  "text": "A",
+                  "tone": "lit"
+                },
+                {
+                  "id": "t2",
+                  "text": " cat sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "Your change",
+              "parts": [
+                {
+                  "id": "o0 done",
+                  "text": "the",
+                  "tone": "faint"
+                },
+                {
+                  "id": "o0",
+                  "text": " ",
+                  "tone": "lit"
+                },
+                {
+                  "id": "o1",
+                  "text": "cat",
+                  "tone": "gone"
+                },
+                {
+                  "id": "o2",
+                  "text": "black cat",
+                  "tone": "you"
+                },
+                {
+                  "id": "o3",
+                  "text": " sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "Agent’s, moved",
+              "parts": [
+                {
+                  "id": "b0",
+                  "text": "the",
+                  "tone": "gone"
+                },
+                {
+                  "id": "b1",
+                  "text": "A",
+                  "tone": "agent"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "values": {
+        "target": {
+          "kind": "insert",
+          "text": "A"
+        },
+        "other": {
+          "kind": "retain",
+          "length": 4
+        },
+        "targetCursor": {
+          "index": 1,
+          "offset": 0
+        },
+        "otherCursor": {
+          "index": 0,
+          "offset": 3
+        },
+        "built": [
+          {
+            "kind": "delete",
+            "length": 3
+          },
+          {
+            "kind": "insert",
+            "text": "A"
+          }
+        ]
+      }
+    },
+    {
+      "id": "agents-3",
+      "part": "Moving the agent’s",
+      "title": "Both leave a space alone",
+      "words": "Neither change touches this letter, so the moved change leaves it alone too.",
+      "small": true,
+      "code": {
+        "file": "packages/core/src/text/operations.ts",
+        "line": 202,
+        "endLine": 209,
+        "now": 204,
+        "quote": "    const take = Math.min(target.length - targetCursor.offset, other.length - otherCursor.offset);\n    if (other.kind === \"retain\") {\n      if (target.kind === \"retain\") builder.retain(take);\n      else builder.delete(take);\n    }\n\n    advanceCursor(targetCursor, take, target.length);\n    advanceCursor(otherCursor, take, other.length);"
+      },
+      "draw": [
+        {
+          "rows": [
+            {
+              "name": "The agent’s",
+              "parts": [
+                {
+                  "id": "t0",
+                  "text": "the",
+                  "tone": "faint"
+                },
+                {
+                  "id": "t1",
+                  "text": "A",
+                  "tone": "faint"
+                },
+                {
+                  "id": "t2",
+                  "text": " cat sat",
+                  "tone": "lit"
+                }
+              ]
+            },
+            {
+              "name": "Your change",
+              "parts": [
+                {
+                  "id": "o0 done",
+                  "text": "the",
+                  "tone": "faint"
+                },
+                {
+                  "id": "o0",
+                  "text": " ",
+                  "tone": "lit"
+                },
+                {
+                  "id": "o1",
+                  "text": "cat",
+                  "tone": "gone"
+                },
+                {
+                  "id": "o2",
+                  "text": "black cat",
+                  "tone": "you"
+                },
+                {
+                  "id": "o3",
+                  "text": " sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "Agent’s, moved",
+              "parts": [
+                {
+                  "id": "b0",
+                  "text": "the",
+                  "tone": "gone"
+                },
+                {
+                  "id": "b1",
+                  "text": "A",
+                  "tone": "agent"
+                },
+                {
+                  "id": "b2",
+                  "text": " ",
+                  "tone": "plain"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "values": {
+        "target": {
+          "kind": "retain",
+          "length": 8
+        },
+        "other": {
+          "kind": "retain",
+          "length": 4
+        },
+        "take": 1,
+        "targetCursor": {
+          "index": 2,
+          "offset": 0
+        },
+        "otherCursor": {
+          "index": 0,
+          "offset": 3
+        },
+        "built": [
+          {
+            "kind": "delete",
+            "length": 3
+          },
+          {
+            "kind": "insert",
+            "text": "A"
+          },
+          {
+            "kind": "retain",
+            "length": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "agents-4",
+      "part": "Moving the agent’s",
+      "title": "“cat” is already gone",
+      "words": "The other change has already taken this away. There is nothing left to leave alone or to take away, so **nothing is written**. If both had removed the same word, this is where it would have been removed once instead of twice.",
+      "small": true,
+      "code": {
+        "file": "packages/core/src/text/operations.ts",
+        "line": 202,
+        "endLine": 209,
+        "now": 208,
+        "quote": "    const take = Math.min(target.length - targetCursor.offset, other.length - otherCursor.offset);\n    if (other.kind === \"retain\") {\n      if (target.kind === \"retain\") builder.retain(take);\n      else builder.delete(take);\n    }\n\n    advanceCursor(targetCursor, take, target.length);\n    advanceCursor(otherCursor, take, other.length);"
+      },
+      "draw": [
+        {
+          "rows": [
+            {
+              "name": "The agent’s",
+              "parts": [
+                {
+                  "id": "t0",
+                  "text": "the",
+                  "tone": "faint"
+                },
+                {
+                  "id": "t1",
+                  "text": "A",
+                  "tone": "faint"
+                },
+                {
+                  "id": "t2 done",
+                  "text": " ",
+                  "tone": "faint"
+                },
+                {
+                  "id": "t2",
+                  "text": "cat sat",
+                  "tone": "lit"
+                }
+              ]
+            },
+            {
+              "name": "Your change",
+              "parts": [
+                {
+                  "id": "o0",
+                  "text": "the ",
+                  "tone": "faint"
+                },
+                {
+                  "id": "o1",
+                  "text": "cat",
+                  "tone": "lit"
+                },
+                {
+                  "id": "o2",
+                  "text": "black cat",
+                  "tone": "you"
+                },
+                {
+                  "id": "o3",
+                  "text": " sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "Agent’s, moved",
+              "parts": [
+                {
+                  "id": "b0",
+                  "text": "the",
+                  "tone": "gone"
+                },
+                {
+                  "id": "b1",
+                  "text": "A",
+                  "tone": "agent"
+                },
+                {
+                  "id": "b2",
+                  "text": " ",
+                  "tone": "plain"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "values": {
+        "target": {
+          "kind": "retain",
+          "length": 8
+        },
+        "other": {
+          "kind": "delete",
+          "length": 3
+        },
+        "take": 3,
+        "targetCursor": {
+          "index": 2,
+          "offset": 1
+        },
+        "otherCursor": {
+          "index": 1,
+          "offset": 0
+        },
+        "built": [
+          {
+            "kind": "delete",
+            "length": 3
+          },
+          {
+            "kind": "insert",
+            "text": "A"
+          },
+          {
+            "kind": "retain",
+            "length": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "agents-5",
+      "part": "Moving the agent’s",
+      "title": "Step over “black cat”",
+      "words": "This text was put there by the other change. It is in the text now, so the moved change has to count its 9 letters as something to leave alone. **This is what moves everything after it.**",
+      "small": true,
+      "code": {
+        "file": "packages/core/src/text/operations.ts",
+        "line": 148,
+        "endLine": 180,
+        "now": 172,
+        "quote": "function handleLeadingInsertDuringMap(\n  builder: OperationBuilder,\n  target: EditOperation | undefined,\n  other: EditOperation | undefined,\n  targetCursor: CursorState,\n  otherCursor: CursorState,\n  bias: MapBias,\n): boolean {\n  if (target?.kind === \"insert\" && other?.kind === \"insert\") {\n    if (bias < 0) {\n      builder.insert(target.text);\n      targetCursor.index++;\n    } else {\n      builder.retain(other.text.length);\n      otherCursor.index++;\n    }\n    return true;\n  }\n  if (target?.kind === \"insert\") {\n    builder.insert(target.text);\n    targetCursor.index++;\n    return true;\n  }\n  if (other?.kind === \"insert\") {\n    builder.retain(other.text.length);\n    otherCursor.index++;\n    return true;\n  }\n  return false;\n}\n\nexport function mapOperationLists(\n  targetOperations: readonly EditOperation[],"
+      },
+      "draw": [
+        {
+          "rows": [
+            {
+              "name": "The agent’s",
+              "parts": [
+                {
+                  "id": "t0",
+                  "text": "the",
+                  "tone": "faint"
+                },
+                {
+                  "id": "t1",
+                  "text": "A",
+                  "tone": "faint"
+                },
+                {
+                  "id": "t2 done",
+                  "text": " cat",
+                  "tone": "faint"
+                },
+                {
+                  "id": "t2",
+                  "text": " sat",
+                  "tone": "lit"
+                }
+              ]
+            },
+            {
+              "name": "Your change",
+              "parts": [
+                {
+                  "id": "o0",
+                  "text": "the ",
+                  "tone": "faint"
+                },
+                {
+                  "id": "o1",
+                  "text": "cat",
+                  "tone": "faint"
+                },
+                {
+                  "id": "o2",
+                  "text": "black cat",
+                  "tone": "lit"
+                },
+                {
+                  "id": "o3",
+                  "text": " sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "Agent’s, moved",
+              "parts": [
+                {
+                  "id": "b0",
+                  "text": "the",
+                  "tone": "gone"
+                },
+                {
+                  "id": "b1",
+                  "text": "A",
+                  "tone": "agent"
+                },
+                {
+                  "id": "b2",
+                  "text": " black cat",
+                  "tone": "plain"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "values": {
+        "target": {
+          "kind": "retain",
+          "length": 8
+        },
+        "other": {
+          "kind": "insert",
+          "text": "black cat"
+        },
+        "targetCursor": {
+          "index": 2,
+          "offset": 4
+        },
+        "otherCursor": {
+          "index": 2,
+          "offset": 0
+        },
+        "built": [
+          {
+            "kind": "delete",
+            "length": 3
+          },
+          {
+            "kind": "insert",
+            "text": "A"
+          },
+          {
+            "kind": "retain",
+            "length": 10
+          }
+        ]
+      }
+    },
+    {
+      "id": "agents-6",
+      "part": "Moving the agent’s",
+      "title": "Both leave “ sat” alone",
+      "words": "Neither change touches these 4 letters, so the moved change leaves them alone too.",
+      "small": true,
+      "code": {
+        "file": "packages/core/src/text/operations.ts",
+        "line": 202,
+        "endLine": 209,
+        "now": 204,
+        "quote": "    const take = Math.min(target.length - targetCursor.offset, other.length - otherCursor.offset);\n    if (other.kind === \"retain\") {\n      if (target.kind === \"retain\") builder.retain(take);\n      else builder.delete(take);\n    }\n\n    advanceCursor(targetCursor, take, target.length);\n    advanceCursor(otherCursor, take, other.length);"
+      },
+      "draw": [
+        {
+          "rows": [
+            {
+              "name": "The agent’s",
+              "parts": [
+                {
+                  "id": "t0",
+                  "text": "the",
+                  "tone": "faint"
+                },
+                {
+                  "id": "t1",
+                  "text": "A",
+                  "tone": "faint"
+                },
+                {
+                  "id": "t2 done",
+                  "text": " cat",
+                  "tone": "faint"
+                },
+                {
+                  "id": "t2",
+                  "text": " sat",
+                  "tone": "lit"
+                }
+              ]
+            },
+            {
+              "name": "Your change",
+              "parts": [
+                {
+                  "id": "o0",
+                  "text": "the ",
+                  "tone": "faint"
+                },
+                {
+                  "id": "o1",
+                  "text": "cat",
+                  "tone": "faint"
+                },
+                {
+                  "id": "o2",
+                  "text": "black cat",
+                  "tone": "faint"
+                },
+                {
+                  "id": "o3",
+                  "text": " sat",
+                  "tone": "lit"
+                }
+              ]
+            },
+            {
+              "name": "Agent’s, moved",
+              "parts": [
+                {
+                  "id": "b0",
+                  "text": "the",
+                  "tone": "gone"
+                },
+                {
+                  "id": "b1",
+                  "text": "A",
+                  "tone": "agent"
+                },
+                {
+                  "id": "b2",
+                  "text": " black cat sat",
+                  "tone": "plain"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "values": {
+        "target": {
+          "kind": "retain",
+          "length": 8
+        },
+        "other": {
+          "kind": "retain",
+          "length": 4
+        },
+        "take": 4,
+        "targetCursor": {
+          "index": 2,
+          "offset": 4
+        },
+        "otherCursor": {
+          "index": 3,
+          "offset": 0
+        },
+        "built": [
+          {
+            "kind": "delete",
+            "length": 3
+          },
+          {
+            "kind": "insert",
+            "text": "A"
+          },
+          {
+            "kind": "retain",
+            "length": 14
+          }
+        ]
+      }
+    },
+    {
+      "id": "same",
+      "part": "The same text",
+      "title": "Both ways end at “A black cat sat”",
+      "words": "The shared text does the agent’s change and then yours, moved. Your screen does your change and then the agent’s, moved. **Two different roads, one text.** That is the promise the whole editor stands on, and why you and several agents can write in the same file without locks or waiting for each other.\n\nThe tests check it with a hundred random runs at a time, where you, an agent and the disk all write, rather than with a few chosen examples.",
+      "code": {
+        "file": "packages/core/src/sync/optimistic-replica.ts",
+        "line": 229,
+        "endLine": 240,
+        "quote": "\n  return {\n    replica: {\n      baseRev: commit.rev,\n      baseText: nextBaseText,\n      displayText: nextDisplay,\n      inFlight: nextInFlight,\n      pending: nextPending,\n      selection: mapSelection(replica.selection, incoming),\n    },\n    displayChange: incoming,\n  };"
+      },
+      "draw": [
+        {
+          "rows": [
+            {
+              "name": "After the agent",
+              "parts": [
+                {
+                  "id": "all",
+                  "text": "A cat sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "then yours",
+              "parts": [
+                {
+                  "id": "b0",
+                  "text": "A ",
+                  "tone": "plain"
+                },
+                {
+                  "id": "b1",
+                  "text": "cat",
+                  "tone": "gone"
+                },
+                {
+                  "id": "b2",
+                  "text": "black cat",
+                  "tone": "you"
+                },
+                {
+                  "id": "b3",
+                  "text": " sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "Your screen",
+              "parts": [
+                {
+                  "id": "all",
+                  "text": "the black cat sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "then the agent’s",
+              "parts": [
+                {
+                  "id": "c0",
+                  "text": "the",
+                  "tone": "gone"
+                },
+                {
+                  "id": "c1",
+                  "text": "A",
+                  "tone": "agent"
+                },
+                {
+                  "id": "c2",
+                  "text": " black cat sat",
+                  "tone": "plain"
+                }
+              ]
+            },
+            {
+              "name": "Both",
+              "parts": [
+                {
+                  "id": "all",
+                  "text": "A black cat sat",
+                  "tone": "lit"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "values": {
+        "nextDisplay": "A black cat sat",
+        "replica.displayText": "the black cat sat",
+        "incoming": [
+          {
+            "from": 0,
+            "to": 3,
+            "insert": "A"
+          }
+        ]
+      }
+    }
+  ]
+}

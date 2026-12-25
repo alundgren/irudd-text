@@ -1,5 +1,6 @@
 import type { SheetView } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
+import { possibleView } from "../shared/file-names.ts";
 
 export const EVEN_SHARE = 0.5;
 export const MOST_SHOWN = 2;
@@ -294,10 +295,12 @@ export function restoredFrom(
   forgotten: readonly DocumentUri[],
 ): Arrangement {
   const sheets = [
-    ...saved.sheets.filter(({ uri }) => canOpen(uri)),
+    ...saved.sheets
+      .filter(({ uri }) => canOpen(uri))
+      .map((sheet): Sheet => ({ ...sheet, view: possibleView(sheet.uri, sheet.view) })),
     ...forgotten
       .filter((uri) => !sheetAt(saved, uri))
-      .map((uri): Sheet => ({ uri, view: "text", stashed: true })),
+      .map((uri): Sheet => ({ uri, view: possibleView(uri, "text"), stashed: true })),
   ];
   const isOpen = (uri: DocumentUri): boolean => sheetAt({ sheets }, uri) !== undefined;
   const shown = saved.shown.filter(isOpen).slice(0, MOST_SHOWN);

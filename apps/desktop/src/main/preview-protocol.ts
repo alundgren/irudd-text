@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { protocol, session } from "electron";
+import { protocol, type Session } from "electron";
 import { documentUriToFilePath, filePathToDocumentUri } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
 import { PREVIEW_SCHEME } from "../ipc.contract.ts";
@@ -67,10 +67,14 @@ export class PreviewFiles {
     this.host = host;
   }
 
-  install(): void {
-    session.defaultSession.protocol.handle(PREVIEW_SCHEME, (request) =>
+  install(session: Session): void {
+    session.protocol.handle(PREVIEW_SCHEME, (request) =>
       this.respond(request.url).catch(() => new Response("Not found", { status: 404 })),
     );
+  }
+
+  uninstall(session: Session): void {
+    session.protocol.unhandle(PREVIEW_SCHEME);
   }
 
   async urlFor(uri: DocumentUri): Promise<string | null> {
