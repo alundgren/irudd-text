@@ -1,4 +1,4 @@
-import type { Answer, Mark, Point, Question } from "@irudd-text/authority";
+import type { Answer, KnownAgent, Mark, Point, Question } from "@irudd-text/authority";
 import {
   followFile,
   followText,
@@ -10,6 +10,7 @@ import {
 } from "@irudd-text/core";
 import type { DesktopBridge, PictureArea } from "../../ipc.contract.ts";
 import { Store } from "../shared/store.ts";
+import { receiverOf } from "./agent-status.ts";
 import { PAGE_WIDTH } from "../sheets/window-layout.ts";
 import type { Box } from "../sheets/window-layout.ts";
 import {
@@ -30,6 +31,7 @@ export interface GlassState {
   readonly message: string;
   readonly isWritingToAgent: boolean;
   readonly isSending: boolean;
+  readonly chosenAgentId: string | undefined;
   readonly unseenAnswerIds: ReadonlySet<string>;
 }
 
@@ -54,6 +56,7 @@ export interface FinishedDrawing {
 export interface GlassOptions {
   readonly bridge: DesktopBridge;
   readonly folderId: () => string | null;
+  readonly agents: () => readonly KnownAgent[];
   readonly onMarksChanged: () => void;
   readonly areasToPicture: (uris: ReadonlySet<DocumentUri>) => Promise<readonly PictureArea[]>;
   readonly reportProblem: (problem: string) => void;
@@ -67,6 +70,7 @@ const EMPTY_GLASS: GlassState = {
   message: "",
   isWritingToAgent: false,
   isSending: false,
+  chosenAgentId: undefined,
   unseenAnswerIds: new Set(),
 };
 
@@ -112,6 +116,7 @@ export class Glass {
     };
     const needsWords = drawing.words === undefined && (mark.kind === "text" || mark.kind === "box");
     this.state.patch({
+      chosenAgentId: this.receiver?.agentId,
       drafts: [...drafts, mark],
       writingMarkId: needsWords ? mark.markId : undefined,
     });
@@ -155,7 +160,13 @@ export class Glass {
   }
 
   wipeDrafts(): void {
-    this.state.patch({ drafts: [], message: "", isWritingToAgent: false, tool: "cursor" });
+    this.state.patch({
+      drafts: [],
+      message: "",
+      isWritingToAgent: false,
+      tool: "cursor",
+      chosenAgentId: undefined,
+    });
     this.options.onMarksChanged();
   }
 
@@ -168,7 +179,12 @@ export class Glass {
   }
 
   askAgain(questionId: string): void {
-    this.run(this.options.bridge.askAgain({ questionId }));
+    const { questions } = this.state.get();
+    const asked = questions.find((question) => question.questionId === questionId);
+    const receiver = receiverOf(this.options.agents(), asked?.agentId);
+    if (receiver) {
+      this.run(this.options.bridge.askAgain({ questionId, agentId: receiver.agentId }));
+    }
   }
 
   wipeEverythingAnswered(): void {
@@ -184,13 +200,29 @@ export class Glass {
   }
 
   writeToAgent(isWritingToAgent: boolean): void {
-    this.state.patch({ isWritingToAgent });
+    this.state.patch({ isWritingToAgent, chosenAgentId: this.receiver?.agentId });
+  }
+
+  chooseAgent(agentId: string): void {
+    this.state.patch({ chosenAgentId: agentId });
+  }
+
+  agentsChanged(): void {
+    if (!this.receiver) {
+      this.write(undefined);
+      this.choose("cursor");
+    }
+  }
+
+  private get receiver(): KnownAgent | undefined {
+    return receiverOf(this.options.agents(), this.state.get().chosenAgentId);
   }
 
   async send(): Promise<void> {
     this.write(undefined);
     const { drafts: chosen, message, isSending } = this.state.get();
-    if (isSending || (chosen.length === 0 && message.trim().length === 0)) {
+    const { receiver } = this;
+    if (!receiver || isSending || (chosen.length === 0 && message.trim().length === 0)) {
       return;
     }
     const chosenIds = new Set(chosen.map((mark) => mark.markId));
@@ -204,6 +236,7 @@ export class Glass {
         return;
       }
       const question = await this.options.bridge.askQuestion({
+        agentId: receiver.agentId,
         folderId: this.options.folderId(),
         message: message.trim(),
         marks: drafts,
@@ -214,6 +247,7 @@ export class Glass {
         drafts: left.drafts.filter((mark) => !chosenIds.has(mark.markId)),
         message: left.message === message ? "" : left.message,
         isWritingToAgent: false,
+        chosenAgentId: undefined,
         questions: [
           ...left.questions.filter((other) => other.questionId !== question.questionId),
           left.questions.find((other) => other.questionId === question.questionId) ?? question,

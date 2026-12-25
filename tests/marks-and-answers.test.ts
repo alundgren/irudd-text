@@ -13,12 +13,17 @@ import {
   type Mark,
   type Question,
 } from "../packages/authority/src/index.ts";
+import { connectAgent } from "../simulation/fakes/agent-in-t3-code.ts";
+import { callTool, type InMemoryMcpClient } from "../simulation/fakes/in-memory-mcp-client.ts";
 import {
-  callTool,
-  createInMemoryStdioMcpClient,
-  type InMemoryMcpClient,
-} from "../simulation/fakes/in-memory-mcp-client.ts";
+  installFakeT3Code,
+  questionIdIn,
+  type FakeT3Code,
+} from "../simulation/fakes/fake-t3-code.ts";
 
+const CHAT = "thread:delegated-task:command%3Amcp%3Ac38527c2:1";
+const AGENT_ID = `t3:${CHAT}`;
+const T3_GIVES_UP_AFTER_MS = 8_000;
 const FILE_TEXT = "alpha\nbeta\ngamma\ndelta\n";
 
 let root: string;
@@ -29,6 +34,7 @@ let authority: AuthorityService;
 let server: AuthorityIpcServer;
 let human: AuthorityIpcClient;
 let mcp: InMemoryMcpClient;
+let t3: FakeT3Code;
 
 async function startAuthority(): Promise<void> {
   authority = new AuthorityService({ stateDir: endpoint.stateDir, enableDiskWatcher: false });
@@ -42,8 +48,20 @@ async function stopAuthority(): Promise<void> {
   await authority.close();
 }
 
+async function knownAgents() {
+  return (await human.call("loadDesk", {})).presence.agents;
+}
+
+async function untilReachable(): Promise<void> {
+  await expect
+    .poll(knownAgents)
+    .toEqual([
+      { agentId: AGENT_ID, name: "Test Agent", chatTitle: `Chat ${CHAT}`, takesMarks: true },
+    ]);
+}
+
 beforeEach(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), "irudd-marks-"));
+  root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "irudd-marks-")));
   filePath = path.join(root, "greek.txt");
   otherPath = path.join(root, "other.txt");
   await fs.writeFile(filePath, FILE_TEXT, "utf8");
@@ -53,13 +71,9 @@ beforeEach(async () => {
     stateDir: path.join(root, "state"),
   });
   await startAuthority();
-  mcp = await createInMemoryStdioMcpClient(endpoint);
-  await mcp.request("initialize", {
-    protocolVersion: "2025-11-25",
-    capabilities: {},
-    clientInfo: { name: "test-agent", title: "Test Agent", version: "1.0.0" },
-  });
-  await mcp.notify("notifications/initialized");
+  t3 = await installFakeT3Code(root);
+  mcp = await connectAgent(endpoint, "Test Agent", t3.chat(CHAT));
+  await untilReachable();
 });
 
 afterEach(async () => {
@@ -83,13 +97,19 @@ async function boxAround(lineText: string): Promise<Mark> {
   };
 }
 
-async function waitForMarks(waitSeconds = 3): Promise<{ readonly question: unknown }> {
-  const response = await callTool(mcp, "marks_wait", { waitSeconds });
+async function readMarks(questionId?: string): Promise<{ readonly question: unknown }> {
+  const response = await callTool(mcp, "marks_read", questionId ? { questionId } : {});
   return response.result?.["structuredContent"] as { readonly question: unknown };
 }
 
 function ask(marks: readonly Mark[], message = ""): Promise<Question> {
-  return human.call("askQuestion", { folderId: null, message, marks, picturePaths: [] });
+  return human.call("askQuestion", {
+    agentId: AGENT_ID,
+    folderId: null,
+    message,
+    marks,
+    picturePaths: [],
+  });
 }
 
 async function currentQuestions(): Promise<readonly Question[]> {
@@ -97,24 +117,23 @@ async function currentQuestions(): Promise<readonly Question[]> {
 }
 
 describe("sending marks to an agent", () => {
-  it("wakes a listening agent with the marked lines and shows its answer", async () => {
+  it("puts the marks in the agent's chat, and shows its answer", async () => {
     const mark = await boxAround("beta");
-    const waiting = waitForMarks();
-    await expect
-      .poll(async () => (await human.call("loadDesk", {})).presence)
-      .toEqual({ agents: [{ name: "Test Agent", listening: true }] });
+    const asked = await ask([mark], "Explain");
+    expect(asked.status).toBe("waiting");
 
-    const asked = await human.call("askQuestion", {
-      folderId: null,
-      message: "Explain",
-      marks: [mark],
-      picturePaths: [],
-    });
-    expect(asked.status).toBe("looking");
-    expect((await waiting).question).toMatchObject({
+    const [message, ...others] = await t3.messages();
+    expect(others).toEqual([]);
+    expect(message?.threadId).toBe(CHAT);
+    expect(message?.text).toContain(`Explain\n\n1. ${filePath}, line 2: why this?`);
+    expect((await readMarks(questionIdIn(message!))).question).toMatchObject({
       questionId: asked.questionId,
       message: "Explain",
       marks: [{ words: "why this?", startLine: 2, endLine: 2, markedText: "beta" }],
+    });
+    expect((await currentQuestions())[0]).toMatchObject({
+      status: "looking",
+      agentName: "Test Agent",
     });
 
     await callTool(mcp, "marks_answer", {
@@ -132,58 +151,42 @@ describe("sending marks to an agent", () => {
 
   it("keeps marks on their lines while the file is edited before the agent looks", async () => {
     const mark = await boxAround("gamma");
-    await human.call("askQuestion", {
-      folderId: null,
-      message: "",
-      marks: [mark],
-      picturePaths: [],
-    });
+    await ask([mark]);
     await human.call("applyRawChanges", {
       uri: mark.uri,
       baseRev: 0,
       changes: [{ from: 0, to: 0, insert: "new first line\n" }],
     });
 
-    expect((await waitForMarks()).question).toMatchObject({
+    expect((await readMarks()).question).toMatchObject({
       marks: [{ startLine: 4, endLine: 4, markedText: "gamma" }],
     });
   });
 
   it("finds the marked line again when the file changed while it was closed", async () => {
     const mark = await boxAround("gamma");
-    await human.call("askQuestion", {
-      folderId: null,
-      message: "",
-      marks: [mark],
-      picturePaths: [],
-    });
+    await ask([mark]);
     await stopAuthority();
     await fs.writeFile(filePath, `extra\nextra\n${FILE_TEXT}`, "utf8");
     await startAuthority();
 
-    expect((await waitForMarks()).question).toMatchObject({ marks: [{ startLine: 5 }] });
+    expect((await readMarks()).question).toMatchObject({ marks: [{ startLine: 5 }] });
   });
 
   it("gives an unanswered question back when the agent goes away", async () => {
     const mark = await boxAround("beta");
-    await human.call("askQuestion", {
-      folderId: null,
-      message: "",
-      marks: [mark],
-      picturePaths: [],
-    });
-    await waitForMarks();
+    await ask([mark]);
+    await readMarks();
     expect((await currentQuestions())[0]?.status).toBe("looking");
 
     await mcp.close();
     await expect.poll(async () => (await currentQuestions())[0]?.status).toBe("waiting");
-    expect((await human.call("loadDesk", {})).presence.agents).toEqual([]);
   });
 
   it("gives a question back when the agent goes away after a first answer", async () => {
     const mark = await boxAround("beta");
     const { questionId } = await ask([mark]);
-    await waitForMarks();
+    await readMarks();
     await callTool(mcp, "marks_answer", { questionId, answers: [{ text: "done" }] });
     await callTool(mcp, "marks_answer", {
       questionId,
@@ -217,7 +220,7 @@ describe("sending marks to an agent", () => {
     const beta = await boxAround("beta");
     const gamma = { ...(await boxAround("gamma")), number: 2 };
     const { questionId } = await ask([beta, gamma]);
-    await waitForMarks();
+    await readMarks();
     await callTool(mcp, "marks_answer", {
       questionId,
       answers: [
@@ -248,18 +251,90 @@ describe("sending marks to an agent", () => {
     expect(await currentQuestions()).toEqual([]);
   });
 
-  it("returns nothing when no marks arrive in time", async () => {
-    expect(await waitForMarks(0)).toEqual({ question: null });
+  it("returns nothing when no marks were sent to this chat", async () => {
+    await ask([await boxAround("beta")]);
+    const other = await connectAgent(endpoint, "Other", t3.chat("chat-2"));
+    const reply = await callTool(other, "marks_read");
+    expect(reply.result?.["structuredContent"]).toEqual({ question: null });
+    await other.close();
+  });
+
+  it("reaches a chat that went to sleep, also after irudd-text restarted", async () => {
+    await mcp.close();
+    await untilReachable();
+    await ask([], "Are you there?");
+    await stopAuthority();
+    await startAuthority();
+    await untilReachable();
+    await ask([], "And now?");
+
+    expect((await t3.messages()).map(({ text }) => text.split("\n\n")[1])).toEqual([
+      "Are you there?",
+      "And now?",
+    ]);
+  });
+
+  it("does not offer a remembered chat that T3 Code no longer reaches", async () => {
+    await mcp.close();
+    await untilReachable();
+    await stopAuthority();
+    await t3.failWith("The thread was not found.");
+    await startAuthority();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(await knownAgents()).toEqual([]);
+  });
+
+  it("says why marks could not be sent, and keeps no question", async () => {
+    await t3.failWith("No running T3 Code server. Agents can list the others.");
+    await expect(ask([await boxAround("beta")])).rejects.toThrow(/No running T3 Code server\.$/);
+    expect(await currentQuestions()).toEqual([]);
+  });
+
+  it("never delivers marks after saying that they were not sent", async () => {
+    await t3.answerAfter(T3_GIVES_UP_AFTER_MS + 1_500);
+    await expect(ask([await boxAround("beta")])).rejects.toThrow("did not answer in time");
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    expect(await t3.messages()).toEqual([]);
+    expect(await currentQuestions()).toEqual([]);
+  }, 20_000);
+
+  it("sends an answered question again, and leaves it answered when that fails", async () => {
+    const { questionId } = await ask([await boxAround("beta")]);
+    await callTool(mcp, "marks_answer", { questionId, answers: [{ text: "done" }] });
+    await t3.failWith("Closed");
+    await expect(human.call("askAgain", { questionId, agentId: AGENT_ID })).rejects.toThrow(
+      "Closed",
+    );
+    expect((await currentQuestions())[0]?.status).toBe("answered");
+
+    await t3.failWith(undefined);
+    await human.call("askAgain", { questionId, agentId: AGENT_ID });
+    expect((await currentQuestions())[0]?.status).toBe("waiting");
+    expect((await t3.messages()).map(questionIdIn)).toEqual([questionId, questionId]);
+  });
+
+  it("knows an agent outside T3 Code by name, and does not offer it marks", async () => {
+    const other = await connectAgent(endpoint, "Terminal Agent");
+    await expect
+      .poll(knownAgents)
+      .toContainEqual(expect.objectContaining({ name: "Terminal Agent", takesMarks: false }));
+    const outsider = (await knownAgents()).find((agent) => !agent.takesMarks);
+    await expect(
+      human.call("askQuestion", {
+        agentId: outsider!.agentId,
+        folderId: null,
+        message: "Hello",
+        marks: [],
+        picturePaths: [],
+      }),
+    ).rejects.toThrow("cannot be reached");
+    await other.close();
+    await untilReachable();
   });
 
   it("drops a question when its last mark is wiped", async () => {
     const mark = await boxAround("beta");
-    const { questionId } = await human.call("askQuestion", {
-      folderId: null,
-      message: "",
-      marks: [mark],
-      picturePaths: [],
-    });
+    const { questionId } = await ask([mark]);
     await human.call("wipeMarks", { questionId, markIds: [mark.markId] });
     expect(await currentQuestions()).toEqual([]);
     const late = await callTool(mcp, "marks_answer", { questionId, answers: [{ text: "late" }] });

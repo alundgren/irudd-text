@@ -5,10 +5,11 @@ export interface ClickedText {
   readonly isEditable: boolean;
   readonly selectionText: string;
   readonly isInField: boolean;
+  readonly canMark: boolean;
 }
 
 export function buildTextMenuTemplate(
-  { isEditable, selectionText, isInField }: ClickedText,
+  { isEditable, selectionText, isInField, canMark }: ClickedText,
   onAction: (action: MenuAction) => void,
 ): MenuItemConstructorOptions[] {
   if (!isEditable) {
@@ -26,13 +27,18 @@ export function buildTextMenuTemplate(
     ...editing,
     { type: "separator" },
     { label: "Select All", click: () => onAction("selectAll") },
-    { type: "separator" },
-    { label: "Mark This for the Agent", click: () => onAction("markSelection") },
+    ...(canMark
+      ? [
+          { type: "separator" as const },
+          { label: "Mark This for the Agent", click: () => onAction("markSelection") },
+        ]
+      : []),
   ];
 }
 
 export function installTextMenu(
   window: BrowserWindow,
+  canMark: () => boolean,
   onAction: (action: MenuAction) => void,
 ): void {
   window.webContents.on("context-menu", (_event, params) => {
@@ -41,6 +47,7 @@ export function installTextMenu(
         isEditable: params.isEditable,
         selectionText: params.selectionText,
         isInField: params.formControlType !== "none",
+        canMark: canMark(),
       },
       onAction,
     );

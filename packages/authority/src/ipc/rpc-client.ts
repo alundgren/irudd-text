@@ -9,6 +9,7 @@ import {
   type AuthorityParams,
   type AuthorityResult,
 } from "./authority-api.ts";
+import type { T3Chat } from "../chats/t3-chat.ts";
 import { readEndpointCredentials, type LocalIpcEndpoint } from "./endpoint.ts";
 import { IPC_PROTOCOL_VERSION } from "./protocol.ts";
 
@@ -50,6 +51,7 @@ export interface AuthorityClientOptions {
   readonly clientName: string;
   readonly role: "agent" | "renderer";
   readonly subscribeEvents?: boolean | undefined;
+  readonly t3Chat?: T3Chat | undefined;
 }
 
 export class AuthorityIpcClient {
@@ -60,9 +62,11 @@ export class AuthorityIpcClient {
   private connectPromise: Promise<void> | undefined;
   private actorId: string | undefined;
   private nextRequestId = 1;
+  private clientName: string;
 
   constructor(options: AuthorityClientOptions) {
     this.options = options;
+    this.clientName = options.clientName;
   }
 
   get currentActorId(): string | undefined {
@@ -74,6 +78,14 @@ export class AuthorityIpcClient {
     return () => {
       this.eventListeners.delete(listener);
     };
+  }
+
+  async introduceAs(name: string): Promise<void> {
+    if (name === this.clientName) {
+      return;
+    }
+    this.clientName = name;
+    await this.call("introduceAgent", { name });
   }
 
   async connect(): Promise<void> {
@@ -228,9 +240,10 @@ export class AuthorityIpcClient {
             kind: "hello",
             protocolVersion: IPC_PROTOCOL_VERSION,
             secret: credentials.secret,
-            clientName: this.options.clientName,
+            clientName: this.clientName,
             role: this.options.role,
             ...(this.options.subscribeEvents ? { subscribeEvents: true } : {}),
+            ...(this.options.t3Chat ? { t3Chat: this.options.t3Chat } : {}),
           })}\n`,
         );
       });

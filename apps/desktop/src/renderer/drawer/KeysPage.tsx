@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { MenuAction } from "../../ipc.contract.ts";
+import { useCanMark } from "../app/desk-context.ts";
 import { IS_MAC, shortcutText } from "../shared/shortcut-text.ts";
 
 const KEYS: readonly (readonly [string, readonly (readonly [string, string])[]])[] = [
@@ -33,12 +34,13 @@ const KEYS: readonly (readonly [string, readonly (readonly [string, string])[]])
       ["Zoom out", "zoomOut"],
     ],
   ],
+];
+
+const MARK_KEYS: (typeof KEYS)[number] = [
+  "Marks",
   [
-    "Marks",
-    [
-      ["Mark what is selected", "markSelection"],
-      ["Send", "sendMarks"],
-    ],
+    ["Mark what is selected", "markSelection"],
+    ["Send", "sendMarks"],
   ],
 ];
 
@@ -46,24 +48,30 @@ const MOUSE: readonly (readonly [string, string])[] = [
   ["Put a file in the stash", "Drag its top edge up. Settings has quicker ways"],
   ["Open the stash and go back", `Pinch, or ${IS_MAC ? "⌘" : "Ctrl"} + wheel`],
   ["Zoom in a close-up", `Pinch, or ${IS_MAC ? "⌘" : "Ctrl"} + wheel`],
-  ["Move the message box", "Drag it. Double-click puts it back"],
   ["Take a file from the stash", "Click it, or drag it to Left, Full or Right"],
   ["Pick a file by name", "Type in the open stash, then Enter. Shift + Enter shows it beside"],
   ["Let two files share the window", "Drag one from the file list to Left or Right"],
   ["Share the window differently", "Drag the middle between the two"],
   ["Close a file", "Drag it to the file list"],
   ["Undo a move", `${IS_MAC ? "⌘" : "Ctrl"} + Z in the stash`],
+];
+
+const MARK_MOUSE: typeof MOUSE = [
+  ["Move the message box", "Drag it. Double-click puts it back"],
   ["Mark without choosing a tool", `${IS_MAC ? "⌥" : "Alt"} + drag`],
 ];
 
 export function KeysPage(): ReactNode {
+  const canMark = useCanMark();
+  const keys = canMark ? [...KEYS, MARK_KEYS] : KEYS;
+  const mouse = canMark ? [...MOUSE, ...MARK_MOUSE] : MOUSE;
   return (
     <>
-      {KEYS.map(([title, keys]) => (
+      {keys.map(([title, shortcuts]) => (
         <section key={title} aria-label={title}>
           <h3>{title}</h3>
           <dl className="keys">
-            {keys.map(([words, action]) => (
+            {shortcuts.map(([words, action]) => (
               <div key={action}>
                 <dt>{words}</dt>
                 <dd>{shortcutText(action as MenuAction)}</dd>
@@ -75,7 +83,7 @@ export function KeysPage(): ReactNode {
       <section aria-label="Mouse">
         <h3>Mouse</h3>
         <dl className="keys">
-          {MOUSE.map(([words, how]) => (
+          {mouse.map(([words, how]) => (
             <div key={words}>
               <dt>{words}</dt>
               <dd>{how}</dd>

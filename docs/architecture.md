@@ -55,6 +55,12 @@ Agents can see and do literally everything that a human can in the app.
 - **Marks hold on to text.** A mark on text is an anchor that moves with every
   edit, whoever made it. What an agent receives is computed when it asks, from
   the text as it is then.
+- **Marks are pushed, not polled.** The bridge tells the authority which chat its
+  agent runs in. Sending marks puts a message in that chat, which wakes the
+  agent. A question is only kept once its message was delivered.
+- **A chat outlives its connection.** The program hosting an agent may stop it
+  while it is idle, so the authority remembers the chat and checks that it can
+  still be reached, not that the agent is connected.
 
 ### Simulation
 

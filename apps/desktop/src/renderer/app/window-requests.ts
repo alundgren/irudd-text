@@ -123,7 +123,14 @@ function stash(desk: DeskWindow, { isOpen, words }: ActionOf<"stash">): void {
   desk.searchStash(words ?? "");
 }
 
+function requireReceiver(desk: DeskWindow): void {
+  if (!desk.canMark) {
+    throw new Error("No agent that can receive marks is known. It must run in a T3 Code chat.");
+  }
+}
+
 function mark(desk: DeskWindow, { uri, words, ...lines }: ActionOf<"mark">): void {
+  requireReceiver(desk);
   const grid = requireText(desk, uri);
   desk.glass.finishDrawing({
     uri,
@@ -136,6 +143,7 @@ function mark(desk: DeskWindow, { uri, words, ...lines }: ActionOf<"mark">): voi
 }
 
 async function sendMarks(desk: DeskWindow, { message }: ActionOf<"send_marks">): Promise<void> {
+  requireReceiver(desk);
   const { glass } = desk;
   if (message !== undefined) {
     glass.setMessage(message);

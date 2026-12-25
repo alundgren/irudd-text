@@ -4,6 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import type { ElectronApplication, Locator, Page } from "@playwright/test";
 import { it } from "vite-plus/test";
+import { resolveLocalIpcEndpoint } from "@irudd-text/authority";
+import { connectAgentInT3Code } from "../simulation/fakes/agent-in-t3-code.ts";
 import { READY_WINDOW_SELECTOR, launchHiddenDesktopApp } from "../tools/hidden-desktop-app.ts";
 
 const STEP_TIMEOUT_MS = 8_000;
@@ -36,16 +38,26 @@ async function withFolderOpen(
   for (const [name, text] of Object.entries(files)) {
     await fs.writeFile(path.join(folder, name), text);
   }
-  const app = await launchHiddenDesktopApp({
+  const endpoint = resolveLocalIpcEndpoint({
     profile: `closeup${crypto.randomBytes(4).toString("hex")}`,
     stateDir: path.join(root, "state"),
+  });
+  const app = await launchHiddenDesktopApp({
+    profile: endpoint.profile,
+    stateDir: endpoint.stateDir,
     openFolderPath: folder,
   });
   try {
     app.context().setDefaultTimeout(STEP_TIMEOUT_MS);
     const page = await app.firstWindow();
     await page.waitForSelector(READY_WINDOW_SELECTOR);
-    await work(page, app);
+    const { agent } = await connectAgentInT3Code(endpoint, root);
+    try {
+      await page.getByRole("button", { name: "helper is ready" }).waitFor();
+      await work(page, app);
+    } finally {
+      await agent.close();
+    }
   } finally {
     await app.close();
     await fs.rm(root, { recursive: true, force: true });
@@ -197,8 +209,10 @@ it.concurrent("keeps a mark on what it was drawn on in an HTML page that lays it
     await turnWheelInside(card, { deltaY: -90, ctrlKey: true, clientX: 1_000, clientY: 60 });
     await turnWheelInside(card, { deltaY: -90, ctrlKey: true, clientX: 1_000, clientY: 60 });
     await turnWheelInside(card, { deltaY: -90, ctrlKey: true, clientX: 1_000, clientY: 60 });
+    await expect
+      .poll(async () => (await stillBoxOf(card)).width, { timeout: STEP_TIMEOUT_MS })
+      .toBeGreaterThan(wide.width * 1.8);
     const nearer = await stillBoxOf(card);
-    expect(nearer.width).toBeGreaterThan(wide.width * 1.8);
     await turnWheelInside(card, { deltaY: 200 });
     const lower = await stillBoxOf(card);
     expect(Math.abs(lower.y - (nearer.y - 200))).toBeLessThan(CLOSE_TO);

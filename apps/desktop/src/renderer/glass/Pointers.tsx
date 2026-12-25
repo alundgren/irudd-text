@@ -2,7 +2,7 @@ import { linesOfAnchor } from "@irudd-text/core";
 import type { Mark, Place, Point } from "@irudd-text/authority";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import type { DeskWindow } from "../app/desk-window.ts";
-import { useDesk, useDeskState, useGlass } from "../app/desk-context.ts";
+import { useDesk, useDeskState, useDrafts, useGlass } from "../app/desk-context.ts";
 import { arrowPath, type TextGrid } from "./mark-geometry.ts";
 import { keepInside, toClientPoint, type Pane } from "./panes.ts";
 
@@ -81,7 +81,7 @@ function curvedArrow(from: Point, to: Point): string {
 
 export function Pointers(): ReactNode {
   const desk = useDesk();
-  const drafts = useGlass((state) => state.drafts);
+  const drafts = useDrafts();
   const questions = useGlass((state) => state.questions);
   const scene = useDeskState((state) => state.shownScene);
   const layer = useRef<SVGSVGElement>(null);

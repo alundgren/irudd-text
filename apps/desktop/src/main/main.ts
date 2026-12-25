@@ -21,6 +21,7 @@ import {
 import { AppUpdates } from "./installation/updates.ts";
 import { WINDOWS_APP_ID } from "./installation/windows-installation.ts";
 import { registerIpcHandlers, type RunningAuthority } from "./ipc-handlers.ts";
+import { MarkMenus } from "./mark-menus.ts";
 import { MarkPictures } from "./mark-pictures.ts";
 import {
   keepCallsOffTheNetwork,
@@ -45,10 +46,13 @@ const PACKAGED_SHIM_PATH = path.join(APP_ROOT, "dist/mcp/mcp-shim.mjs");
 const DEV_SHIM_PATH = path.resolve(APP_ROOT, "../../packages/mcp-bridge/src/bin/mcp-shim.ts");
 const SHELL_URL = pathToFileURL(RENDERER_HTML_PATH).href;
 const RUNTIME_PROFILE = resolveRuntimeProfile({ isPackaged: app.isPackaged, env: process.env });
+const QUIT_SHUTDOWN_WAIT_MS = 2_000;
 
 let mainWindow: BrowserWindow | undefined;
 let authorityStarting: Promise<AuthorityHost> | undefined;
 let isWindowToldOfChanges = false;
+let isWindowLoaded = false;
+let pendingAuthorityLost: string | undefined;
 let appUpdates: AppUpdates | undefined;
 let quitting = false;
 
@@ -75,18 +79,24 @@ async function openFromEnvironment(host: AuthorityHost): Promise<void> {
   }
 }
 
-function startAuthority(): Promise<AuthorityHost> {
+function startAuthority(markMenus: MarkMenus): Promise<AuthorityHost> {
   return startAuthorityHost({
     daemonEntryPath: DAEMON_ENTRY,
     env: RUNTIME_PROFILE.authorityEnv,
     moveToTrash: (entryPath) => shell.trashItem(entryPath),
     onEvent: (event) => {
+      markMenus.follow(event);
       if (isWindowToldOfChanges) {
         sendToRenderer("authorityEvent", event);
       }
     },
     onUnexpectedExit: (code) => {
-      sendToRenderer("authorityLost", `Authority process exited unexpectedly (code ${code}).`);
+      const message = `Authority process exited unexpectedly (code ${code}).`;
+      if (isWindowLoaded) {
+        sendToRenderer("authorityLost", message);
+      } else {
+        pendingAuthorityLost = message;
+      }
     },
   });
 }
@@ -130,11 +140,15 @@ async function shutdownAndQuit(relaunchExecutable?: string): Promise<void> {
   authorityStarting = undefined;
   const updates = appUpdates;
   appUpdates = undefined;
+  const shutdownAuthority = starting?.then((host) => host.shutdown()).catch(() => undefined);
+  const boundedShutdown = shutdownAuthority
+    ? Promise.race([
+        shutdownAuthority,
+        new Promise<void>((resolve) => setTimeout(resolve, QUIT_SHUTDOWN_WAIT_MS)),
+      ])
+    : undefined;
   try {
-    await Promise.all([
-      updates?.cancel().catch(() => undefined),
-      starting?.then((host) => host.shutdown()).catch(() => undefined),
-    ]);
+    await Promise.all([updates?.cancel().catch(() => undefined), boundedShutdown]);
   } finally {
     if (relaunchExecutable) {
       app.relaunch({ execPath: relaunchExecutable, args: [] });
@@ -172,7 +186,12 @@ async function boot(): Promise<void> {
   });
 
   await app.whenReady();
-  authorityStarting = startAuthority();
+  const sendMenuAction = (action: MenuAction): void => {
+    sendToRenderer("menuAction", action);
+  };
+  const applicationMenu = Menu.buildFromTemplate(buildApplicationMenuTemplate(sendMenuAction));
+  const markMenus = new MarkMenus(applicationMenu);
+  authorityStarting = startAuthority(markMenus);
   const authority = prepareAuthority(authorityStarting);
   authority.catch(() => undefined);
   installDefaultSessionPermissions(SHELL_URL);
@@ -191,9 +210,6 @@ async function boot(): Promise<void> {
   );
   appUpdates = updates;
 
-  const sendMenuAction = (action: MenuAction): void => {
-    sendToRenderer("menuAction", action);
-  };
   registerIpcHandlers({
     authority,
     previews,
@@ -209,8 +225,7 @@ async function boot(): Promise<void> {
       getMainWindow: () => mainWindow,
     }),
   });
-  const menuTemplate = buildApplicationMenuTemplate(sendMenuAction);
-  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate));
+  Menu.setApplicationMenu(applicationMenu);
 
   mainWindow = createLockedMainWindow({
     preloadPath: PRELOAD_PATH,
@@ -224,10 +239,19 @@ async function boot(): Promise<void> {
       mainWindow = undefined;
     },
   });
-  installTextMenu(mainWindow, sendMenuAction);
+  installTextMenu(mainWindow, () => markMenus.areShown, sendMenuAction);
   runShortcutsPressedInPreviews(mainWindow, sendMenuAction);
   keepCallsOffTheNetwork(mainWindow.webContents);
-  await Promise.all([authority, mainWindow.loadURL(SHELL_URL)]);
+  await Promise.all([
+    authority,
+    mainWindow.loadURL(SHELL_URL).then(() => {
+      isWindowLoaded = true;
+      if (pendingAuthorityLost !== undefined) {
+        sendToRenderer("authorityLost", pendingAuthorityLost);
+        pendingAuthorityLost = undefined;
+      }
+    }),
+  ]);
 
   void updates
     .prune()

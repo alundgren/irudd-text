@@ -22,7 +22,9 @@ import type { AuthorityEvent } from "../authority/authority-types.ts";
 import { documentUriToFilePath, filePathToDocumentUri } from "../fs/uri.ts";
 import type { PersistedFolderRecord } from "../ipc/authority-api.ts";
 import type { DeskStore } from "../persistence/desk-store.ts";
-import { AgentsListening } from "./agents-listening.ts";
+import type { T3Chat } from "../chats/t3-chat.ts";
+import { KnownAgents } from "./known-agents.ts";
+import { messageForChat } from "./message-for-chat.ts";
 import { findAgainIn, quoteAt } from "./quotes.ts";
 import type {
   AgentPresence,
@@ -50,6 +52,8 @@ export interface DeskOptions {
   readonly openForAgent: (actorId: string, filePath: string) => Promise<DocumentUri>;
   readonly getText: (uri: DocumentUri) => Text | undefined;
   readonly listFolders: () => readonly PersistedFolderRecord[];
+  readonly sendToChat: (chat: T3Chat, message: string) => Promise<void>;
+  readonly readChatTitle: (chat: T3Chat) => Promise<string>;
 }
 
 export interface DeskState {
@@ -77,16 +81,21 @@ export class Desk {
   private readonly options: DeskOptions;
   private readonly questions = new Map<string, Question>();
   private readonly claims = new Map<string, string>();
-  private readonly listening: AgentsListening<string>;
+  private readonly agents: KnownAgents;
   private scenes: readonly Scene[] = [];
   private arrangement: SavedArrangement | undefined;
   private readonly movedSinceSaved = new Set<string>();
 
   constructor(options: DeskOptions) {
     this.options = options;
-    this.listening = new AgentsListening((presence) => {
-      options.emit({ kind: "agent_presence", presence });
-    });
+    this.agents = new KnownAgents(
+      {
+        readChatTitle: options.readChatTitle,
+        rememberChats: (chats) => options.store.saveChats(chats),
+        onChange: (presence) => options.emit({ kind: "agent_presence", presence }),
+      },
+      options.store.loadChats(),
+    );
     for (const question of options.store.listQuestions()) {
       const wasClaimed = question.status === "looking";
       this.questions.set(
@@ -94,6 +103,10 @@ export class Desk {
         wasClaimed ? { ...question, status: "waiting" } : question,
       );
     }
+  }
+
+  get presence(): AgentPresence {
+    return this.agents.presence;
   }
 
   get currentArrangement(): SavedArrangement | undefined {
@@ -111,7 +124,7 @@ export class Desk {
       arrangement: this.loadArrangement(folder?.folderId ?? null),
       questions: [...this.questions.values()],
       scenes: this.scenes,
-      presence: this.listening.presence,
+      presence: this.presence,
     };
   }
 
@@ -135,7 +148,7 @@ export class Desk {
     this.options.store.saveSettings(settings);
   }
 
-  askQuestion(asked: NewQuestion): Question {
+  async askQuestion(asked: NewQuestion): Promise<Question> {
     const question: Question = {
       ...asked,
       questionId: crypto.randomUUID(),
@@ -144,15 +157,43 @@ export class Desk {
       status: "waiting",
       answers: [],
     };
-    this.keep(question);
-    this.offerToListeningAgents();
-    return this.requireQuestion(question.questionId);
+    this.questions.set(question.questionId, question);
+    try {
+      await this.sendToAgent(question, asked.agentId);
+    } catch (error) {
+      this.wipeQuestion(question.questionId);
+      throw error;
+    }
+    const sent = this.requireQuestion(question.questionId);
+    this.keep(sent);
+    return sent;
   }
 
-  askAgain(questionId: string): void {
+  async askAgain(questionId: string, agentId: string): Promise<void> {
+    const before = this.requireQuestion(questionId);
+    const { agentName: _before, ...question } = before;
     this.claims.delete(questionId);
-    this.keep({ ...this.requireQuestion(questionId), status: "waiting" });
-    this.offerToListeningAgents();
+    this.keep({ ...question, agentId, status: "waiting" });
+    try {
+      await this.sendToAgent(before, agentId);
+    } catch (error) {
+      const now = this.questions.get(questionId);
+      if (now?.status === "waiting") {
+        this.keep({ ...before, status: before.status === "looking" ? "waiting" : before.status });
+      }
+      throw error;
+    }
+  }
+
+  private async sendToAgent(question: Question, agentId: string): Promise<void> {
+    const receiver = this.agents.reachableChat(agentId);
+    if (!receiver) {
+      throw new AuthorityError({
+        code: "chat_unreachable",
+        message: "That agent cannot be reached any more.",
+      });
+    }
+    await this.options.sendToChat(receiver.chat, messageForChat(this.describeForAgent(question)));
   }
 
   wipeMarks(questionId: string, markIds: readonly string[]): void {
@@ -191,17 +232,17 @@ export class Desk {
     }
   }
 
-  async takeQuestion(actorId: string, waitMs: number): Promise<QuestionForAgent | null> {
-    const waiting = this.nextWaitingQuestion();
-    const questionId = waiting?.questionId ?? (await this.listening.wait(actorId, waitMs));
-    if (questionId === undefined) {
+  async readQuestion(actorId: string, questionId?: string): Promise<QuestionForAgent | null> {
+    const wanted =
+      questionId === undefined ? this.nextQuestionFor(actorId) : this.requireQuestion(questionId);
+    if (!wanted) {
       return null;
     }
-    if (waiting) {
-      this.claim(questionId, actorId);
+    if (wanted.status === "waiting") {
+      this.claim(wanted.questionId, actorId);
     }
-    await this.openMarkedFiles(questionId, actorId);
-    const question = this.questions.get(questionId);
+    await this.openMarkedFiles(wanted.questionId, actorId);
+    const question = this.questions.get(wanted.questionId);
     return question ? this.describeForAgent(question) : null;
   }
 
@@ -233,7 +274,6 @@ export class Desk {
     if (isDone) {
       this.claims.delete(questionId);
     }
-    this.offerToListeningAgents();
   }
 
   private claimUnfinished(question: Question, actorId: string): Question["status"] {
@@ -241,7 +281,7 @@ export class Desk {
     if (claimedBy !== undefined && claimedBy !== actorId) {
       return question.status;
     }
-    if (this.listening.isConnected(actorId)) {
+    if (this.agents.isConnected(actorId)) {
       this.claims.set(question.questionId, actorId);
       return "looking";
     }
@@ -275,7 +315,7 @@ export class Desk {
     const scene: Scene = {
       sceneId: crypto.randomUUID(),
       title: wanted.title,
-      agentName: this.listening.nameOf(actorId),
+      agentName: this.agents.nameOf(actorId),
       shownAtMs: Date.now(),
       sheets: [...sheets, ...pointedAt],
       pointers,
@@ -293,19 +333,23 @@ export class Desk {
     this.options.emit({ kind: "scene_removed", sceneId });
   }
 
-  agentConnected(actorId: string, name: string): void {
-    this.listening.connect(actorId, name.trim().slice(0, MAX_AGENT_NAME_LENGTH) || "Agent");
+  agentConnected(actorId: string, name: string, chat?: T3Chat): void {
+    this.agents.connect(actorId, name.trim().slice(0, MAX_AGENT_NAME_LENGTH) || "Agent", chat);
+  }
+
+  agentActed(actorId: string): void {
+    this.agents.acted(actorId);
   }
 
   agentIntroduced(actorId: string, name: string): void {
     const trimmed = name.trim().slice(0, MAX_AGENT_NAME_LENGTH);
     if (trimmed.length > 0) {
-      this.listening.rename(actorId, trimmed);
+      this.agents.rename(actorId, trimmed);
     }
   }
 
   agentDisconnected(actorId: string): void {
-    this.listening.disconnect(actorId);
+    this.agents.disconnect(actorId);
     for (const [questionId, claimedBy] of this.claims) {
       const question = this.questions.get(questionId);
       if (claimedBy === actorId && question) {
@@ -313,7 +357,6 @@ export class Desk {
         this.keep({ ...question, status: "waiting" });
       }
     }
-    this.offerToListeningAgents();
   }
 
   fileChanged(uri: DocumentUri, baseLength: number, changes: readonly TextChange[]): void {
@@ -352,7 +395,7 @@ export class Desk {
   close(): void {
     this.saveMovedQuestions(() => true);
     this.claims.clear();
-    this.listening.close();
+    this.agents.close();
   }
 
   private saveMovedQuestions(isWanted: (question: Question) => boolean): void {
@@ -396,22 +439,11 @@ export class Desk {
     };
   }
 
-  private nextWaitingQuestion(): Question | undefined {
-    return [...this.questions.values()].find((question) => question.status === "waiting");
-  }
-
-  private offerToListeningAgents(): void {
-    for (const question of this.questions.values()) {
-      const wasTaken =
-        question.status !== "waiting" ||
-        this.listening.offer((actorId) => {
-          this.claim(question.questionId, actorId);
-          return question.questionId;
-        });
-      if (!wasTaken) {
-        return;
-      }
-    }
+  private nextQuestionFor(actorId: string): Question | undefined {
+    const agentId = this.agents.agentIdOf(actorId);
+    return [...this.questions.values()].find(
+      (question) => question.status === "waiting" && question.agentId === agentId,
+    );
   }
 
   private claim(questionId: string, actorId: string): void {
@@ -419,7 +451,7 @@ export class Desk {
     this.keep({
       ...this.requireQuestion(questionId),
       status: "looking",
-      agentName: this.listening.nameOf(actorId),
+      agentName: this.agents.nameOf(actorId),
     });
   }
 

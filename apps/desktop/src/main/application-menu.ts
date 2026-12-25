@@ -1,13 +1,27 @@
-import type { MenuItemConstructorOptions } from "electron";
+import type { Menu, MenuItemConstructorOptions } from "electron";
 import { MENU_ACTION_ACCELERATORS, type MenuAction } from "../ipc.contract.ts";
 
 const MACOS_PLATFORM = "darwin";
+const HIDDEN_UNTIL_MARKS_CAN_BE_SENT = { visible: false, enabled: false } as const;
+
+const MARK_ITEM_IDS = ["marks-separator", "markSelection", "sendMarks"] as const;
+
+export function showMarkItems(menu: Menu, isShown: boolean): void {
+  for (const id of MARK_ITEM_IDS) {
+    const item = menu.getMenuItemById(id);
+    if (item) {
+      item.visible = isShown;
+      item.enabled = isShown;
+    }
+  }
+}
 
 export function buildApplicationMenuTemplate(
   onAction: (action: MenuAction) => void,
   platform: string = process.platform,
 ): MenuItemConstructorOptions[] {
   const menuCommand = (label: string, action: MenuAction): MenuItemConstructorOptions => ({
+    id: action,
     label,
     accelerator: MENU_ACTION_ACCELERATORS[action][0],
     registerAccelerator: platform === MACOS_PLATFORM,
@@ -48,9 +62,9 @@ export function buildApplicationMenuTemplate(
         { type: "separator" },
         menuCommand("Find", "find"),
         menuCommand("Find in Folder", "findInFolder"),
-        { type: "separator" },
-        menuCommand("Mark Selection", "markSelection"),
-        menuCommand("Send Marks", "sendMarks"),
+        { type: "separator", id: "marks-separator", visible: false },
+        { ...menuCommand("Mark Selection", "markSelection"), ...HIDDEN_UNTIL_MARKS_CAN_BE_SENT },
+        { ...menuCommand("Send Marks", "sendMarks"), ...HIDDEN_UNTIL_MARKS_CAN_BE_SENT },
       ],
     },
     {

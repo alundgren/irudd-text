@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { T3ChatSchema } from "../chats/t3-chat.ts";
 
 export const IPC_PROTOCOL_VERSION = 2;
 
@@ -9,6 +10,7 @@ export const HelloFrameSchema = Schema.Struct({
   clientName: Schema.String,
   role: Schema.Literals(["agent", "renderer"]),
   subscribeEvents: Schema.optionalKey(Schema.Boolean),
+  t3Chat: Schema.optionalKey(T3ChatSchema),
 });
 
 export const RequestFrameSchema = Schema.Struct({

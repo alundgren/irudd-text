@@ -2,7 +2,7 @@ import type { Mark } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
 import { Textarea } from "@ui-sdk/react/textarea";
 import type { KeyboardEvent, ReactNode } from "react";
-import { useDesk, useDeskState, useGlass } from "../app/desk-context.ts";
+import { useDesk, useDeskState, useDrafts, useGlass } from "../app/desk-context.ts";
 import { Icon } from "../shared/Icon.tsx";
 import { markAnswered } from "./glass.ts";
 import type { PlacedMark } from "./mark-geometry.ts";
@@ -98,7 +98,7 @@ function nameOfNumber({ number }: Mark, isSent: boolean, hasNews: boolean): stri
 export function MarkLayer({ uri, space, place, width }: MarkLayerProps): ReactNode {
   const desk = useDesk();
   const { glass } = desk;
-  const drafts = useGlass((state) => state.drafts);
+  const drafts = useDrafts();
   const questions = useGlass((state) => state.questions);
   const unseen = useGlass((state) => state.unseenAnswerIds);
   useDeskState((state) => state.settings.textSize);

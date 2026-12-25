@@ -4,6 +4,7 @@ export const AuthorityErrorCodeSchema = Schema.Literals([
   "already_exists",
   "buffer_not_open",
   "buffer_still_open",
+  "chat_unreachable",
   "file_not_found",
   "file_access_failed",
   "invalid_cursor",
