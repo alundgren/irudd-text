@@ -131,6 +131,3 @@ blue is you, rust is the agent.
 - **Everything has a name.** Every control can be found by its name, by people
   using a screen reader and by tests alike.
 - **Native window buttons share the top bar:** left on macOS, right on Windows.
-
-The earlier tabbed [wireframe](shell-wireframe.html) is kept for comparison
-until the stash has proven itself.

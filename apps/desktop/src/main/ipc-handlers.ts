@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import { DocumentUriSchema, type AuthorityParams } from "@irudd-text/authority";
 import { dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import type { AuthorityHost } from "./authority-host.ts";
+import type { AppUpdates } from "./installation/updates.ts";
 import type { MarkPictures } from "./mark-pictures.ts";
 import type { PreviewFiles } from "./preview-protocol.ts";
 import { CancellableCalls } from "./cancellable-calls.ts";
@@ -20,6 +21,8 @@ export interface RegisterIpcHandlersOptions {
   readonly previews: PreviewFiles;
   readonly pictures: MarkPictures;
   readonly agentSetup: AgentSetup;
+  readonly updates: AppUpdates;
+  readonly onRestartToUpdate: () => Promise<void>;
 }
 
 const LINK_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
@@ -39,7 +42,16 @@ const decodePictureParams = Schema.decodeUnknownSync(
 );
 
 export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
-  const { host, getMainWindow, assertShellSender, previews, pictures, agentSetup } = options;
+  const {
+    host,
+    getMainWindow,
+    assertShellSender,
+    previews,
+    pictures,
+    agentSetup,
+    updates,
+    onRestartToUpdate,
+  } = options;
   const choosePath = async (kind: "openFile" | "openDirectory"): Promise<string | undefined> => {
     const windowRef = getMainWindow();
     const { canceled, filePaths } = windowRef
@@ -91,6 +103,13 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
       }
     },
     getAgentSetup: () => Promise.resolve(agentSetup),
+    getUpdateStatus: () => Promise.resolve(updates.snapshot()),
+    checkForUpdates: () => {
+      void updates.check();
+      return Promise.resolve();
+    },
+    cancelUpdate: () => updates.cancel(),
+    restartToUpdate: () => onRestartToUpdate(),
     cancelAuthorityCall: async (cancellationId) => {
       cancellableCalls.cancel(cancellationId);
     },

@@ -4,40 +4,27 @@
     <clipPath id="sTileClip">
       <use href="#sTile"/>
     </clipPath>
-    <path id="sLeftSlab" d="M 278 72 L 284 72 L 284 218 C 284 230 294 238 306 238 L 388 238 C 414 238 426 250 426 276 L 426 716 C 426 742 414 754 388 754 L 306 754 C 294 754 284 762 284 774 L 284 920 L 278 920 C 122 920 58 856 58 700 L 58 292 C 58 136 122 72 278 72 Z"/>
-    <path id="sBrassBeam" d="M 322 58 L 702 58 C 712 58 720 66 720 76 L 720 194 C 720 204 712 212 702 212 L 620 212 C 594 212 580 226 580 254 L 580 738 C 580 766 594 780 620 780 L 702 780 C 712 780 720 788 720 798 L 720 916 C 720 926 712 934 702 934 L 322 934 C 312 934 304 926 304 916 L 304 798 C 304 788 312 780 322 780 L 404 780 C 430 780 444 766 444 738 L 444 254 C 444 226 430 212 404 212 L 322 212 C 312 212 304 204 304 194 L 304 76 C 304 66 312 58 322 58 Z"/>
-    <linearGradient id="sDesk" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#625c54"/>
-      <stop offset="100%" stop-color="#35302b"/>
-    </linearGradient>
-    <linearGradient id="sStone" x1="0%" y1="0%" x2="40%" y2="100%">
-      <stop offset="0%" stop-color="#e9e3d8"/>
-      <stop offset="55%" stop-color="#cec8bc"/>
-      <stop offset="100%" stop-color="#b5ada0"/>
-    </linearGradient>
-    <linearGradient id="sBrass" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#fae6a0"/>
-      <stop offset="46%" stop-color="#e3bf62"/>
-      <stop offset="100%" stop-color="#af8020"/>
-    </linearGradient>
-    <linearGradient id="sRim" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#b4aca0" stop-opacity="0.65"/>
-      <stop offset="100%" stop-color="#191613" stop-opacity="0.55"/>
+    <linearGradient id="sPaper" x1="10%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#f9f5ee"/>
+      <stop offset="100%" stop-color="#d8d0c2"/>
     </linearGradient>
   </defs>
-  <use href="#sTile" fill="url(#sDesk)"/>
+  <use href="#sTile" fill="url(#sPaper)"/>
   <g clip-path="url(#sTileClip)">
-    <g transform="translate(0 28)">
-      <use href="#sLeftSlab" fill="#7c7569"/>
-      <use href="#sLeftSlab" transform="matrix(-1 0 0 1 1024 0)" fill="#7c7569"/>
-    </g>
-    <use href="#sLeftSlab" fill="url(#sStone)"/>
-    <use href="#sLeftSlab" transform="matrix(-1 0 0 1 1024 0)" fill="url(#sStone)"/>
-    <rect x="118" y="362" width="234" height="88" rx="24" fill="#17479e"/>
-    <rect x="672" y="542" width="234" height="88" rx="24" fill="#97300f"/>
-    <use href="#sBrassBeam" transform="translate(0 28)" fill="#6b480e"/>
-    <use href="#sBrassBeam" fill="url(#sBrass)"/>
-    <use href="#sBrassBeam" fill="none" stroke="#fff7d6" stroke-opacity="0.62" stroke-width="8"/>
-    <use href="#sTile" fill="none" stroke="url(#sRim)" stroke-width="26"/>
+    <rect x="0" y="0" width="184" height="1024" fill="#ddd5c7"/>
+    <rect x="180" y="0" width="12" height="1024" fill="#c0b7a7"/>
+    <rect x="0" y="346" width="1024" height="156" fill="#ffffff" fill-opacity="0.5"/>
+
+    <rect x="256" y="196" width="520" height="82" rx="30" fill="#232f3a"/>
+    <rect x="296" y="382" width="374" height="82" rx="30" fill="#17479e"/>
+    <path
+      d="M 702 326 H 790 A 18 18 0 0 1 790 362 H 766 V 484 H 790 A 18 18 0 0 1 790 520 H 702 A 18 18 0 0 1 702 484 H 726 V 362 H 702 A 18 18 0 0 1 702 326 Z"
+      fill="#17479e"
+    />
+    <rect x="296" y="568" width="232" height="82" rx="30" fill="#232f3a"/>
+    <rect x="564" y="568" width="280" height="82" rx="30" fill="#9e3210"/>
+    <rect x="256" y="754" width="440" height="82" rx="30" fill="#232f3a"/>
+
+    <use href="#sTile" fill="none" stroke="#968d7f" stroke-opacity="0.8" stroke-width="32"/>
   </g>
 </svg>

@@ -4,6 +4,8 @@
 
 - Only `StateDatabase` opens the database. Each feature has its own store that
   owns its tables, and no other code reads or writes them.
+- Never edit a migration that has shipped; append new migrations to `MIGRATIONS`
+  so existing user databases upgrade forward cleanly.
 - A store that needs periodic upkeep registers it with the shared sweep instead
   of running its own timer. Keep each run short, because it shares a thread with
   edits.

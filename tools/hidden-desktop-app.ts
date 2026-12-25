@@ -2,7 +2,7 @@ import path from "node:path";
 import { _electron as electron, type ElectronApplication } from "@playwright/test";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
-const DESKTOP_MAIN_ENTRY = path.join(REPO_ROOT, "apps/desktop/src/main/main.ts");
+const DESKTOP_MAIN_ENTRY = path.join(REPO_ROOT, "apps/desktop/dist/main/main.mjs");
 const VARIABLE_THAT_MAKES_ELECTRON_RUN_AS_PLAIN_NODE = "ELECTRON_RUN_AS_NODE";
 
 export interface HiddenDesktopAppOptions {

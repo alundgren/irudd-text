@@ -1,9 +1,10 @@
 import type { Scene } from "@irudd-text/authority";
 import { Button } from "@ui-sdk/react/button";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Icon } from "../shared/Icon.tsx";
 import { MOST_SHOWN } from "../sheets/arrangement.ts";
 import { useDesk, useDeskState } from "./desk-context.ts";
+import { useUpdates } from "./use-updates.ts";
 
 function Notice({
   children,
@@ -65,6 +66,37 @@ function SceneNotice({ scene }: { readonly scene: Scene }): ReactNode {
   );
 }
 
+function UpdateNotice(): ReactNode {
+  const { bridge } = useDesk();
+  const updates = useUpdates();
+  const [restarting, setRestarting] = useState(false);
+  const [error, setError] = useState<string>();
+  if (updates?.phase !== "ready") {
+    return null;
+  }
+  return (
+    <Notice isProblem={error !== undefined}>
+      <p>{error ?? updates.message}</p>
+      <Button
+        className="key go"
+        disabled={restarting}
+        onClick={() => {
+          setRestarting(true);
+          setError(undefined);
+          bridge
+            .restartToUpdate()
+            .catch((cause: unknown) => {
+              setError(cause instanceof Error ? cause.message : "Could not restart. Try again.");
+            })
+            .finally(() => setRestarting(false));
+        }}
+      >
+        Restart to update
+      </Button>
+    </Notice>
+  );
+}
+
 export function Notices(): ReactNode {
   const desk = useDesk();
   const scenes = useDeskState((state) => state.scenes);
@@ -82,6 +114,7 @@ export function Notices(): ReactNode {
           <p>{problem}</p>
         </Notice>
       )}
+      <UpdateNotice />
       {scenes.map((scene) => (
         <SceneNotice key={scene.sceneId} scene={scene} />
       ))}
