@@ -53,7 +53,8 @@ update status, build output, Cancel, and Retry.
 
 Open **Drawer → Agent** in `irudd-text` to copy the exact MCP setup command for
 Claude Code, Codex, or another MCP client. The installed MCP launcher uses the
-app's bundled runtime and automatically follows app updates.
+app's bundled runtime and automatically follows app updates, also in agents that
+are already running.
 
 Add it once; agents started after that have the editor's tools whenever
 `irudd-text` is running. An agent that lacks them should say so and offer to add

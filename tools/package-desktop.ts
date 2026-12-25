@@ -88,12 +88,14 @@ async function smokeCheckPackagedRuntime(bundle: string, isWindows: boolean): Pr
     windowsHide: true,
     timeout: SMOKE_TIMEOUT_MS,
   });
-  await exec(executable, ["--check", path.join(resources, "dist/mcp/mcp-shim.mjs")], {
-    cwd: resources,
-    env,
-    windowsHide: true,
-    timeout: SMOKE_TIMEOUT_MS,
-  });
+  for (const script of ["mcp-shim.mjs", "mcp-server.mjs"]) {
+    await exec(executable, ["--check", path.join(resources, "dist/mcp", script)], {
+      cwd: resources,
+      env,
+      windowsHide: true,
+      timeout: SMOKE_TIMEOUT_MS,
+    });
+  }
 }
 
 async function moveIntoOutput(
