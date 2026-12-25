@@ -200,6 +200,8 @@ export function FramePage({ uri }: { readonly uri: DocumentUri }): ReactNode {
         return { x: left - scrolled.current.x * scale, y: top - scrolled.current.y * scale };
       },
       scrollTop: () => scrolled.current.y,
+      scrollLeft: () => scrolled.current.x,
+      isScrollSettled: () => pendingRestoreId === undefined,
       scrollTo: (top) => post({ kind: "scrollTo", left: scrolled.current.x, top }),
       grid: () => undefined,
       place: (mark) => latestPlace.current(mark),

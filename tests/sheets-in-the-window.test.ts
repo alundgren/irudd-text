@@ -669,6 +669,7 @@ it.concurrent("unmounts offscreen stashed sheets and mounts lightweight preview 
   ).join("\n");
   await fs.writeFile(path.join(folder, "long.txt"), `${longText}\n`);
   await fs.writeFile(path.join(folder, "notes.md"), "# Heading\n\nSome **markdown** prose.\n");
+  await fs.writeFile(path.join(folder, "preview-only.md"), "# Preview\n\nInitial text.\n");
   await fs.writeFile(
     path.join(folder, "page.html"),
     `<!doctype html><html><body style="margin:0"><div style="height:2600px">top</div><p id="end">bottom</p></body></html>`,
@@ -713,6 +714,10 @@ it.concurrent("unmounts offscreen stashed sheets and mounts lightweight preview 
     await mdSheet.locator(".irudd-editor-line-text").first().waitFor();
     await mdSheet.locator(".page-text").waitFor();
     await mdSheet.getByRole("button", { name: "Put in the stash" }).click();
+
+    const previewOnlySheet = await openFromList(page, "preview-only.md");
+    await previewOnlySheet.locator(".page-text").waitFor();
+    await previewOnlySheet.getByRole("button", { name: "Put in the stash" }).click();
 
     const htmlSheet = await openFromList(page, "page.html");
     const frame = htmlSheet.locator("iframe");
@@ -784,6 +789,19 @@ it.concurrent("unmounts offscreen stashed sheets and mounts lightweight preview 
     await expectStash(page, false);
     await sheetIn(page, "notes.md").locator(".irudd-editor-line-text").first().waitFor();
     await sheetIn(page, "notes.md").locator(".page-text").waitFor();
+
+    await openStash(page);
+    await sheetIn(page, "preview-only.md").click();
+    await expectStash(page, false);
+    const restoredPreview = sheetIn(page, "preview-only.md");
+    await restoredPreview.getByRole("radio", { name: "Text" }).click();
+    const previewRows = restoredPreview.locator(".irudd-editor-row:visible");
+    await previewRows.first().waitFor();
+    expect(await restoredPreview.locator("canvas:visible").count()).toBe(0);
+    await previewRows.first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("!");
+    await expect.poll(() => previewRows.first().textContent()).toBe("1# Preview!");
 
     await openStash(page);
     await sheetIn(page, "page.html").click();

@@ -40,16 +40,11 @@
   z-index: 4;
 }
 
-.sheet:is([data-away], [data-asleep]) {
+.sheet[data-away] {
   visibility: hidden;
 }
 
-.sheet[data-asleep] > * {
-  display: none;
-}
-
-.world[data-lifted]
-  .sheet:is([data-shown], [data-held], [data-leaving]):not([data-in-front], [data-asleep]) {
+.world[data-lifted] .sheet:is([data-shown], [data-held], [data-leaving]):not([data-in-front]) {
   will-change: transform;
 }
 

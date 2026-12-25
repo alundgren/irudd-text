@@ -130,6 +130,7 @@ function useScrolledPane(
         return { x: bounds?.left ?? 0, y: bounds?.top ?? 0 };
       },
       scrollTop: () => scroller.current?.scrollTop ?? 0,
+      scrollLeft: () => scroller.current?.scrollLeft ?? 0,
       scrollTo: (top) => {
         scroller.current?.scrollTo({ top });
       },

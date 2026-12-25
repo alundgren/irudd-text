@@ -245,6 +245,7 @@ export class DeskWindow {
       onFileShown: (uri, target) => this.fileShown(uri, target),
       onFileSaved: (uri, isDirty) => this.fileSaved(uri, isDirty),
       onFileClosed: (uri) => this.fileClosed(uri),
+      canFocusText: (uri) => sheetAt(this.arrangement.get(), uri)?.view !== "preview",
       onOtherEvent: (event) => this.handleEvent(event),
     });
     this.arrangement.subscribe(() => {
@@ -845,10 +846,11 @@ export class DeskWindow {
     if (isPicture) {
       if (!this.surfaces.isPictured(uri)) {
         for (const pane of panes) {
-          if (pane.element.clientHeight > 0 || pane.element.clientWidth > 0) {
+          const isSettled = pane.isScrollSettled?.() ?? true;
+          if (isSettled && (pane.element.clientHeight > 0 || pane.element.clientWidth > 0)) {
             this.rememberScroll(uri, pane.space, {
               top: pane.scrollTop(),
-              left: pane.element.scrollLeft,
+              left: pane.scrollLeft(),
             });
           }
         }

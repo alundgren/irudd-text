@@ -20,6 +20,7 @@ function paneOfText(uri: DocumentUri, text: TextSurface, attached: AttachedTextS
       return { x: left, y: top };
     },
     scrollTop: () => host.scrollTop,
+    scrollLeft: () => host.scrollLeft,
     scrollTo: (top) => {
       host.scrollTop = top;
     },

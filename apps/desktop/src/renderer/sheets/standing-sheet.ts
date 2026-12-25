@@ -33,7 +33,6 @@ export class StandingSheet {
   laidOut: LaidOutAt = { zoom: 1, height: 0 };
   isPicture = false;
   isInPlace = false;
-  private asleep = false;
   private compact = false;
   private drawn: { readonly now: Stance; readonly laidOut: LaidOutAt } | undefined;
   private headerParts: HeaderParts | undefined;
@@ -47,17 +46,6 @@ export class StandingSheet {
   isDrawnAs({ zoom, height }: LaidOutAt, isPicture: boolean): boolean {
     const { laidOut } = this;
     return laidOut.zoom === zoom && laidOut.height === height && this.isPicture === isPicture;
-  }
-
-  get isAsleep(): boolean {
-    return this.asleep;
-  }
-
-  setAsleep(isAsleep: boolean): void {
-    if (this.asleep !== isAsleep) {
-      this.asleep = isAsleep;
-      this.element.toggleAttribute("data-asleep", isAsleep);
-    }
   }
 
   get isCompact(): boolean {

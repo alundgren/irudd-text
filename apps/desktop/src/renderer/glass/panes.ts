@@ -9,6 +9,8 @@ export interface Pane {
   readonly element: HTMLElement;
   readonly origin: () => Point;
   readonly scrollTop: () => number;
+  readonly scrollLeft: () => number;
+  readonly isScrollSettled?: (() => boolean) | undefined;
   readonly scrollTo: (top: number) => void;
   readonly grid: () => TextGrid | undefined;
   readonly place: (mark: Mark) => PlacedMark | undefined;

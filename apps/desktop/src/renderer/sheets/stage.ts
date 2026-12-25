@@ -193,6 +193,7 @@ export class Stage {
     return () => {
       if (this.standing.get(uri) === standing) {
         this.standing.delete(uri);
+        this.options.showAsPicture(uri, false);
       }
     };
   }
@@ -621,7 +622,6 @@ export class Stage {
     for (const uri of shown) {
       const standing = this.standing.get(uri);
       standing?.element.removeAttribute("data-away");
-      standing?.setAsleep(false);
       this.arrived(uri);
     }
     const isPuttingAway = this.leaving.size > 0 && shown.length < before.shown.length;
@@ -790,11 +790,6 @@ export class Stage {
       return false;
     }
     const isCompact = this.isCompactCard(uri, frame);
-    if (standing.isAsleep && this.maySleep(uri, frame)) {
-      standing.setCompact(isCompact);
-      standing.now = goal;
-      return false;
-    }
     if (standing.now === undefined) {
       standing.setCompact(isCompact);
       standing.now = this.startOf(uri, goal, frame);
@@ -873,6 +868,9 @@ export class Stage {
     }
     standing.setCompact(this.isCompactCard(uri, frame));
     standing.isPicture = this.isPictureNow(uri);
+    if (!standing.isPicture) {
+      this.options.showAsPicture(uri, false);
+    }
     standing.laidOut = laidOut;
     standing.now = this.startOf(uri, goal, frame);
     standing.draw();
@@ -1081,11 +1079,6 @@ export class Stage {
       return false;
     }
     return !order.includes(uri) || (isAtRest && !this.isStashOpen);
-  }
-
-  private maySleep(uri: DocumentUri, { slots }: Frame): boolean {
-    const isStashShut = !this.isStashOpen && this.openness === 0;
-    return isStashShut && this.hand?.uri !== uri && !slots.has(uri) && !this.leaving.has(uri);
   }
 
   private drawLens(isAtRest: boolean): void {
