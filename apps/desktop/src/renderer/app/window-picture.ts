@@ -18,6 +18,15 @@ export interface ViewportRect {
   readonly bottom: number;
 }
 
+export function intersectRects(first: ViewportRect, second: ViewportRect): ViewportRect {
+  return {
+    left: Math.max(first.left, second.left),
+    top: Math.max(first.top, second.top),
+    right: Math.min(first.right, second.right),
+    bottom: Math.min(first.bottom, second.bottom),
+  };
+}
+
 export function clampToViewport(
   rect: ViewportRect,
   viewportWidth: number,
@@ -26,13 +35,15 @@ export function clampToViewport(
   if (viewportWidth < 1 || viewportHeight < 1) {
     return undefined;
   }
-  const left = Math.max(0, Math.min(viewportWidth, rect.left));
-  const top = Math.max(0, Math.min(viewportHeight, rect.top));
-  const right = Math.max(left, Math.min(viewportWidth, rect.right));
-  const bottom = Math.max(top, Math.min(viewportHeight, rect.bottom));
-  const width = right - left;
-  const height = bottom - top;
-  return width >= 1 && height >= 1 ? { x: left, y: top, width, height } : undefined;
+  const clipped = intersectRects(rect, {
+    left: 0,
+    top: 0,
+    right: viewportWidth,
+    bottom: viewportHeight,
+  });
+  const width = clipped.right - clipped.left;
+  const height = clipped.bottom - clipped.top;
+  return width >= 1 && height >= 1 ? { x: clipped.left, y: clipped.top, width, height } : undefined;
 }
 
 function resolveRegion(request: TakePictureRequest): PictureRegion {
@@ -47,6 +58,18 @@ function clampElementArea(element: Element | null | undefined): PictureArea | un
     return undefined;
   }
   return clampToViewport(element.getBoundingClientRect(), window.innerWidth, window.innerHeight);
+}
+
+function clampPaneArea(element: Element | null | undefined): PictureArea | undefined {
+  if (!element) {
+    return undefined;
+  }
+  const paneRect = element.getBoundingClientRect();
+  const sheetBody = element.closest(".sheet-body");
+  const visibleRect = sheetBody
+    ? intersectRects(paneRect, sheetBody.getBoundingClientRect())
+    : paneRect;
+  return clampToViewport(visibleRect, window.innerWidth, window.innerHeight);
 }
 
 function findSheetElement(uri: DocumentUri): HTMLElement | undefined {
@@ -116,7 +139,7 @@ function resolveEditorArea(desk: DeskWindow, uri: DocumentUri): PictureArea {
       `${fileNameOf(uri)} is in preview-only view, so its editor pane is not visible.`,
     );
   }
-  const area = clampElementArea(desk.panes.at(uri, "text")?.element);
+  const area = clampPaneArea(desk.panes.at(uri, "text")?.element);
   if (!area) {
     throw new Error(`The editor pane of ${fileNameOf(uri)} is not visible right now.`);
   }
@@ -133,7 +156,7 @@ function resolvePreviewArea(desk: DeskWindow, uri: DocumentUri): PictureArea {
   if (!isPicture && !isCloseUp && sheet?.view === "text") {
     throw new Error(`${fileNameOf(uri)} is in text-only view, so its preview pane is not visible.`);
   }
-  const area = clampElementArea(desk.panes.at(uri, "page")?.element);
+  const area = clampPaneArea(desk.panes.at(uri, "page")?.element);
   if (!area) {
     throw new Error(`The preview pane of ${fileNameOf(uri)} is not visible right now.`);
   }
@@ -148,7 +171,10 @@ function resolveSheetArea(uri: DocumentUri): PictureArea {
   return area;
 }
 
-function resolvePictureArea(desk: DeskWindow, request: TakePictureRequest): PictureArea {
+function resolvePictureArea(
+  desk: DeskWindow,
+  request: TakePictureRequest,
+): PictureArea | undefined {
   const region = resolveRegion(request);
   if (region === "window") {
     if (request.uri !== undefined) {
@@ -156,15 +182,7 @@ function resolvePictureArea(desk: DeskWindow, request: TakePictureRequest): Pict
         'A file uri cannot be used with region "window". Use "sheet", "editor", or "preview" instead.',
       );
     }
-    const area = clampToViewport(
-      { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight },
-      window.innerWidth,
-      window.innerHeight,
-    );
-    if (!area) {
-      throw new Error("The window has no visible area to picture right now.");
-    }
-    return area;
+    return undefined;
   }
   if (region === "file_list") {
     return resolveFileListArea(desk, request.uri);
@@ -204,7 +222,7 @@ export async function takeWindowPicture(
   });
   const area = resolvePictureArea(desk, request);
   const [picturePath] = await desk.bridge.takePictures({
-    areas: [area],
+    ...(area === undefined ? {} : { areas: [area] }),
     maxWidth: request.maxWidth,
   });
   return { picturePath };

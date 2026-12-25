@@ -10,8 +10,18 @@ import {
   resolveLocalIpcEndpoint,
   startAuthorityIpcServer,
 } from "@irudd-text/authority";
-import { clampPictureArea, pngDimensions } from "../apps/desktop/src/main/mark-pictures.ts";
-import { clampToViewport } from "../apps/desktop/src/renderer/app/window-picture.ts";
+import type { BrowserWindow, NativeImage } from "electron";
+import {
+  MAX_PICTURES_AT_ONCE,
+  MarkPictures,
+  clampPictureArea,
+  pngDimensions,
+} from "../apps/desktop/src/main/mark-pictures.ts";
+import { decodePictureParams } from "../apps/desktop/src/main/ipc-handlers.ts";
+import {
+  clampToViewport,
+  intersectRects,
+} from "../apps/desktop/src/renderer/app/window-picture.ts";
 import { connectAgentInT3Code } from "../simulation/fakes/agent-in-t3-code.ts";
 import {
   callTool,
@@ -54,6 +64,17 @@ async function readPngSize(picturePath: string) {
 
 describe("window_look geometry helpers", () => {
   it("clamps viewport and main capture areas and drops empty or offscreen rects", () => {
+    expect(
+      intersectRects(
+        { left: -200, top: -150, right: 1_400, bottom: 1_200 },
+        { left: 0, top: 88, right: 1_000, bottom: 700 },
+      ),
+    ).toEqual({
+      left: 0,
+      top: 88,
+      right: 1_000,
+      bottom: 700,
+    });
     expect(clampToViewport({ left: -10, top: 20, right: 300, bottom: 500 }, 250, 400)).toEqual({
       x: 0,
       y: 20,
@@ -91,6 +112,87 @@ describe("window_look geometry helpers", () => {
     expect(pngDimensions(fakePng)).toEqual({ width: 640, height: 480 });
     expect(pngDimensions(Buffer.from("not a png"))).toBeUndefined();
     expect(pngDimensions(Buffer.alloc(10))).toBeUndefined();
+  });
+
+  it("enforces MAX_PICTURES_AT_ONCE when decoding picture IPC params", () => {
+    const area = { x: 0, y: 0, width: 100, height: 100 };
+    expect(decodePictureParams({ maxWidth: 800 })).toEqual({ maxWidth: 800 });
+    expect(
+      decodePictureParams({ areas: Array.from({ length: MAX_PICTURES_AT_ONCE }, () => area) })
+        .areas,
+    ).toHaveLength(MAX_PICTURES_AT_ONCE);
+    expect(() =>
+      decodePictureParams({
+        areas: Array.from({ length: MAX_PICTURES_AT_ONCE + 1 }, () => area),
+      }),
+    ).toThrow();
+  });
+
+  it("handles destroyed windows and minimized [0, 0] whole-window capture safely in MarkPictures", async () => {
+    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "irudd-mark-pictures-"));
+    try {
+      const pngBytes = Buffer.from(ONE_PIXEL_PNG, "base64");
+      const fakeImage = {
+        isEmpty: () => false,
+        toPNG: () => pngBytes,
+        getScaleFactors: () => [1],
+      } as unknown as NativeImage;
+
+      let destroyed = true;
+      let getContentSizeCalls = 0;
+      const captureCalls: unknown[] = [];
+      const fakeWindow = {
+        isDestroyed: () => destroyed,
+        getContentSize: () => {
+          getContentSizeCalls += 1;
+          if (destroyed) {
+            throw new Error("Object has been destroyed");
+          }
+          return [0, 0];
+        },
+        webContents: {
+          isDestroyed: () => destroyed,
+          capturePage: async (rect?: unknown) => {
+            if (destroyed) {
+              throw new Error("Object has been destroyed");
+            }
+            captureCalls.push(rect);
+            return fakeImage;
+          },
+        },
+      } as unknown as BrowserWindow;
+
+      const pictures = new MarkPictures(stateDir, () => fakeWindow);
+      expect(await pictures.take(undefined)).toEqual([]);
+      expect(getContentSizeCalls).toBe(0);
+
+      destroyed = false;
+      const wholePaths = await pictures.take(undefined);
+      expect(wholePaths).toHaveLength(1);
+      expect(captureCalls).toEqual([undefined]);
+      expect(getContentSizeCalls).toBe(0);
+      expect(await readPngSize(wholePaths[0]!)).toEqual({ width: 1, height: 1 });
+
+      const areaPaths = await pictures.take([{ x: 0, y: 0, width: 100, height: 100 }]);
+      expect(areaPaths).toEqual([]);
+      expect(getContentSizeCalls).toBe(1);
+
+      const midCaptureWindow = {
+        isDestroyed: () => destroyed,
+        getContentSize: () => [800, 600],
+        webContents: {
+          isDestroyed: () => destroyed,
+          capturePage: async () => {
+            destroyed = true;
+            throw new Error("Object has been destroyed");
+          },
+        },
+      } as unknown as BrowserWindow;
+      const midCapture = new MarkPictures(stateDir, () => midCaptureWindow);
+      expect(await midCapture.take(undefined)).toEqual([]);
+    } finally {
+      await fs.rm(stateDir, { recursive: true, force: true }).catch(() => undefined);
+    }
   });
 });
 
@@ -228,6 +330,15 @@ describe("window_look regions and resizing in the running window", () => {
     await ask("window_act", { action: { kind: "close_up", uri: mdFile.uri } });
     const closeUpPreview = await look({ region: "preview", maxWidth: 3_840 });
     expect(closeUpPreview.size.width).toBeGreaterThan(previewOnly.size.width);
+    expect(closeUpPreview.size.height).toBeLessThan(wholeFull.size.height);
+
+    await ask("window_act", {
+      action: { kind: "close_up", uri: mdFile.uri, zoom: 2, middle: { x: 0.5, y: 0.5 } },
+    });
+    const zoomedCloseUpPreview = await look({ region: "preview", maxWidth: 3_840 });
+    expect(zoomedCloseUpPreview.size).toEqual(closeUpPreview.size);
+    expect(zoomedCloseUpPreview.size.height).toBeLessThan(wholeFull.size.height);
+
     expect(await lookRefused({ region: "editor" })).toContain("close-up");
     expect(await lookRefused({ region: "file_list" })).toContain("close-up");
     await ask("window_act", { action: { kind: "close_up", uri: null } });

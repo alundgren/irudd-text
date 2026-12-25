@@ -6,7 +6,7 @@ import type { PictureArea } from "../ipc.contract.ts";
 
 const PICTURE_FOLDER_NAME = "pictures";
 const KEEP_PICTURES_FOR_MS = 24 * 60 * 60 * 1_000;
-const MAX_PICTURES_AT_ONCE = 6;
+export const MAX_PICTURES_AT_ONCE = 6;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const PNG_IHDR_MIN_BYTES = 24;
 const PNG_WIDTH_OFFSET = 16;
@@ -79,6 +79,29 @@ function encodePicturePng(picture: NativeImage, maxWidth: number | undefined): B
   return resized.isEmpty() ? undefined : resized.toPNG();
 }
 
+function isWindowUsable(window: BrowserWindow | undefined): window is BrowserWindow {
+  return window !== undefined && !window.isDestroyed() && !window.webContents.isDestroyed();
+}
+
+async function captureWindowPage(
+  window: BrowserWindow,
+  rect?: Rectangle,
+): Promise<NativeImage | undefined> {
+  if (!isWindowUsable(window)) {
+    return undefined;
+  }
+  try {
+    return rect === undefined
+      ? await window.webContents.capturePage()
+      : await window.webContents.capturePage(rect);
+  } catch (error) {
+    if (!isWindowUsable(window)) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
 export class MarkPictures {
   private readonly folderPath: string;
   private readonly getWindow: () => BrowserWindow | undefined;
@@ -89,31 +112,64 @@ export class MarkPictures {
   }
 
   async take(
-    areas: readonly PictureArea[],
+    areas?: readonly PictureArea[],
     options: TakePicturesOptions = {},
   ): Promise<readonly string[]> {
     const window = this.getWindow();
-    if (!window) {
+    if (!isWindowUsable(window) || (areas !== undefined && areas.length === 0)) {
       return [];
     }
-    const [contentWidth = 0, contentHeight = 0] = window.getContentSize();
     await fs.mkdir(this.folderPath, { recursive: true, mode: 0o700 });
     await this.removeOldPictures();
+    if (!isWindowUsable(window)) {
+      return [];
+    }
+    if (areas === undefined) {
+      const picturePath = await this.savePicture(window, undefined, options.maxWidth);
+      return picturePath ? [picturePath] : [];
+    }
+    return this.takeAreas(window, areas, options.maxWidth);
+  }
+
+  private async takeAreas(
+    window: BrowserWindow,
+    areas: readonly PictureArea[],
+    maxWidth: number | undefined,
+  ): Promise<readonly string[]> {
+    const [contentWidth = 0, contentHeight = 0] = window.getContentSize();
+    if (contentWidth < 1 || contentHeight < 1) {
+      return [];
+    }
     const picturePaths: string[] = [];
     for (const area of areas.slice(0, MAX_PICTURES_AT_ONCE)) {
+      if (!isWindowUsable(window)) {
+        break;
+      }
       const rect = clampPictureArea(area, contentWidth, contentHeight);
       if (!rect) {
         continue;
       }
-      const picture = await window.webContents.capturePage(rect);
-      const png = encodePicturePng(picture, options.maxWidth);
-      if (png) {
-        const picturePath = path.join(this.folderPath, `${crypto.randomUUID()}.png`);
-        await fs.writeFile(picturePath, png, { mode: 0o600 });
+      const picturePath = await this.savePicture(window, rect, maxWidth);
+      if (picturePath) {
         picturePaths.push(picturePath);
       }
     }
     return picturePaths;
+  }
+
+  private async savePicture(
+    window: BrowserWindow,
+    rect: Rectangle | undefined,
+    maxWidth: number | undefined,
+  ): Promise<string | undefined> {
+    const picture = await captureWindowPage(window, rect);
+    const png = picture ? encodePicturePng(picture, maxWidth) : undefined;
+    if (!png) {
+      return undefined;
+    }
+    const picturePath = path.join(this.folderPath, `${crypto.randomUUID()}.png`);
+    await fs.writeFile(picturePath, png, { mode: 0o600 });
+    return picturePath;
   }
 
   async removeOldPictures(): Promise<void> {
