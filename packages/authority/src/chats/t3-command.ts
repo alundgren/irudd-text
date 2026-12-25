@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
+import path from "node:path";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { AuthorityError } from "../authority-error.ts";
@@ -38,6 +39,22 @@ function startT3(cliPath: string, args: readonly string[]): ChildProcess {
   });
 }
 
+function stopT3(child: ChildProcess): void {
+  if (process.platform !== "win32" || child.pid === undefined) {
+    child.kill();
+    return;
+  }
+  const systemFolder = path.join(process.env["SystemRoot"] ?? "C:\\Windows", "System32");
+  spawn(path.join(systemFolder, "taskkill.exe"), ["/pid", String(child.pid), "/t", "/f"], {
+    stdio: "ignore",
+    windowsHide: true,
+  }).once("error", () => child.kill());
+}
+
+function firstSentence(text: string): string {
+  return /^.*?[.!?](?=\s|$)/s.exec(text)?.[0] ?? text;
+}
+
 function runT3(
   { cliPath }: T3Chat,
   args: readonly string[],
@@ -58,13 +75,15 @@ function runT3(
       resume(
         exitCode === 0
           ? Effect.succeed(output)
-          : Effect.fail(chatUnreachable(problem.trim() || "T3 Code did not take the message.")),
+          : Effect.fail(
+              chatUnreachable(firstSentence(problem.trim()) || "T3 Code did not take the message."),
+            ),
       );
     });
     child.stdin?.on("error", () => undefined);
     child.stdin?.end(input);
     return Effect.sync(() => {
-      child.kill();
+      stopT3(child);
     });
   }).pipe(
     Effect.timeoutOrElse({

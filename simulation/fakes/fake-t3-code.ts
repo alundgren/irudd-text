@@ -11,12 +11,17 @@ export interface FakeT3Code {
   readonly chat: (threadId: string) => T3Chat;
   readonly messages: () => Promise<readonly MessageInChat[]>;
   readonly failWith: (problem: string | undefined) => Promise<void>;
+  readonly answerAfter: (delayMs: number) => Promise<void>;
 }
 
 const PROGRAM = `
 import fs from "node:fs";
 const folder = import.meta.dirname;
 const [, action, threadId] = process.argv.slice(2);
+if (fs.existsSync(folder + "/delay.txt")) {
+  const delayMs = Number(fs.readFileSync(folder + "/delay.txt", "utf8"));
+  await new Promise((resolve) => setTimeout(resolve, delayMs));
+}
 if (fs.existsSync(folder + "/problem.txt")) {
   process.stderr.write(fs.readFileSync(folder + "/problem.txt", "utf8"));
   process.exit(1);
@@ -56,6 +61,7 @@ export async function installFakeT3Code(root: string): Promise<FakeT3Code> {
       const file = path.join(folder, "problem.txt");
       await (problem === undefined ? fs.rm(file, { force: true }) : fs.writeFile(file, problem));
     },
+    answerAfter: (delayMs) => fs.writeFile(path.join(folder, "delay.txt"), String(delayMs)),
   };
 }
 

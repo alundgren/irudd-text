@@ -23,6 +23,7 @@ import {
 
 const CHAT = "thread:delegated-task:command%3Amcp%3Ac38527c2:1";
 const AGENT_ID = `t3:${CHAT}`;
+const T3_GIVES_UP_AFTER_MS = 8_000;
 const FILE_TEXT = "alpha\nbeta\ngamma\ndelta\n";
 
 let root: string;
@@ -284,10 +285,18 @@ describe("sending marks to an agent", () => {
   });
 
   it("says why marks could not be sent, and keeps no question", async () => {
-    await t3.failWith("No running T3 Code server.");
-    await expect(ask([await boxAround("beta")])).rejects.toThrow("No running T3 Code server.");
+    await t3.failWith("No running T3 Code server. Agents can list the others.");
+    await expect(ask([await boxAround("beta")])).rejects.toThrow(/No running T3 Code server\.$/);
     expect(await currentQuestions()).toEqual([]);
   });
+
+  it("never delivers marks after saying that they were not sent", async () => {
+    await t3.answerAfter(T3_GIVES_UP_AFTER_MS + 1_500);
+    await expect(ask([await boxAround("beta")])).rejects.toThrow("did not answer in time");
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    expect(await t3.messages()).toEqual([]);
+    expect(await currentQuestions()).toEqual([]);
+  }, 20_000);
 
   it("sends an answered question again, and leaves it answered when that fails", async () => {
     const { questionId } = await ask([await boxAround("beta")]);
