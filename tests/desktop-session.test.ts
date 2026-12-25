@@ -192,4 +192,90 @@ describe("desktop session against a real in-process authority", () => {
 
     expect(editor.editorText()).toBe(`C${THREE_LINES}`);
   });
+
+  it("switches between files without a second getBufferSnapshot roundtrip, including already-open and binary files", async () => {
+    const editor = await openEditor({
+      "notes.txt": THREE_LINES,
+      "second.ts": "export const value = 42;\n",
+      "binary.dat": "PNG\0\x01\x02\n",
+    });
+    const requestsBefore = editor.snapshotRequests().length;
+
+    await editor.openFile("second.ts");
+    await waitUntil(
+      "second.ts is mounted",
+      () => editor.editorText() === "export const value = 42;\n",
+    );
+    expect(editor.snapshotRequests().length).toBe(requestsBefore);
+
+    await editor.openFile("binary.dat");
+    await waitUntil(
+      "binary.dat is mounted",
+      () => editor.status().uri?.includes("binary.dat") === true,
+    );
+    expect(editor.editorText()).toBe("PNG\0\x01\x02\n");
+    expect(editor.controller().readOnly).toBe(true);
+    expect(editor.snapshotRequests().length).toBe(requestsBefore);
+
+    await editor.openFile("notes.txt");
+    await waitUntil(
+      "already-open notes.txt is shown again",
+      () => editor.editorText() === THREE_LINES,
+    );
+    expect(editor.snapshotRequests().length).toBe(requestsBefore);
+  });
+
+  it("falls back to getBufferSnapshot for files exceeding the inline snapshot bound", async () => {
+    const hugeContent = `${"x".repeat(2_200_000)}\n`;
+    const editor = await openEditor({
+      "notes.txt": THREE_LINES,
+      "huge.txt": hugeContent,
+    });
+    const requestsBefore = editor.snapshotRequests().length;
+
+    await editor.openFile("huge.txt");
+    await waitUntil("huge.txt is mounted", () => editor.editorText().length === hugeContent.length);
+    expect(editor.snapshotRequests().length).toBe(requestsBefore + 1);
+  });
+
+  it("returns an inline snapshot from openFile only when includeSnapshot is requested", async () => {
+    const editor = await openEditor({
+      "notes.txt": THREE_LINES,
+      "extra.txt": "extra line\n",
+    });
+
+    const withoutInline = await editor.agent.call("openFile", {
+      path: editor.filePath("extra.txt"),
+      activate: false,
+    });
+    expect(withoutInline.snapshot).toBeUndefined();
+
+    const withInline = await editor.agent.call("openFile", {
+      path: editor.filePath("extra.txt"),
+      activate: false,
+      includeSnapshot: true,
+    });
+    expect(withInline.snapshot?.content).toBe("extra line\n");
+    expect(withInline.snapshot?.summary.uri).toBe(withInline.uri);
+  });
+
+  it("omits inline snapshots on active_buffer_changed for raster picture files", async () => {
+    const editor = await openEditor({
+      "notes.txt": THREE_LINES,
+      "photo.png": "\x89PNG\r\n\x1a\n\0\0\0\rIHDR",
+    });
+
+    await editor.openFile("photo.png");
+    await waitUntil(
+      "photo.png active_buffer_changed settles",
+      () => editor.status().uri?.endsWith("/photo.png") === true,
+    );
+    const event = editor
+      .receivedEvents()
+      .find(
+        (candidate) =>
+          candidate.kind === "active_buffer_changed" && candidate.uri.endsWith("/photo.png"),
+      );
+    expect(event?.kind === "active_buffer_changed" ? event.snapshot : "wrong").toBeUndefined();
+  });
 });

@@ -5,12 +5,9 @@ import { useDesk } from "../app/desk-context.ts";
 import { IconButton } from "../shared/IconButton.tsx";
 import { useStore } from "../shared/store.ts";
 
-export function FindBar({ uri }: { readonly uri: DocumentUri }): ReactNode {
+function FindBarContent(): ReactNode {
   const { find } = useDesk();
-  const { uri: searched, wanted, spans, currentIndex } = useStore(find.state, (state) => state);
-  if (searched !== uri) {
-    return null;
-  }
+  const { wanted, spans, currentIndex } = useStore(find.state, (state) => state);
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key === "Enter") {
       event.preventDefault();
@@ -49,4 +46,10 @@ export function FindBar({ uri }: { readonly uri: DocumentUri }): ReactNode {
       />
     </div>
   );
+}
+
+export function FindBar({ uri }: { readonly uri: DocumentUri }): ReactNode {
+  const { find } = useDesk();
+  const isOpen = useStore(find.state, (state) => state.uri === uri);
+  return isOpen ? <FindBarContent /> : null;
 }

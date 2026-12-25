@@ -83,15 +83,34 @@ export class RecoveryStore {
   private readonly hooks: RecoveryStoreHooks;
   private readonly lastRecordedRevs = new Map<DocumentUri, number>();
   private readonly staleDeletedUris = new Set<DocumentUri>();
+  private readonly knownRecoveryUris = new Set<DocumentUri>();
   private readonly statements = new Map<string, StatementSync>();
   private readonly pendingEdits: PendingRecoveryEdit[] = [];
+  private knownUrisLoaded = false;
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(database: StateDatabase, hooks: RecoveryStoreHooks = {}) {
     this.database = database;
     this.hooks = hooks;
+    this.loadKnownRecoveryUris();
     database.registerSweep("merge recovery edits", () => this.mergePiledUpEdits());
     database.registerBeforeClose(() => this.flushPendingEditsSafely());
+  }
+
+  private loadKnownRecoveryUris(): void {
+    const rows = this.database.tryRead<readonly { readonly uri: string }[] | undefined>(
+      () =>
+        this.prepared(
+          "SELECT uri FROM recovery_buffers UNION SELECT DISTINCT uri FROM recovery_edits",
+        ).all() as unknown as readonly { readonly uri: string }[],
+      undefined,
+    );
+    if (rows !== undefined) {
+      for (const row of rows) {
+        this.knownRecoveryUris.add(row.uri as DocumentUri);
+      }
+      this.knownUrisLoaded = true;
+    }
   }
 
   private prepared(sql: string): StatementSync {
@@ -150,20 +169,24 @@ export class RecoveryStore {
     }
   }
 
-  private discardPendingEditsFor(uri: DocumentUri): void {
+  private discardPendingEditsFor(uri: DocumentUri): boolean {
+    let discarded = false;
     for (let index = this.pendingEdits.length - 1; index >= 0; index--) {
       if (this.pendingEdits[index]!.uri === uri) {
         this.pendingEdits.splice(index, 1);
+        discarded = true;
       }
     }
     if (this.pendingEdits.length === 0) {
       this.clearFlushTimer();
     }
+    return discarded;
   }
 
   saveRecoveryBuffer(record: PersistedRecoveryBuffer): void {
     this.discardPendingEditsFor(record.uri);
     this.lastRecordedRevs.delete(record.uri);
+    this.knownRecoveryUris.add(record.uri);
     try {
       this.database.runInTransaction(() => {
         this.replaceRecoveryBuffer(record);
@@ -184,6 +207,7 @@ export class RecoveryStore {
     if (this.lastRecordedRevs.get(uri) !== rev - 1) {
       return false;
     }
+    this.knownRecoveryUris.add(uri);
     this.pendingEdits.push({ uri, rev, changes });
     this.lastRecordedRevs.set(uri, rev);
     if (this.pendingEdits.length >= MAX_PENDING_EDITS) {
@@ -210,7 +234,10 @@ export class RecoveryStore {
 
   getRecoveryBuffer(uri: DocumentUri): PersistedRecoveryBuffer | undefined {
     this.flushPendingEditsSafely();
-    if (this.staleDeletedUris.has(uri)) {
+    if (
+      this.staleDeletedUris.has(uri) ||
+      (this.knownUrisLoaded && !this.knownRecoveryUris.has(uri))
+    ) {
       return undefined;
     }
     return this.database.tryRead(() => {
@@ -276,6 +303,8 @@ export class RecoveryStore {
         if (lastRecordedRev !== undefined) {
           this.lastRecordedRevs.set(movedUri, lastRecordedRev);
         }
+        this.knownRecoveryUris.delete(uri);
+        this.knownRecoveryUris.add(movedUri);
         this.staleDeletedUris.delete(movedUri);
       }
       if (movedAny) {
@@ -304,13 +333,19 @@ export class RecoveryStore {
     options?: { readonly markStaleOnFailure?: boolean | undefined },
   ): void {
     const markStaleOnFailure = options?.markStaleOnFailure ?? true;
-    this.discardPendingEditsFor(uri);
+    const hadPending = this.discardPendingEditsFor(uri);
     this.lastRecordedRevs.delete(uri);
+    if (this.knownUrisLoaded && !this.knownRecoveryUris.has(uri) && !hadPending) {
+      this.staleDeletedUris.delete(uri);
+      this.hooks.onWriteSuccess?.([uri]);
+      return;
+    }
     try {
       let deletedAny = false;
       this.database.runInTransaction(() => {
         deletedAny = this.deleteRows(uri);
       });
+      this.knownRecoveryUris.delete(uri);
       this.staleDeletedUris.delete(uri);
       this.hooks.onWriteSuccess?.([uri]);
       if (deletedAny) {

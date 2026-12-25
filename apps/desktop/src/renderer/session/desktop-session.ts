@@ -1,5 +1,5 @@
 import { uriAfterMove, type DocumentUri, type FileMove } from "@irudd-text/core";
-import type { AuthorityEvent } from "@irudd-text/authority";
+import type { AuthorityEvent, BufferSnapshot } from "@irudd-text/authority";
 import type { DesktopBridge } from "../../ipc.contract.ts";
 import {
   OpenFile,
@@ -13,6 +13,7 @@ import {
 export interface DesktopSessionOptions {
   readonly bridge: DesktopBridge;
   readonly mountSurface: (options: MountSurfaceOptions) => MountedEditorSurface;
+  readonly batchMount?: ((work: () => void) => void) | undefined;
   readonly onAuthorityLost?: (() => void) | undefined;
   readonly onFileStatusChange?: ((status: FileStatus) => void) | undefined;
   readonly onFileProblem?: ((problem: string) => void) | undefined;
@@ -31,6 +32,12 @@ interface FileBeingLoaded {
   isForgotten: boolean;
 }
 
+interface PendingSnapshot {
+  uri: DocumentUri;
+  snapshot: BufferSnapshot;
+  readonly eventsMeanwhile: FileEvent[];
+}
+
 export class DesktopSession {
   private readonly options: DesktopSessionOptions;
   private readonly bridge: DesktopBridge;
@@ -38,6 +45,7 @@ export class DesktopSession {
   private readonly unsubscribers: Array<() => void> = [];
   private readonly files = new Map<DocumentUri, OpenFile>();
   private readonly loading = new Map<DocumentUri, FileBeingLoaded>();
+  private readonly pendingSnapshots = new Map<DocumentUri, PendingSnapshot>();
   private activeUri: DocumentUri | undefined;
   private isAuthorityLost = false;
   private showSequence = 0;
@@ -67,6 +75,7 @@ export class DesktopSession {
     for (const uri of this.loading.keys()) {
       this.forgetLoading(uri);
     }
+    this.pendingSnapshots.clear();
     for (const file of this.files.values()) {
       file.destroy();
     }
@@ -95,8 +104,39 @@ export class DesktopSession {
     file?.surface.reportViewport();
   }
 
+  acceptSnapshot(uri: DocumentUri, snapshot: BufferSnapshot): void {
+    if (this.files.has(uri) || this.loading.has(uri) || this.pendingSnapshots.has(uri)) {
+      return;
+    }
+    this.pendingSnapshots.set(uri, { uri, snapshot, eventsMeanwhile: [] });
+  }
+
+  dropPendingSnapshot(uri: DocumentUri): void {
+    this.pendingSnapshots.delete(uri);
+  }
+
+  openAndLoad(uri: DocumentUri): Promise<OpenFile | undefined> {
+    const known = this.files.get(uri) ?? this.consumePendingSnapshot(uri);
+    if (known) {
+      return Promise.resolve(known);
+    }
+    const alreadyLoading = this.loading.get(uri);
+    if (alreadyLoading) {
+      return alreadyLoading.loaded;
+    }
+    const entry: FileBeingLoaded = {
+      uri,
+      eventsMeanwhile: [],
+      isForgotten: false,
+      loaded: Promise.resolve(undefined),
+    };
+    this.loading.set(uri, entry);
+    entry.loaded = this.openAndFetchFile(entry);
+    return entry.loaded;
+  }
+
   load(uri: DocumentUri): Promise<OpenFile | undefined> {
-    const known = this.files.get(uri);
+    const known = this.files.get(uri) ?? this.consumePendingSnapshot(uri);
     if (known) {
       return Promise.resolve(known);
     }
@@ -117,6 +157,7 @@ export class DesktopSession {
 
   forget(uri: DocumentUri): void {
     this.forgetLoading(uri);
+    this.pendingSnapshots.delete(uri);
     const file = this.files.get(uri);
     if (!file) {
       return;
@@ -141,17 +182,58 @@ export class DesktopSession {
       return;
     }
     const token = ++this.showSequence;
-    const file = await this.load(uri);
+    const file = this.files.get(uri) ?? this.consumePendingSnapshot(uri) ?? (await this.load(uri));
     if (!file || token !== this.showSequence) {
       return;
     }
-    this.moveActiveTo(file.uri);
-    this.options.onFileShown?.(file.uri, jumpTarget);
-    file.jumpTo(jumpTarget ?? {});
-    if (this.options.canFocusText?.(file.uri) ?? true) {
-      file.surface.focus();
+    const show = (): void => {
+      this.moveActiveTo(file.uri);
+      this.options.onFileShown?.(file.uri, jumpTarget);
+      file.jumpTo(jumpTarget ?? {});
+      if (this.options.canFocusText?.(file.uri) ?? true) {
+        file.surface.focus();
+      }
+      file.surface.reportViewport();
+    };
+    if (this.options.batchMount) {
+      this.options.batchMount(show);
+    } else {
+      show();
     }
-    file.surface.reportViewport();
+  }
+
+  private consumePendingSnapshot(uri: DocumentUri): OpenFile | undefined {
+    const pending = this.pendingSnapshots.get(uri);
+    if (!pending) {
+      return undefined;
+    }
+    this.pendingSnapshots.delete(uri);
+    return this.adoptSnapshot(pending.uri, pending.snapshot, pending.eventsMeanwhile);
+  }
+
+  private adoptSnapshot(
+    uri: DocumentUri,
+    snapshot: BufferSnapshot,
+    eventsMeanwhile: readonly FileEvent[],
+  ): OpenFile {
+    const file = new OpenFile({
+      bridge: this.bridge,
+      uri,
+      snapshot,
+      sessionPrefix: `${this.sessionPrefix}-${++this.filesOpened}`,
+      mountSurface: this.options.mountSurface,
+      onStatusChange: (status) => this.options.onFileStatusChange?.(status),
+      onProblem: (problem) => this.options.onFileProblem?.(problem),
+      isActive: (candidate) => this.activeUri === candidate,
+    });
+    this.files.set(uri, file);
+    if (this.isAuthorityLost) {
+      file.loseAuthority();
+    }
+    for (const event of eventsMeanwhile) {
+      file.handleEvent(event);
+    }
+    return file;
   }
 
   private moveActiveTo(uri: DocumentUri | undefined): void {
@@ -162,30 +244,56 @@ export class DesktopSession {
     }
   }
 
+  private async openAndFetchFile(entry: FileBeingLoaded): Promise<OpenFile | undefined> {
+    const requestedUri = entry.uri;
+    try {
+      const opened = await this.bridge
+        .openFile({ path: requestedUri, activate: false, includeSnapshot: true })
+        .catch(() => undefined);
+      if (!opened || entry.isForgotten) {
+        return undefined;
+      }
+      const wasMoved = entry.uri !== requestedUri;
+      if (!wasMoved && opened.uri !== requestedUri) {
+        const existing = this.files.get(opened.uri) ?? this.consumePendingSnapshot(opened.uri);
+        if (existing) {
+          return existing;
+        }
+        const existingLoad = this.loading.get(opened.uri);
+        if (existingLoad) {
+          return existingLoad.loaded;
+        }
+        if (this.loading.get(entry.uri) === entry) {
+          this.loading.delete(entry.uri);
+        }
+        entry.uri = opened.uri;
+        this.loading.set(opened.uri, entry);
+      }
+      const snapshot =
+        opened.snapshot ??
+        (await this.bridge.getBufferSnapshot({ uri: entry.uri }).catch(() => undefined));
+      if (!snapshot || entry.isForgotten) {
+        return undefined;
+      }
+      const alignedSnapshot =
+        snapshot.summary.uri === entry.uri
+          ? snapshot
+          : { ...snapshot, summary: { ...snapshot.summary, uri: entry.uri } };
+      return this.adoptSnapshot(entry.uri, alignedSnapshot, entry.eventsMeanwhile);
+    } finally {
+      if (this.loading.get(entry.uri) === entry) {
+        this.loading.delete(entry.uri);
+      }
+    }
+  }
+
   private async fetchFile(entry: FileBeingLoaded): Promise<OpenFile | undefined> {
     try {
       const snapshot = await this.bridge.getBufferSnapshot({ uri: entry.uri });
       if (!snapshot || entry.isForgotten) {
         return undefined;
       }
-      const file = new OpenFile({
-        bridge: this.bridge,
-        uri: entry.uri,
-        snapshot,
-        sessionPrefix: `${this.sessionPrefix}-${++this.filesOpened}`,
-        mountSurface: this.options.mountSurface,
-        onStatusChange: (status) => this.options.onFileStatusChange?.(status),
-        onProblem: (problem) => this.options.onFileProblem?.(problem),
-        isActive: (uri) => this.activeUri === uri,
-      });
-      this.files.set(entry.uri, file);
-      if (this.isAuthorityLost) {
-        file.loseAuthority();
-      }
-      for (const event of entry.eventsMeanwhile) {
-        file.handleEvent(event);
-      }
-      return file;
+      return this.adoptSnapshot(entry.uri, snapshot, entry.eventsMeanwhile);
     } finally {
       if (this.loading.get(entry.uri) === entry) {
         this.loading.delete(entry.uri);
@@ -210,6 +318,18 @@ export class DesktopSession {
         entry.uri = movedUri;
       }
     }
+    for (const [uri, pending] of this.pendingSnapshots) {
+      const movedUri = uriAfterMove(uri, move);
+      if (movedUri !== uri) {
+        this.pendingSnapshots.delete(uri);
+        pending.uri = movedUri;
+        pending.snapshot = {
+          ...pending.snapshot,
+          summary: { ...pending.snapshot.summary, uri: movedUri },
+        };
+        this.pendingSnapshots.set(movedUri, pending);
+      }
+    }
     this.activeUri = this.activeUri && uriAfterMove(this.activeUri, move);
   }
 
@@ -224,6 +344,9 @@ export class DesktopSession {
   private handleAuthorityEvent(event: AuthorityEvent): void {
     if (event.kind === "active_buffer_changed") {
       const target = { line: event.line, column: event.column };
+      if (event.snapshot) {
+        this.acceptSnapshot(event.uri, event.snapshot);
+      }
       if (this.options.onShowAsked) {
         this.options.onShowAsked(event.uri, target);
       } else {
@@ -243,6 +366,7 @@ export class DesktopSession {
       this.options.onOtherEvent?.(event);
       return;
     }
+    this.pendingSnapshots.get(event.uri)?.eventsMeanwhile.push(event);
     this.loading.get(event.uri)?.eventsMeanwhile.push(event);
     this.files.get(event.uri)?.handleEvent(event);
     if (event.kind === "buffer_saved") {

@@ -35,18 +35,19 @@ export interface DiskFiles {
 
 export type WatchFile = (filePath: string, onChange: () => void) => () => void;
 
+const STRICT_UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const LOSSY_UTF8_DECODER = new TextDecoder("utf-8", { fatal: false, ignoreBOM: true });
+
 function decodeBufferStrict(rawBuffer: Buffer): {
   readonly text: string;
   readonly readOnly: boolean;
 } {
   const hasNulByte = rawBuffer.includes(0);
   try {
-    const strictDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-    const decoded = strictDecoder.decode(rawBuffer);
+    const decoded = STRICT_UTF8_DECODER.decode(rawBuffer);
     return { text: decoded, readOnly: hasNulByte };
   } catch {
-    const lossyDecoder = new TextDecoder("utf-8", { fatal: false, ignoreBOM: true });
-    return { text: lossyDecoder.decode(rawBuffer), readOnly: true };
+    return { text: LOSSY_UTF8_DECODER.decode(rawBuffer), readOnly: true };
   }
 }
 

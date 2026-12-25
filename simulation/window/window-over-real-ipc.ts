@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import type { DocumentUri } from "@irudd-text/core";
 import type { DesktopBridge } from "@irudd-text/desktop/src/ipc.contract.ts";
 import type { DesktopSession } from "@irudd-text/desktop/src/renderer/session/desktop-session.ts";
 import {
@@ -9,6 +10,7 @@ import {
   AuthorityService,
   resolveLocalIpcEndpoint,
   startAuthorityIpcServer,
+  type AuthorityEvent,
   type AuthorityParams,
   type OpenBufferSummary,
 } from "@irudd-text/authority";
@@ -34,6 +36,8 @@ export interface WindowOverRealIpc {
   readonly filePath: (fileName: string) => string;
   readonly activeBuffer: () => Promise<OpenBufferSummary>;
   readonly openFile: (fileName: string) => Promise<void>;
+  readonly snapshotRequests: () => readonly DocumentUri[];
+  readonly receivedEvents: () => readonly AuthorityEvent[];
   readonly failNextEdit: (message: string) => void;
   readonly loseAuthority: (reason: string) => void;
   readonly close: () => Promise<void>;
@@ -104,11 +108,19 @@ export async function startWindowOverRealIpc(options: {
   const agent = new AuthorityIpcClient({ endpoint, clientName: "test-agent", role: "agent" });
 
   const authorityLosses = createListenerSet<string>();
+  const snapshotRequests: DocumentUri[] = [];
+  const receivedEvents: AuthorityEvent[] = [];
+  shellClient.onEvent((event) => {
+    receivedEvents.push(event);
+  });
   let nextEditFailure: Error | undefined;
 
-  const forwardedCalls = forwardAuthorityCalls((method, params) =>
-    shellClient.call(method, params as AuthorityParams<typeof method>),
-  );
+  const forwardedCalls = forwardAuthorityCalls((method, params) => {
+    if (method === "getBufferSnapshot") {
+      snapshotRequests.push((params as { readonly uri: DocumentUri }).uri);
+    }
+    return shellClient.call(method, params as AuthorityParams<typeof method>);
+  });
   const bridge: DesktopBridge = {
     ...forwardedCalls,
     ...SHELL_CALLS_THAT_CHOOSE_NOTHING,
@@ -151,6 +163,8 @@ export async function startWindowOverRealIpc(options: {
     openFile: async (fileName) => {
       await shellClient.call("openFile", { path: filePath(fileName) });
     },
+    snapshotRequests: () => [...snapshotRequests],
+    receivedEvents: () => [...receivedEvents],
     failNextEdit: (message) => {
       nextEditFailure = new Error(message);
     },

@@ -238,6 +238,7 @@ export class DeskWindow {
     this.session = new DesktopSession({
       bridge,
       mountSurface: this.surfaces.mount,
+      batchMount: this.surfaces.batchAttach,
       onAuthorityLost: () => this.state.patch({ authorityLost: true }),
       onFileStatusChange: (status) => this.fileStatusChanged(status),
       onFileProblem: this.reportProblem,
@@ -591,7 +592,7 @@ export class DeskWindow {
     this.earlier = this.earlier.slice(0, -1);
     const now = this.arrangement.get();
     const lost = last.sheets.map(({ uri }) => uri).filter((uri) => !sheetAt(now, uri));
-    const canReopen = await Promise.all(lost.map((uri) => this.canOpen(uri)));
+    const canReopen = await Promise.all(lost.map((uri) => this.openAndLoad(uri)));
     const reopened = lost.filter((_uri, index) => canReopen[index]);
     this.apply(goBackTo(last, this.arrangement.get(), reopened, this.mustKeep));
     await this.loadOpenFiles();
@@ -967,7 +968,7 @@ export class DeskWindow {
 
   private loadDropped(uri: DocumentUri): Promise<void> {
     return this.attempt(async () => {
-      if (!(await this.canOpen(uri))) {
+      if (!(await this.openAndLoad(uri))) {
         this.loseSheet(uri);
         throw new Error(`${fileNameOf(uri)} could not be opened.`);
       }
@@ -1007,20 +1008,13 @@ export class DeskWindow {
   }
 
   private async openAndLoad(uri: DocumentUri): Promise<boolean> {
-    if (hasNoText(uri) || (await this.session.load(uri).catch(() => undefined))) {
+    if (hasNoText(uri) || this.session.fileAt(uri)) {
       return true;
     }
     if (uri.startsWith("untitled:")) {
-      return false;
+      return Boolean(await this.session.load(uri).catch(() => undefined));
     }
-    const isOpened = await this.bridge.openFile({ path: uri, activate: false }).then(
-      () => true,
-      () => false,
-    );
-    if (isOpened) {
-      await this.session.load(uri).catch(() => undefined);
-    }
-    return isOpened;
+    return Boolean(await this.session.openAndLoad(uri).catch(() => undefined));
   }
 
   private async loadStashSoon(): Promise<void> {
@@ -1079,20 +1073,6 @@ export class DeskWindow {
     );
   }
 
-  private async canOpen(uri: DocumentUri): Promise<boolean> {
-    if (hasNoText(uri)) {
-      return true;
-    }
-    const isOpen = await this.bridge.getBufferSnapshot({ uri });
-    if (isOpen || uri.startsWith("untitled:")) {
-      return isOpen !== null;
-    }
-    return this.bridge.openFile({ path: uri, activate: false }).then(
-      () => true,
-      () => false,
-    );
-  }
-
   private async loadOpenFiles(): Promise<void> {
     await Promise.all(
       this.arrangement
@@ -1117,6 +1097,10 @@ export class DeskWindow {
 
   private showWhenRestored(uri: DocumentUri, target: JumpTarget): void {
     if (this.restoresUnderWay > 0) {
+      const previous = this.askedWhileRestoring;
+      if (previous && previous.uri !== uri) {
+        this.session.dropPendingSnapshot(previous.uri);
+      }
       this.askedWhileRestoring = { uri, target };
     } else {
       this.lastShown = this.showOpened(uri, target);
@@ -1127,6 +1111,7 @@ export class DeskWindow {
     if (!hasNoText(uri)) {
       return this.session.mountBuffer(uri, target);
     }
+    this.session.forget(uri);
     this.showPicture(uri);
     return this.bridge.leaveBuffer({ uri }).catch(() => undefined);
   }

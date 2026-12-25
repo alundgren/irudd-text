@@ -100,6 +100,15 @@ export class RowElement {
     this.describeToAssistiveTechnology(row, appearance);
   }
 
+  setFileState(active: boolean, open: boolean): void {
+    const { element } = this;
+    element.classList.toggle("is-active", active);
+    element.classList.toggle("is-open", open);
+    if (this.shownRow?.kind === "entry") {
+      setOptionalAttribute(element, "aria-selected", String(active));
+    }
+  }
+
   private describeToAssistiveTechnology(row: FileTreeRow, appearance: RowAppearance): void {
     const { element } = this;
     const entryRow = row.kind === "entry" ? row : undefined;

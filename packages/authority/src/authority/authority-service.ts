@@ -51,6 +51,7 @@ import {
 } from "../fs/file-io.ts";
 import { searchFolder, type FolderSearchOptions } from "../fs/folder-search.ts";
 import {
+  canonicalPathToDocumentUri,
   documentUriToFilePath,
   filePathToDocumentUri,
   normalizeTargetToFilePath,
@@ -110,6 +111,13 @@ export type {
   SaveBufferResult,
 } from "./authority-types.ts";
 
+const MAX_INLINE_SNAPSHOT_CHARS = 2 * 1024 * 1024;
+const PICTURE_WITHOUT_TEXT = /\.(?:png|jpe?g|gif|webp|avif|ico)$/i;
+
+function isPictureWithoutText(uri: DocumentUri): boolean {
+  return PICTURE_WITHOUT_TEXT.test(uri);
+}
+
 function bufferNotOpen(uri: DocumentUri): AuthorityError {
   return new AuthorityError({
     code: "buffer_not_open",
@@ -122,9 +130,19 @@ function describeOpened(
   {
     selection = createSelection(0, 0),
     recoveredFromStore = false,
-  }: { readonly selection?: SelectionRange; readonly recoveredFromStore?: boolean } = {},
+    snapshot,
+  }: {
+    readonly selection?: SelectionRange;
+    readonly recoveredFromStore?: boolean;
+    readonly snapshot?: BufferSnapshot | undefined;
+  } = {},
 ): OpenFileResult {
-  return { ...summarizeBuffer(state), recoveredFromStore, selection };
+  return {
+    ...summarizeBuffer(state),
+    recoveredFromStore,
+    selection,
+    ...(snapshot === undefined ? {} : { snapshot }),
+  };
 }
 
 const resolveFileTarget = Effect.fnUntraced(function* (
@@ -174,6 +192,7 @@ interface OpenFileOptions {
   readonly line?: number | undefined;
   readonly column?: number | undefined;
   readonly activate?: boolean | undefined;
+  readonly includeSnapshot?: boolean | undefined;
 }
 
 function kindInFileList(isFolder: boolean, isOpen: boolean): PlaceInFileList["kind"] {
@@ -550,7 +569,7 @@ export class AuthorityService {
     return this.work.run(
       resolveFileTarget(pathOrUri).pipe(
         Effect.flatMap((filePath) => {
-          const uri = filePathToDocumentUri(filePath);
+          const uri = canonicalPathToDocumentUri(filePath);
           return this.loadOrGetFileBuffer(uri, filePath).pipe(
             Effect.map((loaded) => this.showOpenedFile(uri, loaded, options)),
           );
@@ -572,17 +591,43 @@ export class AuthorityService {
       this.buffers.set(uri, state);
     }
 
-    if (options?.activate !== false) {
-      this.activeUri = uri;
-      this.emit({
-        kind: "active_buffer_changed",
-        uri,
-        line: options?.line,
-        column: options?.column,
-      });
+    const shouldActivate = options?.activate !== false;
+    const includeSnapshot = options?.includeSnapshot === true;
+    const eventSnapshot = shouldActivate ? this.activationSnapshotOf(state) : undefined;
+    if (shouldActivate) {
+      this.activateBuffer(state, options?.line, options?.column, eventSnapshot);
     }
+    const returnSnapshot = includeSnapshot
+      ? (eventSnapshot ?? this.inlineSnapshotOf(state))
+      : undefined;
 
-    return describeOpened(state, { selection, recoveredFromStore: loaded.recoveredFromStore });
+    return describeOpened(state, {
+      selection,
+      recoveredFromStore: loaded.recoveredFromStore,
+      snapshot: returnSnapshot,
+    });
+  }
+
+  private activationSnapshotOf(state: DocumentState): BufferSnapshot | undefined {
+    return this.subscribers.size > 0 && !isPictureWithoutText(state.uri)
+      ? this.inlineSnapshotOf(state)
+      : undefined;
+  }
+
+  private activateBuffer(
+    state: DocumentState,
+    line?: number,
+    column?: number,
+    snapshot = this.activationSnapshotOf(state),
+  ): void {
+    this.activeUri = state.uri;
+    this.emit({
+      kind: "active_buffer_changed",
+      uri: state.uri,
+      line,
+      column,
+      ...(snapshot === undefined ? {} : { snapshot }),
+    });
   }
 
   createUntitled(initialContent = ""): OpenFileResult {
@@ -594,9 +639,8 @@ export class AuthorityService {
       knownFileText: "",
     });
     this.buffers.set(uri, state);
-    this.activeUri = uri;
     this.persistBuffer(state);
-    this.emit({ kind: "active_buffer_changed", uri });
+    this.activateBuffer(state);
     return describeOpened(state);
   }
 
@@ -760,15 +804,24 @@ export class AuthorityService {
 
   getBufferSnapshot(uri: DocumentUri): BufferSnapshot | undefined {
     const state = this.buffers.get(this.resolveBufferUri(uri));
-    if (!state) {
-      return undefined;
-    }
+    return state ? this.snapshotOf(state) : undefined;
+  }
+
+  private snapshotOf(state: DocumentState): BufferSnapshot {
     return {
       summary: summarizeBuffer(state),
       content: state.text.toString(),
       selection: state.sessions[HUMAN_ACTOR_ID]?.selection ?? createSelection(0, 0),
       diskConflictContent: state.diskConflict?.diskText.toString(),
     };
+  }
+
+  private inlineSnapshotOf(state: DocumentState): BufferSnapshot | undefined {
+    const conflictLength = state.diskConflict?.diskText.length ?? 0;
+    if (state.text.length + conflictLength > MAX_INLINE_SNAPSHOT_CHARS) {
+      return undefined;
+    }
+    return this.snapshotOf(state);
   }
 
   readBuffer(options: {

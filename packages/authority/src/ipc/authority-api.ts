@@ -102,17 +102,18 @@ export const OpenBufferSummarySchema = Schema.Struct({
   hasDiskConflict: Schema.Boolean,
 });
 
-export const OpenFileResultSchema = Schema.Struct({
-  ...OpenBufferSummarySchema.fields,
-  recoveredFromStore: Schema.Boolean,
-  selection: SelectionRangeSchema,
-});
-
 const BufferSnapshotSchema = Schema.Struct({
   summary: OpenBufferSummarySchema,
   content: Schema.String,
   selection: SelectionRangeSchema,
   diskConflictContent: Schema.optional(Schema.String),
+});
+
+export const OpenFileResultSchema = Schema.Struct({
+  ...OpenBufferSummarySchema.fields,
+  recoveredFromStore: Schema.Boolean,
+  selection: SelectionRangeSchema,
+  snapshot: Schema.optional(BufferSnapshotSchema),
 });
 
 export const BufferReadResultSchema = Schema.Struct({
@@ -353,6 +354,7 @@ const AUTHORITY_CALLS = {
       line: Schema.optional(Schema.Number),
       column: Schema.optional(Schema.Number),
       activate: Schema.optional(Schema.Boolean),
+      includeSnapshot: Schema.optional(Schema.Boolean),
     }),
     result: OpenFileResultSchema,
     run: (authority, { path, ...options }, actorId) => authority.openFileAs(actorId, path, options),

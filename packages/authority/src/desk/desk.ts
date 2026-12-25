@@ -370,6 +370,9 @@ export class Desk {
   }
 
   fileLoaded(uri: DocumentUri, text: Text): void {
+    if (this.questions.size === 0 && this.scenes.length === 0) {
+      return;
+    }
     for (const question of this.movePlaces(uri, findAgainIn(uri, text))) {
       this.options.emit({ kind: "question_changed", question });
     }
