@@ -132,6 +132,9 @@ export class Stage {
   private viewport: HTMLElement | undefined;
   private world: HTMLElement | undefined;
   private openness = 0;
+  private lastLayout:
+    | { readonly count: number; readonly window: Size; readonly layout: StashLayout }
+    | undefined;
   private scroll = 0;
   private scrollGoal = 0;
   private closeUpUri: DocumentUri | undefined;
@@ -586,7 +589,9 @@ export class Stage {
       }
     }
     for (const uri of shown) {
-      this.standing.get(uri)?.element.removeAttribute("data-away");
+      const standing = this.standing.get(uri);
+      standing?.element.removeAttribute("data-away");
+      standing?.setAsleep(false);
       this.arrived(uri);
     }
     const isPuttingAway = this.leaving.size > 0 && shown.length < before.shown.length;
@@ -666,7 +671,14 @@ export class Stage {
   private layOutStashNow(): StashLayout {
     const places = this.options.stashOrder();
     const isAdded = this.hand !== undefined && !places.includes(this.hand.uri);
-    return layOutStash(places.length + (isAdded ? 1 : 0), this.window);
+    const count = places.length + (isAdded ? 1 : 0);
+    const { window, lastLayout } = this;
+    if (lastLayout?.count === count && lastLayout.window === window) {
+      return lastLayout.layout;
+    }
+    const layout = layOutStash(count, window);
+    this.lastLayout = { count, window, layout };
+    return layout;
   }
 
   private slotsNow(): ReadonlyMap<DocumentUri, PlaceInWindow> {
@@ -725,18 +737,33 @@ export class Stage {
       this.moveLens(part),
     ];
     const frame = this.frame();
-    const { pulledUri } = this.view.get();
     for (const [uri, standing] of this.standing) {
-      const goal = this.goalFor(uri, frame);
-      if (goal) {
-        standing.now ??= this.startOf(uri, goal, frame);
-        const followsHand = this.hand?.uri === uri || pulledUri === uri;
-        const rate = this.leaving.has(uri) ? LEAVING_RATE : followsHand ? HAND_RATE : undefined;
-        const own = this.sharing || isCalm ? 1 : easedPart(seconds, rate);
-        results.push(standing.easeTo(goal, own, seconds));
-      }
+      results.push(this.moveSheet(uri, standing, frame, isCalm ? undefined : seconds));
     }
     return results.includes(true);
+  }
+
+  private moveSheet(
+    uri: DocumentUri,
+    standing: StandingSheet,
+    frame: Frame,
+    seconds: number | undefined,
+  ): boolean {
+    const goal = this.goalFor(uri, frame);
+    if (!goal) {
+      return false;
+    }
+    if (standing.isAsleep && this.maySleep(uri, frame)) {
+      standing.now = goal;
+      return false;
+    }
+    standing.now ??= this.startOf(uri, goal, frame);
+    const followsHand = this.hand?.uri === uri || this.view.get().pulledUri === uri;
+    const rate = this.leaving.has(uri) ? LEAVING_RATE : followsHand ? HAND_RATE : undefined;
+    const part = this.sharing || seconds === undefined ? 1 : easedPart(seconds, rate);
+    const isMoving = standing.easeTo(goal, part, seconds ?? 0);
+    standing.isInPlace = !isMoving;
+    return isMoving;
   }
 
   private moveStash(part: number): boolean {
@@ -867,14 +894,14 @@ export class Stage {
     const frame = this.frame();
     const becomeText = this.chooseHowToDraw(frame, isAtRest);
     this.isChanging &&= !isAtRest;
-    this.world.toggleAttribute("data-lifted", !this.isStashOpen || this.isChanging);
-    for (const [uri, standing] of this.standing) {
-      standing.draw();
-      standing.element.toggleAttribute("data-away", this.isAway(uri, frame, isAtRest));
-    }
+    this.world.toggleAttribute("data-lifted", !this.isStashOpen || !isAtRest);
+    this.drawSheets(frame, isAtRest);
     if (isAtRest) {
       [...this.leaving.keys()].forEach((uri) => this.arrived(uri));
       this.view.patch({ isPuttingAway: false });
+      for (const [uri, standing] of this.standing) {
+        standing.setAsleep(standing.isInPlace && this.maySleep(uri, frame));
+      }
     }
     this.drawLens(isAtRest);
     for (const uri of becomeText) {
@@ -883,6 +910,25 @@ export class Stage {
     this.sayWhatIsAimedAt();
     for (const listener of this.frameListeners) {
       listener();
+    }
+  }
+
+  private drawSheets(frame: Frame, isAtRest: boolean): void {
+    const awoken: DocumentUri[] = [];
+    for (const [uri, standing] of this.standing) {
+      const wasAsleep = standing.isAsleep;
+      standing.setAsleep(this.maySleep(uri, frame) && (wasAsleep || standing.isInPlace));
+      standing.draw();
+      if (standing.isAsleep) {
+        continue;
+      }
+      standing.element.toggleAttribute("data-away", this.isAway(uri, frame, isAtRest));
+      if (wasAsleep && standing.isPicture) {
+        awoken.push(uri);
+      }
+    }
+    for (const uri of awoken) {
+      this.options.showAsPicture(uri, true);
     }
   }
 
@@ -900,6 +946,11 @@ export class Stage {
       return false;
     }
     return !order.includes(uri) || (isAtRest && !this.isStashOpen);
+  }
+
+  private maySleep(uri: DocumentUri, { slots }: Frame): boolean {
+    const isStashShut = !this.isStashOpen && this.openness === 0;
+    return isStashShut && this.hand?.uri !== uri && !slots.has(uri) && !this.leaving.has(uri);
   }
 
   private drawLens(isAtRest: boolean): void {

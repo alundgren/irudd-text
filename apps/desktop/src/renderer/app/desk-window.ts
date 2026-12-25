@@ -102,6 +102,14 @@ export interface Naming {
   readonly path: string;
 }
 
+function isSameStatus(one: FileStatus, other: FileStatus): boolean {
+  return (
+    one.dirty === other.dirty &&
+    one.hasDiskConflict === other.hasDiskConflict &&
+    one.readOnly === other.readOnly
+  );
+}
+
 export interface DeskState {
   readonly isReady: boolean;
   readonly folder: PersistedFolderRecord | undefined;
@@ -157,6 +165,9 @@ export class DeskWindow {
   private readonly runRequest: WindowRequestRunner;
   private readonly started = Promise.withResolvers<void>();
   private lastShown: Promise<void> = Promise.resolve();
+  private stashLoaded: Promise<void> = Promise.resolve();
+  private readonly notLoadedYet = new Set<DocumentUri>();
+  private readonly loadingStashed = new Map<DocumentUri, Promise<void>>();
   private ownArrangement: Arrangement | undefined;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private isSwitchingFolder = false;
@@ -236,9 +247,13 @@ export class DeskWindow {
     this.state.patch({ problem });
   };
 
-  async start(): Promise<void> {
+  async start(fontsLoaded: Promise<unknown> = Promise.resolve()): Promise<void> {
     this.restoresUnderWay++;
-    const desk = await this.bridge.loadDesk({});
+    const [desk, { activeUri, buffers }] = await Promise.all([
+      this.bridge.loadDesk({}),
+      this.bridge.getEditorState({}),
+      fontsLoaded,
+    ]);
     const folder = desk.folder ?? undefined;
     const settings = { ...FIRST_SETTINGS, ...desk.settings };
     if (!desk.settings) {
@@ -254,7 +269,6 @@ export class DeskWindow {
     });
     this.tree.openFolder(folder);
     this.glass.load(desk.arrangement?.drafts ?? [], desk.questions);
-    const { activeUri, buffers } = await this.bridge.getEditorState({});
     const unnamed = buffers
       .map((buffer) => buffer.uri)
       .filter((uri) => uri.startsWith("untitled:"));
@@ -347,6 +361,9 @@ export class DeskWindow {
     const sheet = sheetAt(this.arrangement.get(), uri);
     if (sheet) {
       this.rearrange(showInstead(this.arrangement.get(), sheet, this.mustKeep));
+      if (this.notLoadedYet.has(uri)) {
+        void this.loadStashed(uri);
+      }
       this.session.makeActive(uri);
       this.stage.showWindow(uri);
     }
@@ -552,6 +569,14 @@ export class DeskWindow {
 
   requestClose(uri: DocumentUri | undefined = this.arrangement.get().activeUri): void {
     if (uri === undefined) {
+      return;
+    }
+    if (this.notLoadedYet.has(uri)) {
+      void this.loadStashed(uri).then(() => {
+        if (this.isKept(uri)) {
+          this.requestClose(uri);
+        }
+      });
       return;
     }
     if (this.fileStatus.get().get(uri)?.dirty) {
@@ -779,19 +804,30 @@ export class DeskWindow {
     if (isPicture && !this.scrolledTo.has(uri)) {
       this.scrolledTo.set(uri, new Map(panes.map((pane) => [pane.space, pane.scrollTop()])));
     }
-    this.surfaces.setPictured(uri, isPicture);
     if (!isPicture) {
-      for (const pane of panes) {
-        const top = this.scrolledTo.get(uri)?.get(pane.space);
-        if (top !== undefined && top !== pane.scrollTop()) {
-          pane.scrollTo(top);
-        }
+      this.surfaces.setPictured(uri, false);
+    }
+    for (const pane of panes) {
+      const top = this.scrolledTo.get(uri)?.get(pane.space);
+      if (top !== undefined && top !== pane.scrollTop()) {
+        pane.scrollTo(top);
       }
+    }
+    if (isPicture) {
+      this.surfaces.setPictured(uri, true);
+    } else {
       this.scrolledTo.delete(uri);
     }
   }
 
+  isSavedAndLoaded(uri: DocumentUri): boolean {
+    return !this.notLoadedYet.has(uri) && !this.fileStatus.get().get(uri)?.dirty;
+  }
+
   private readonly mustKeep = (uri: DocumentUri): boolean => {
+    if (this.notLoadedYet.has(uri)) {
+      return true;
+    }
     const status = this.fileStatus.get().get(uri);
     return (
       status?.dirty === true || status?.hasDiskConflict === true || this.glass.hasUnsentMarksOn(uri)
@@ -867,6 +903,9 @@ export class DeskWindow {
       this.stage.showWindow(uri);
     }
     if (known) {
+      if (this.notLoadedYet.has(uri)) {
+        void this.loadStashed(uri);
+      }
       this.followWindow();
     } else {
       void this.loadDropped(uri);
@@ -890,24 +929,101 @@ export class DeskWindow {
     unnamed: readonly DocumentUri[],
   ): Promise<void> {
     const known = saved ?? NOTHING_OPEN;
-    const canOpen = await Promise.all(known.sheets.map((sheet) => this.canOpen(sheet.uri)));
-    const here = new Set(
-      known.sheets.filter((_sheet, index) => canOpen[index]).map(({ uri }) => uri),
+    const missing = new Set<DocumentUri>();
+    await Promise.all(
+      known.shown.map(async (uri) => {
+        if (!(await this.openAndLoad(uri))) {
+          missing.add(uri);
+        }
+      }),
     );
-    const arrangement = restoredFrom(known, (uri) => here.has(uri), unnamed);
+    const arrangement = restoredFrom(known, (uri) => !missing.has(uri), unnamed);
     this.earlier = [];
     this.currentUri = undefined;
     this.previousUri = undefined;
     this.stashSearch.set(NO_SEARCH);
     flushSync(() => this.arrangement.set(arrangement));
-    await this.loadOpenFiles();
     this.stage.startInWindow();
+    this.stashLoaded = this.loadStashSoon().catch(() => undefined);
     if (askedUri !== undefined && !askedUri.startsWith("untitled:")) {
       await this.showOpened(askedUri, {});
       return;
     }
     this.session.makeActive(arrangement.activeUri);
     this.focusActiveText();
+  }
+
+  private async openAndLoad(uri: DocumentUri): Promise<boolean> {
+    if (hasNoText(uri) || (await this.session.load(uri).catch(() => undefined))) {
+      return true;
+    }
+    if (uri.startsWith("untitled:")) {
+      return false;
+    }
+    const isOpened = await this.bridge.openFile({ path: uri, activate: false }).then(
+      () => true,
+      () => false,
+    );
+    if (isOpened) {
+      await this.session.load(uri).catch(() => undefined);
+    }
+    return isOpened;
+  }
+
+  private async loadStashSoon(): Promise<void> {
+    const { shown, sheets } = this.arrangement.get();
+    this.notLoadedYet.clear();
+    for (const { uri } of sheets) {
+      if (!shown.includes(uri) && !hasNoText(uri)) {
+        this.notLoadedYet.add(uri);
+      }
+    }
+    while (this.notLoadedYet.size > 0) {
+      const next = this.notLoadedYet.values().next().value;
+      if (next === undefined) {
+        break;
+      }
+      if (this.isKept(next)) {
+        await this.loadStashed(next);
+      } else {
+        this.notLoadedYet.delete(next);
+      }
+    }
+  }
+
+  private loadStashed(uri: DocumentUri): Promise<void> {
+    const inFlight = this.loadingStashed.get(uri);
+    if (inFlight) {
+      return inFlight;
+    }
+    const loading = this.runLoadStashed(uri).finally(() => {
+      if (this.loadingStashed.get(uri) === loading) {
+        this.loadingStashed.delete(uri);
+      }
+    });
+    this.loadingStashed.set(uri, loading);
+    return loading;
+  }
+
+  private async runLoadStashed(uri: DocumentUri): Promise<void> {
+    const isThere = await this.openAndLoad(uri);
+    this.notLoadedYet.delete(uri);
+    if (!this.isKept(uri)) {
+      if (!uri.startsWith("untitled:")) {
+        this.letGoOf(uri);
+      }
+    } else if (!isThere) {
+      this.ownArrangement = this.ownArrangement && closeSheet(this.ownArrangement, uri);
+      this.loseSheet(uri);
+    } else if (this.arrangement.get().activeUri === uri) {
+      this.followWindow();
+    }
+  }
+
+  private isKept(uri: DocumentUri): boolean {
+    return [this.arrangement.get(), this.ownArrangement].some(
+      (arrangement) => arrangement !== undefined && sheetAt(arrangement, uri) !== undefined,
+    );
   }
 
   private async canOpen(uri: DocumentUri): Promise<boolean> {
@@ -974,6 +1090,7 @@ export class DeskWindow {
   private async answerRequest(requestId: string, request: WindowRequest): Promise<void> {
     await this.started.promise;
     await this.lastFolderSwitch;
+    await this.stashLoaded;
     await this.lastShown;
     const outcome = await this.runRequest(this, request).catch((error: unknown) => ({
       problem: error instanceof Error ? error.message : String(error),
@@ -1011,6 +1128,7 @@ export class DeskWindow {
     if (before?.folderId === folder.folderId || this.wantedFolderId !== folder.folderId) {
       return;
     }
+    await this.stashLoaded;
     this.backToOwnFiles();
     await this.saveArrangementNow();
     this.isSwitchingFolder = true;
@@ -1092,6 +1210,10 @@ export class DeskWindow {
   }
 
   private fileStatusChanged(status: FileStatus): void {
+    const known = this.fileStatus.get().get(status.uri);
+    if (known && isSameStatus(known, status)) {
+      return;
+    }
     this.fileStatus.set(new Map(this.fileStatus.get()).set(status.uri, status));
   }
 
@@ -1178,6 +1300,18 @@ export class DeskWindow {
     this.scrolledTo = new Map(
       [...this.scrolledTo].map(([uri, tops]) => [uriAfterMove(uri, move), tops]),
     );
+    const movedNotLoaded = [...this.notLoadedYet].map((uri) => uriAfterMove(uri, move));
+    this.notLoadedYet.clear();
+    for (const uri of movedNotLoaded) {
+      this.notLoadedYet.add(uri);
+    }
+    for (const [uri, promise] of Array.from(this.loadingStashed)) {
+      const movedUri = uriAfterMove(uri, move);
+      if (movedUri !== uri) {
+        this.loadingStashed.delete(uri);
+        this.loadingStashed.set(movedUri, promise);
+      }
+    }
     this.currentUri = follow(this.currentUri);
     this.previousUri = follow(this.previousUri);
     this.stashSearch.patch({ pickedUri: follow(this.stashSearch.get().pickedUri) });
@@ -1193,7 +1327,9 @@ export class DeskWindow {
 
   private entryDeleted(entryUri: DocumentUri): void {
     const isGone = ({ uri }: Sheet): boolean =>
-      (uri === entryUri || isInFolder(uri, entryUri)) && !this.fileStatus.get().get(uri)?.dirty;
+      (uri === entryUri || isInFolder(uri, entryUri)) &&
+      !this.notLoadedYet.has(uri) &&
+      !this.fileStatus.get().get(uri)?.dirty;
     for (const { uri } of this.arrangement.get().sheets.filter(isGone)) {
       this.loseSheet(uri);
     }

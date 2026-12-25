@@ -164,7 +164,7 @@ export const inspectFolder = Effect.fnUntraced(function* (
 async function scanDirectoryEntries(
   dir: Awaited<ReturnType<typeof fs.opendir>>,
   signal: AbortSignal,
-): Promise<readonly ListedEntry[]> {
+): Promise<ListedEntry[]> {
   const entries: ListedEntry[] = [];
   while (!signal.aborted) {
     const dirent = await dir.read();
@@ -193,17 +193,20 @@ const listDirectory = Effect.fnUntraced(function* (
       }),
     (dir) => Effect.promise(() => dir.close().catch(() => undefined)),
   );
-  const entries = yield* Effect.forEach(
-    scanned,
-    (entry) =>
-      entry.isSymlink
-        ? Effect.promise(async (): Promise<ListedEntry> => ({
-            ...entry,
-            kind: await resolveSymlinkKind(path.join(rootPath, entry.name)),
-          }))
-        : Effect.succeed(entry),
-    { concurrency: SYMLINK_STAT_CONCURRENCY },
-  );
+  const hasSymlinks = scanned.some((entry) => entry.isSymlink);
+  const entries = hasSymlinks
+    ? yield* Effect.forEach(
+        scanned,
+        (entry) =>
+          entry.isSymlink
+            ? Effect.promise(async (): Promise<ListedEntry> => ({
+                ...entry,
+                kind: await resolveSymlinkKind(path.join(rootPath, entry.name)),
+              }))
+            : Effect.succeed(entry),
+        { concurrency: SYMLINK_STAT_CONCURRENCY },
+      )
+    : scanned;
   entries.sort((left, right) => comparePositions(positionOf(left), positionOf(right)));
   return { id: crypto.randomUUID(), rootPath, entries };
 });

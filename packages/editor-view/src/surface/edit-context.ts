@@ -57,6 +57,16 @@ export interface EditContextBindingOptions {
   readonly onSyncNeeded: (forceEditContextSync: boolean, reportViewportNow: boolean) => void;
 }
 
+function sameRect(left: DOMRect | undefined, right: DOMRect): boolean {
+  return (
+    left !== undefined &&
+    left.x === right.x &&
+    left.y === right.y &&
+    left.width === right.width &&
+    left.height === right.height
+  );
+}
+
 export class EditContextBinding {
   private readonly host: EditContextHostElement;
   private readonly controller: EditorController;
@@ -69,6 +79,8 @@ export class EditContextBinding {
   ) => void;
   private readonly editContext: EditContextLike | undefined;
   private editWindow: EditContextWindow;
+  private lastControlBounds: DOMRect | undefined;
+  private lastSelectionBounds: DOMRect | undefined;
   private cleanupListeners: (() => void) | undefined;
 
   constructor(options: EditContextBindingOptions) {
@@ -106,7 +118,7 @@ export class EditContextBinding {
     return this.editWindow;
   }
 
-  sync(forceTextSync: boolean): void {
+  sync(forceTextSync: boolean, measuredCaretRect?: DOMRect): void {
     if (!this.editContext || this.controller.isComposing) {
       return;
     }
@@ -124,12 +136,16 @@ export class EditContextBinding {
     if (this.editContext.selectionStart !== selStart || this.editContext.selectionEnd !== selEnd) {
       this.editContext.updateSelection(selStart, selEnd);
     }
-    this.editContext.updateControlBounds(this.host.getBoundingClientRect());
-    const caretRect = this.renderer.measureOffsetRect(
-      this.controller.text,
-      this.controller.selection.head,
-    );
-    if (caretRect) {
+    const controlBounds = this.host.getBoundingClientRect();
+    if (!sameRect(this.lastControlBounds, controlBounds)) {
+      this.lastControlBounds = controlBounds;
+      this.editContext.updateControlBounds(controlBounds);
+    }
+    const caretRect =
+      measuredCaretRect ??
+      this.renderer.measureOffsetRect(this.controller.text, this.controller.selection.head);
+    if (caretRect && !sameRect(this.lastSelectionBounds, caretRect)) {
+      this.lastSelectionBounds = caretRect;
       this.editContext.updateSelectionBounds(caretRect);
     }
   }

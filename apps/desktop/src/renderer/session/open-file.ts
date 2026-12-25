@@ -66,16 +66,27 @@ export class OpenFile {
   private resyncInFlight: Promise<void> | undefined;
   private eventsDuringResync: FileEvent[] = [];
   private isDestroyed = false;
+  private lastSentSelection: SelectionRange | undefined;
+  private lastNotifiedStatus: FileStatus | undefined;
 
   constructor(options: OpenFileOptions) {
     const { snapshot } = options;
     this.options = options;
     this.dirty = snapshot.summary.dirty;
     this.conflict = snapshot.summary.hasDiskConflict;
+    this.lastSentSelection = snapshot.selection;
     this.controller = this.createController(snapshot);
     this.surface = options.mountSurface({
       controller: this.controller,
       onSelectionChange: (selection) => {
+        if (
+          this.lastSentSelection &&
+          this.lastSentSelection.anchor === selection.anchor &&
+          this.lastSentSelection.head === selection.head
+        ) {
+          return;
+        }
+        this.lastSentSelection = selection;
         void options.bridge.updateSelection({ uri: this.uri, selection }).catch(() => undefined);
       },
       onViewportChange: (viewport) => {
@@ -261,7 +272,19 @@ export class OpenFile {
   }
 
   private statusChanged(): void {
-    this.options.onStatusChange(this.status);
+    const next = this.status;
+    const prev = this.lastNotifiedStatus;
+    if (
+      prev &&
+      prev.uri === next.uri &&
+      prev.dirty === next.dirty &&
+      prev.hasDiskConflict === next.hasDiskConflict &&
+      prev.readOnly === next.readOnly
+    ) {
+      return;
+    }
+    this.lastNotifiedStatus = next;
+    this.options.onStatusChange(next);
   }
 
   private setReadOnly(readOnly: boolean): void {
@@ -307,13 +330,15 @@ export class OpenFile {
         this.surface.textChanged(change);
       },
       onSendEdit: (outbound) => {
+        const selectionAfter = controller.selection;
+        this.lastSentSelection = selectionAfter;
         void bridge
           .applyRawChanges({
             uri: controller.uri,
             baseRev: outbound.baseRev,
             changes: outbound.changes,
             clientEditId: outbound.clientEditId,
-            selectionAfter: controller.selection,
+            selectionAfter,
             groupable: true,
           })
           .then((outcome) => {

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import type { Inline } from "./markdown/inline.ts";
 
 export interface PageLinks {
@@ -6,7 +6,7 @@ export interface PageLinks {
   readonly follow: (href: string) => void;
 }
 
-export function InlineContent({
+export const InlineContent = memo(function InlineContent({
   content,
   links,
 }: {
@@ -65,4 +65,4 @@ export function InlineContent({
         );
     }
   });
-}
+});

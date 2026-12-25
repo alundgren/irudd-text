@@ -17,6 +17,7 @@ const LAYER_PRIORITIES: Readonly<Record<string, number>> = {
 
 export interface LineContentRow {
   readonly content: HTMLSpanElement;
+  readonly lineNumber: number;
 }
 
 export interface TextSpan {
@@ -41,6 +42,13 @@ interface HighlightRegistryLike {
 }
 
 type HighlightConstructor = new (...ranges: AbstractRange[]) => SharedHighlight;
+
+type StaticRangeConstructor = new (init: {
+  readonly startContainer: Node;
+  readonly startOffset: number;
+  readonly endContainer: Node;
+  readonly endOffset: number;
+}) => AbstractRange;
 
 export function highlightNameOf(layer: string): string {
   return `${HIGHLIGHT_NAME_PREFIX}${layer}`;
@@ -69,7 +77,7 @@ function createLineRange(
   row: LineContentRow | undefined,
   from: number,
   to: number,
-): Range | undefined {
+): AbstractRange | undefined {
   const textNode = row?.content.firstChild;
   if (!textNode || textNode.nodeType !== Node.TEXT_NODE || to <= from) {
     return undefined;
@@ -78,9 +86,20 @@ function createLineRange(
   if (from >= length) {
     return undefined;
   }
+  const clampedEnd = Math.min(to, length);
+  const StaticRangeCtor = (globalThis as { readonly StaticRange?: StaticRangeConstructor })
+    .StaticRange;
+  if (StaticRangeCtor) {
+    return new StaticRangeCtor({
+      startContainer: textNode,
+      startOffset: from,
+      endContainer: textNode,
+      endOffset: clampedEnd,
+    });
+  }
   const range = document.createRange();
   range.setStart(textNode, from);
-  range.setEnd(textNode, Math.min(to, length));
+  range.setEnd(textNode, clampedEnd);
   return range;
 }
 
@@ -97,23 +116,46 @@ export interface PaintOptions {
 interface ColouredRow {
   readonly textNode: ChildNode | null;
   readonly tokens: readonly Token[];
-  readonly ranges: readonly (readonly [string, Range])[];
+  readonly ranges: readonly (readonly [string, AbstractRange])[];
 }
 
 export class HighlightPainter {
-  private readonly rangesByLayer = new Map<string, Range[]>();
+  private readonly rangesByLayer = new Map<string, AbstractRange[]>();
   private readonly colouredRows = new Map<LineContentRow, ColouredRow>();
 
   paint(options: PaintOptions): void {
-    const next = new Map<string, Range[]>();
-    const addSpan = (layer: string, span: TextSpan | undefined): void => {
-      const ranges = span ? this.createRanges(options, span) : [];
-      next.set(layer, [...(next.get(layer) ?? []), ...ranges]);
-    };
-    addSpan(SELECTION_LAYER, normalizeSelection(options.selection));
-    addSpan(COMPOSITION_LAYER, options.compositionRange);
-    this.addFoundText(options, addSpan);
-    this.replaceRanges(next);
+    const selectionSpan = normalizeSelection(options.selection);
+    const hasSelection = selectionSpan.to > selectionSpan.from;
+    const hasComposition =
+      options.compositionRange !== undefined &&
+      options.compositionRange.to > options.compositionRange.from;
+    const hasFound = options.found !== undefined && options.found.spans.length > 0;
+    if (hasSelection || hasComposition || hasFound) {
+      const next = new Map<string, AbstractRange[]>();
+      const addSpan = (layer: string, span: TextSpan | undefined): void => {
+        const ranges = span ? this.createRanges(options, span) : [];
+        if (ranges.length > 0) {
+          const existing = next.get(layer);
+          if (existing) {
+            existing.push(...ranges);
+          } else {
+            next.set(layer, ranges);
+          }
+        }
+      };
+      if (hasSelection) {
+        addSpan(SELECTION_LAYER, selectionSpan);
+      }
+      if (hasComposition) {
+        addSpan(COMPOSITION_LAYER, options.compositionRange);
+      }
+      if (hasFound) {
+        this.addFoundText(options, addSpan);
+      }
+      this.replaceRanges(next);
+    } else if (this.rangesByLayer.size > 0) {
+      this.clearLayerRanges();
+    }
     this.colourRows(options);
   }
 
@@ -121,7 +163,7 @@ export class HighlightPainter {
     for (const row of this.colouredRows.keys()) {
       this.removeColours(row);
     }
-    this.replaceRanges(new Map());
+    this.clearLayerRanges();
   }
 
   private addFoundText(
@@ -146,11 +188,15 @@ export class HighlightPainter {
 
   private colourRows({ syntax, activeByLine, text }: PaintOptions): void {
     if (!syntax) {
+      if (this.colouredRows.size > 0) {
+        for (const row of this.colouredRows.keys()) {
+          this.removeColours(row);
+        }
+      }
       return;
     }
-    const activeRows = new Set(activeByLine.values());
     for (const row of this.colouredRows.keys()) {
-      if (!activeRows.has(row)) {
+      if (activeByLine.get(row.lineNumber) !== row) {
         this.removeColours(row);
       }
     }
@@ -168,8 +214,8 @@ export class HighlightPainter {
   private colourRow(
     row: LineContentRow,
     tokens: readonly Token[],
-  ): readonly (readonly [string, Range])[] {
-    const ranges: (readonly [string, Range])[] = [];
+  ): readonly (readonly [string, AbstractRange])[] {
+    const ranges: (readonly [string, AbstractRange])[] = [];
     for (const token of tokens) {
       const range = createLineRange(row, token.from, token.to);
       if (range) {
@@ -187,12 +233,12 @@ export class HighlightPainter {
     this.colouredRows.delete(row);
   }
 
-  private createRanges(options: PaintOptions, span: TextSpan): Range[] {
+  private createRanges(options: PaintOptions, span: TextSpan): AbstractRange[] {
     const { text, visibleRange, activeByLine } = options;
     if (span.to <= span.from) {
       return [];
     }
-    const ranges: Range[] = [];
+    const ranges: AbstractRange[] = [];
     const startLine = Math.max(visibleRange.renderStartLine, text.lineAt(span.from).number);
     const endLine = Math.min(
       visibleRange.renderEndLine,
@@ -212,7 +258,7 @@ export class HighlightPainter {
     return ranges;
   }
 
-  private replaceRanges(next: ReadonlyMap<string, Range[]>): void {
+  private clearLayerRanges(): void {
     for (const [layer, ranges] of this.rangesByLayer) {
       const highlight = getSharedHighlight(layer);
       for (const range of ranges) {
@@ -220,6 +266,10 @@ export class HighlightPainter {
       }
     }
     this.rangesByLayer.clear();
+  }
+
+  private replaceRanges(next: ReadonlyMap<string, AbstractRange[]>): void {
+    this.clearLayerRanges();
     for (const [layer, ranges] of next) {
       const highlight = getSharedHighlight(layer);
       if (highlight && ranges.length > 0) {

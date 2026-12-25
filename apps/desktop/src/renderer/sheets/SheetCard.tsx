@@ -107,7 +107,7 @@ function SheetMenu({
     close: () => desk.requestClose(uri),
     others: () => {
       for (const other of desk.arrangement.get().sheets) {
-        if (other.uri !== uri && !desk.fileStatus.get().get(other.uri)?.dirty) {
+        if (other.uri !== uri && desk.isSavedAndLoaded(other.uri)) {
           desk.requestClose(other.uri);
         }
       }

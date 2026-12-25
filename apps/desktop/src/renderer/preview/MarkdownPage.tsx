@@ -1,8 +1,9 @@
 import { languageForName } from "@irudd-text/editor-view";
-import { memo, useMemo, type ReactNode } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { InlineContent, type PageLinks } from "./InlineContent.tsx";
 import { parseMarkdown, type Block, type ListItem } from "./markdown/blocks.ts";
 import { plainTextOf } from "./markdown/inline.ts";
+import { keyBlocks, type KeyedBlock } from "./markdown/keyed-blocks.ts";
 
 const NAMES_OF_LANGUAGES: Readonly<Record<string, string>> = {
   javascript: "js",
@@ -22,7 +23,7 @@ export function headingId(title: string): string {
     .replace(/\s/g, "-");
 }
 
-function ColouredCode({
+const ColouredCode = memo(function ColouredCode({
   text,
   language,
 }: {
@@ -55,9 +56,9 @@ function ColouredCode({
       </span>
     );
   });
-}
+});
 
-function Item({
+const Item = memo(function Item({
   item,
   isTight,
   links,
@@ -71,20 +72,20 @@ function Item({
       {item.isDone !== undefined && (
         <input type="checkbox" checked={item.isDone} readOnly tabIndex={-1} aria-label="Done" />
       )}
-      {item.blocks.map((block) =>
+      {item.blocks.map((block, index) =>
         isTight && block.kind === "paragraph" ? (
-          <span key={block.line}>
+          <span key={index}>
             <InlineContent content={block.content} links={links} />
           </span>
         ) : (
-          <PageBlock key={block.line} block={block} links={links} />
+          <PageBlock key={index} block={block} links={links} />
         ),
       )}
     </li>
   );
-}
+});
 
-function PageBlock({
+const PageBlock = memo(function PageBlock({
   block,
   links,
 }: {
@@ -120,14 +121,14 @@ function PageBlock({
     case "quote":
       return (
         <blockquote {...place}>
-          {block.blocks.map((inside) => (
-            <PageBlock key={inside.line} block={inside} links={links} />
+          {block.blocks.map((inside, index) => (
+            <PageBlock key={index} block={inside} links={links} />
           ))}
         </blockquote>
       );
     case "list": {
-      const items = block.items.map((item) => (
-        <Item key={item.line} item={item} isTight={block.isTight} links={links} />
+      const items = block.items.map((item, index) => (
+        <Item key={index} item={item} isTight={block.isTight} links={links} />
       ));
       return block.start === undefined ? (
         <ul {...place}>{items}</ul>
@@ -151,8 +152,8 @@ function PageBlock({
               </tr>
             </thead>
             <tbody>
-              {block.rows.map((row) => (
-                <tr key={row.line} data-line={row.line} data-end-line={row.endLine}>
+              {block.rows.map((row, index) => (
+                <tr key={index} data-line={row.line} data-end-line={row.endLine}>
                   {row.cells.map((cell, column) => (
                     <td key={column} align={block.alignments[column]}>
                       <InlineContent content={cell} links={links} />
@@ -165,7 +166,7 @@ function PageBlock({
         </div>
       );
   }
-}
+});
 
 export const MarkdownPage = memo(function MarkdownPage({
   markdown,
@@ -174,11 +175,15 @@ export const MarkdownPage = memo(function MarkdownPage({
   readonly markdown: string;
   readonly links: PageLinks;
 }): ReactNode {
-  const blocks = useMemo(() => parseMarkdown(markdown), [markdown]);
+  const shown = useRef<readonly KeyedBlock[]>([]);
+  const blocks = useMemo(() => keyBlocks(shown.current, parseMarkdown(markdown)), [markdown]);
+  useLayoutEffect(() => {
+    shown.current = blocks;
+  }, [blocks]);
   return (
     <article className="page-text">
-      {blocks.map((block) => (
-        <PageBlock key={block.line} block={block} links={links} />
+      {blocks.map(({ key, block }) => (
+        <PageBlock key={key} block={block} links={links} />
       ))}
     </article>
   );
