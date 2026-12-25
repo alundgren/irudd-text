@@ -118,7 +118,7 @@ export class EditContextBinding {
     return this.editWindow;
   }
 
-  sync(forceTextSync: boolean, measuredCaretRect?: DOMRect): void {
+  sync(forceTextSync: boolean, measuredCaretRect?: DOMRect, cachedControlBounds?: DOMRect): void {
     if (!this.editContext || this.controller.isComposing) {
       return;
     }
@@ -136,7 +136,7 @@ export class EditContextBinding {
     if (this.editContext.selectionStart !== selStart || this.editContext.selectionEnd !== selEnd) {
       this.editContext.updateSelection(selStart, selEnd);
     }
-    const controlBounds = this.host.getBoundingClientRect();
+    const controlBounds = cachedControlBounds ?? this.host.getBoundingClientRect();
     if (!sameRect(this.lastControlBounds, controlBounds)) {
       this.lastControlBounds = controlBounds;
       this.editContext.updateControlBounds(controlBounds);

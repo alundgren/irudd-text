@@ -91,6 +91,33 @@
   color: var(--keyword);
 }
 
+.irudd-tok-keyword {
+  color: var(--keyword);
+}
+
+.irudd-tok-string {
+  color: var(--string);
+}
+
+.irudd-tok-comment {
+  color: var(--soft);
+}
+
+.irudd-tok-number {
+  color: var(--agent);
+}
+
+.irudd-tok-name,
+.irudd-tok-tag,
+.irudd-tok-link,
+.irudd-tok-heading {
+  color: var(--name);
+}
+
+.irudd-tok-attribute {
+  color: var(--keyword);
+}
+
 ::highlight(irudd-selection) {
   background-color: #9fb3d6;
 }

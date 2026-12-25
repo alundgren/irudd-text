@@ -218,10 +218,12 @@ export class EditorSurface {
   }
 
   refresh(): void {
+    this.renderer.invalidateGeometry();
     this.renderAndSync(true, true);
   }
 
   restoreScroll(top: number, left: number): void {
+    this.renderer.invalidateGeometry();
     this.renderer.prepareHeight(this.controller.text);
     this.host.scrollTop = top;
     this.pendingScrollLeft = left;
@@ -263,6 +265,7 @@ export class EditorSurface {
   private bindHostListeners(): void {
     const onFocus = (): void => {
       this.focused = true;
+      this.renderer.invalidateGeometry();
       this.renderAndSync(false, false);
     };
     const onBlur = (): void => {
@@ -373,6 +376,7 @@ export class EditorSurface {
     const resizeObserver =
       typeof ResizeObserver === "function"
         ? new ResizeObserver(() => {
+            this.renderer.invalidateGeometry();
             this.scheduleRender(false);
           })
         : undefined;
@@ -472,7 +476,11 @@ export class EditorSurface {
       keepBlink,
       scrollLeft,
     });
-    this.editContextBinding.sync(forceEditContextSync, this.renderer.lastMeasuredCaretRect);
+    this.editContextBinding.sync(
+      forceEditContextSync,
+      this.renderer.lastMeasuredCaretRect,
+      this.renderer.cachedControlBounds,
+    );
     this.emitSelectionIfChanged();
     this.scheduleViewportReport(reportViewportNow);
   }
