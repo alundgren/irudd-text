@@ -2,6 +2,7 @@ import type { ChangeSet, Text } from "@irudd-text/core";
 import { START_STATE, type Language, type Token } from "./tokens.ts";
 
 const MAX_LINES_READ_AHEAD = 20_000;
+const MAX_CONVERGE_LINES = 64;
 
 export class SyntaxLines {
   private readonly language: Language;
@@ -22,8 +23,13 @@ export class SyntaxLines {
     }
     const firstChangedLine = text.lineAt(Math.min(text.length, firstChange.from)).number;
     const lineDelta = this.lastLineCount > 0 ? text.lines - this.lastLineCount : 0;
+    const isSingleLineEdit =
+      lineDelta === 0 &&
+      changes.length === 1 &&
+      !firstChange.insert.includes("\n") &&
+      firstChangedLine <= this.stateBeforeLine.length;
     this.lastLineCount = text.lines;
-    if (lineDelta !== 0 || changes.length > 1 || firstChangedLine > this.stateBeforeLine.length) {
+    if (!isSingleLineEdit) {
       this.truncateFrom(firstChangedLine);
       return;
     }
@@ -62,13 +68,16 @@ export class SyntaxLines {
 
   private convergeFrom(text: Text, startLine: number): void {
     const cachedCount = this.stateBeforeLine.length;
+    const limit = Math.min(text.lines, startLine + MAX_CONVERGE_LINES - 1);
     let line = startLine;
     let state = this.stateBeforeLine[line - 1] ?? START_STATE;
-    while (line <= text.lines) {
+    while (line <= limit) {
       const { tokens, stateAfter } = this.language.tokenizeLine(text.line(line).text, state);
-      this.tokensByLine.set(line, tokens);
+      if (line === startLine || this.tokensByLine.has(line)) {
+        this.tokensByLine.set(line, tokens);
+      }
       if (line >= cachedCount) {
-        break;
+        return;
       }
       if (this.stateBeforeLine[line] === stateAfter) {
         return;
@@ -76,6 +85,9 @@ export class SyntaxLines {
       this.stateBeforeLine[line] = stateAfter;
       state = stateAfter;
       line++;
+    }
+    if (line <= text.lines) {
+      this.truncateFrom(line);
     }
   }
 

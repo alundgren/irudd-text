@@ -145,15 +145,23 @@ async function measureSingleFileActions(
       "horizontal",
     );
 
-    const previewSamples =
-      mdTyping.previewLatencies.length > 0 ? mdTyping.previewLatencies : mdTyping.keyLatencies;
+    const previewMetric: MetricMeasurement =
+      mdTyping.previewLatencies.length > 0
+        ? metricFromSamples("typingMarkdownPreviewMs", mdTyping.previewLatencies, {
+            observedPreviewMutations: mdTyping.previewLatencies.length,
+          })
+        : {
+            id: "typingMarkdownPreviewMs",
+            value: Number.NaN,
+            failed: true,
+            error: "No Markdown preview DOM mutations observed while typing in Both mode.",
+            details: { observedPreviewMutations: 0 },
+          };
     return [
       metricFromSamples("typingCodeMs", codeTyping.keyLatencies),
       metricFromSamples("typingLargeMs", largeTyping.keyLatencies),
       metricFromSamples("typingMarkdownKeyMs", mdTyping.keyLatencies),
-      metricFromSamples("typingMarkdownPreviewMs", previewSamples, {
-        observedPreviewMutations: mdTyping.previewLatencies.length,
-      }),
+      previewMetric,
       metricFromSamples("scrollVerticalLateMs", verticalScroll),
       metricFromSamples("scrollHorizontalLateMs", horizontalScroll),
     ];

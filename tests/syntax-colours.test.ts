@@ -63,6 +63,41 @@ describe("colours in text", () => {
     expect(syntax.tokensOfLine(after, 2)[0]?.kind).toBe("comment");
   });
 
+  it("recolours every replaced line on a same-line-count multiline paste", () => {
+    const syntax = new SyntaxLines(languageForName("a.ts"));
+    const before = RopeText.of("const a = 1;\nconst b = 2;\nconst c = 3;\nconst d = 4;");
+    for (let line = 1; line <= before.lines; line++) {
+      syntax.tokensOfLine(before, line);
+    }
+    const replacement = "const x = 1;\n// note\nreturn 'ok';";
+    const endOfLine3 = before.line(3).to;
+    const change = createChangeSet(before.length, [
+      { from: 0, to: endOfLine3, insert: replacement },
+    ]);
+    const after = before.apply(change);
+    syntax.textChanged(after, change);
+
+    const fresh = new SyntaxLines(languageForName("a.ts"));
+    for (let line = 1; line <= after.lines; line++) {
+      expect(syntax.tokensOfLine(after, line)).toEqual(fresh.tokensOfLine(after, line));
+    }
+  });
+
+  it("bounds work when opening a block comment at the top of a large file", () => {
+    const syntax = new SyntaxLines(languageForName("a.ts"));
+    const before = RopeText.of(
+      Array.from({ length: 5_000 }, (_, i) => `const v${i} = ${i};`).join("\n"),
+    );
+    syntax.tokensOfLine(before, 5_000);
+    const change = createChangeSet(before.length, [{ from: 0, to: 0, insert: "/*" }]);
+    const after = before.apply(change);
+    const startedAt = performance.now();
+    syntax.textChanged(after, change);
+    expect(performance.now() - startedAt).toBeLessThan(100);
+    expect(syntax.tokensOfLine(after, 2)[0]?.kind).toBe("comment");
+    expect(syntax.tokensOfLine(after, 5_000)[0]?.kind).toBe("comment");
+  });
+
   it("leaves unknown files plain", () => {
     expect(colour("notes.txt", "return 1")).toEqual([""]);
   });

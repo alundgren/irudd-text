@@ -38,19 +38,4 @@ export const MIGRATIONS: readonly string[] = [
     body TEXT NOT NULL
   );
   `,
-  `
-  CREATE TABLE recovery_edits_by_buffer (
-    uri TEXT NOT NULL,
-    rev INTEGER NOT NULL,
-    changes TEXT NOT NULL,
-    PRIMARY KEY (uri, rev)
-  ) WITHOUT ROWID;
-
-  INSERT INTO recovery_edits_by_buffer (uri, rev, changes)
-    SELECT uri, rev, changes FROM recovery_edits;
-
-  DROP TABLE recovery_edits;
-
-  ALTER TABLE recovery_edits_by_buffer RENAME TO recovery_edits;
-  `,
 ];

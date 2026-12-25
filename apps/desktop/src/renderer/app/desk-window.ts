@@ -167,6 +167,7 @@ export class DeskWindow {
   private lastShown: Promise<void> = Promise.resolve();
   private stashLoaded: Promise<void> = Promise.resolve();
   private readonly notLoadedYet = new Set<DocumentUri>();
+  private readonly loadingStashed = new Map<DocumentUri, Promise<void>>();
   private ownArrangement: Arrangement | undefined;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private isSwitchingFolder = false;
@@ -360,6 +361,9 @@ export class DeskWindow {
     const sheet = sheetAt(this.arrangement.get(), uri);
     if (sheet) {
       this.rearrange(showInstead(this.arrangement.get(), sheet, this.mustKeep));
+      if (this.notLoadedYet.has(uri)) {
+        void this.loadStashed(uri);
+      }
       this.session.makeActive(uri);
       this.stage.showWindow(uri);
     }
@@ -568,7 +572,11 @@ export class DeskWindow {
       return;
     }
     if (this.notLoadedYet.has(uri)) {
-      void this.loadStashed(uri).then(() => this.requestClose(uri));
+      void this.loadStashed(uri).then(() => {
+        if (this.isKept(uri)) {
+          this.requestClose(uri);
+        }
+      });
       return;
     }
     if (this.fileStatus.get().get(uri)?.dirty) {
@@ -812,7 +820,14 @@ export class DeskWindow {
     }
   }
 
+  isSavedAndLoaded(uri: DocumentUri): boolean {
+    return !this.notLoadedYet.has(uri) && !this.fileStatus.get().get(uri)?.dirty;
+  }
+
   private readonly mustKeep = (uri: DocumentUri): boolean => {
+    if (this.notLoadedYet.has(uri)) {
+      return true;
+    }
     const status = this.fileStatus.get().get(uri);
     return (
       status?.dirty === true || status?.hasDiskConflict === true || this.glass.hasUnsentMarksOn(uri)
@@ -888,6 +903,9 @@ export class DeskWindow {
       this.stage.showWindow(uri);
     }
     if (known) {
+      if (this.notLoadedYet.has(uri)) {
+        void this.loadStashed(uri);
+      }
       this.followWindow();
     } else {
       void this.loadDropped(uri);
@@ -926,7 +944,7 @@ export class DeskWindow {
     this.stashSearch.set(NO_SEARCH);
     flushSync(() => this.arrangement.set(arrangement));
     this.stage.startInWindow();
-    this.stashLoaded = this.loadStashSoon();
+    this.stashLoaded = this.loadStashSoon().catch(() => undefined);
     if (askedUri !== undefined && !askedUri.startsWith("untitled:")) {
       await this.showOpened(askedUri, {});
       return;
@@ -960,14 +978,34 @@ export class DeskWindow {
         this.notLoadedYet.add(uri);
       }
     }
-    for (const uri of this.notLoadedYet) {
-      if (this.isKept(uri)) {
-        await this.loadStashed(uri);
+    while (this.notLoadedYet.size > 0) {
+      const next = this.notLoadedYet.values().next().value;
+      if (next === undefined) {
+        break;
+      }
+      if (this.isKept(next)) {
+        await this.loadStashed(next);
+      } else {
+        this.notLoadedYet.delete(next);
       }
     }
   }
 
-  private async loadStashed(uri: DocumentUri): Promise<void> {
+  private loadStashed(uri: DocumentUri): Promise<void> {
+    const inFlight = this.loadingStashed.get(uri);
+    if (inFlight) {
+      return inFlight;
+    }
+    const loading = this.runLoadStashed(uri).finally(() => {
+      if (this.loadingStashed.get(uri) === loading) {
+        this.loadingStashed.delete(uri);
+      }
+    });
+    this.loadingStashed.set(uri, loading);
+    return loading;
+  }
+
+  private async runLoadStashed(uri: DocumentUri): Promise<void> {
     const isThere = await this.openAndLoad(uri);
     this.notLoadedYet.delete(uri);
     if (!this.isKept(uri)) {
@@ -1262,6 +1300,18 @@ export class DeskWindow {
     this.scrolledTo = new Map(
       [...this.scrolledTo].map(([uri, tops]) => [uriAfterMove(uri, move), tops]),
     );
+    const movedNotLoaded = [...this.notLoadedYet].map((uri) => uriAfterMove(uri, move));
+    this.notLoadedYet.clear();
+    for (const uri of movedNotLoaded) {
+      this.notLoadedYet.add(uri);
+    }
+    for (const [uri, promise] of Array.from(this.loadingStashed)) {
+      const movedUri = uriAfterMove(uri, move);
+      if (movedUri !== uri) {
+        this.loadingStashed.delete(uri);
+        this.loadingStashed.set(movedUri, promise);
+      }
+    }
     this.currentUri = follow(this.currentUri);
     this.previousUri = follow(this.previousUri);
     this.stashSearch.patch({ pickedUri: follow(this.stashSearch.get().pickedUri) });
@@ -1277,7 +1327,9 @@ export class DeskWindow {
 
   private entryDeleted(entryUri: DocumentUri): void {
     const isGone = ({ uri }: Sheet): boolean =>
-      (uri === entryUri || isInFolder(uri, entryUri)) && !this.fileStatus.get().get(uri)?.dirty;
+      (uri === entryUri || isInFolder(uri, entryUri)) &&
+      !this.notLoadedYet.has(uri) &&
+      !this.fileStatus.get().get(uri)?.dirty;
     for (const { uri } of this.arrangement.get().sheets.filter(isGone)) {
       this.loseSheet(uri);
     }

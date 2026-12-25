@@ -83,7 +83,7 @@ export class RecoveryStore {
   constructor(database: StateDatabase) {
     this.database = database;
     database.registerSweep("merge recovery edits", () => this.mergePiledUpEdits());
-    database.registerBeforeClose(() => this.flushPendingEdits());
+    database.registerBeforeClose(() => this.flushPendingEditsSafely());
   }
 
   private prepared(sql: string): StatementSync {
@@ -96,28 +96,60 @@ export class RecoveryStore {
   }
 
   flushPendingEdits(): void {
+    this.clearFlushTimer();
+    if (this.pendingEdits.length === 0) {
+      return;
+    }
+    const batch = this.pendingEdits;
+    const statement = this.prepared(INSERT_EDIT_SQL);
+    try {
+      this.database.runInTransaction(() => {
+        for (const edit of batch) {
+          statement.run({
+            uri: edit.uri,
+            rev: edit.rev,
+            changes: JSON.stringify(edit.changes),
+          });
+        }
+      });
+      this.pendingEdits.length = 0;
+    } catch (error) {
+      for (const edit of batch) {
+        this.lastRecordedRevs.delete(edit.uri);
+      }
+      this.pendingEdits.length = 0;
+      throw error;
+    }
+  }
+
+  private flushPendingEditsSafely(): void {
+    try {
+      this.flushPendingEdits();
+    } catch (error) {
+      process.stderr.write(`Recovery edit flush failed: ${String(error)}\n`);
+    }
+  }
+
+  private clearFlushTimer(): void {
     if (this.flushTimer !== undefined) {
       clearTimeout(this.flushTimer);
       this.flushTimer = undefined;
     }
-    if (this.pendingEdits.length === 0) {
-      return;
-    }
-    const batch = this.pendingEdits.splice(0, this.pendingEdits.length);
-    const statement = this.prepared(INSERT_EDIT_SQL);
-    this.database.runInTransaction(() => {
-      for (const edit of batch) {
-        statement.run({
-          uri: edit.uri,
-          rev: edit.rev,
-          changes: JSON.stringify(edit.changes),
-        });
+  }
+
+  private discardPendingEditsFor(uri: DocumentUri): void {
+    for (let index = this.pendingEdits.length - 1; index >= 0; index--) {
+      if (this.pendingEdits[index]!.uri === uri) {
+        this.pendingEdits.splice(index, 1);
       }
-    });
+    }
+    if (this.pendingEdits.length === 0) {
+      this.clearFlushTimer();
+    }
   }
 
   saveRecoveryBuffer(record: PersistedRecoveryBuffer): void {
-    this.flushPendingEdits();
+    this.discardPendingEditsFor(record.uri);
     this.lastRecordedRevs.delete(record.uri);
     this.database.runInTransaction(() => {
       this.replaceRecoveryBuffer(record);
@@ -135,7 +167,7 @@ export class RecoveryStore {
     if (this.pendingEdits.length >= MAX_PENDING_EDITS) {
       this.flushPendingEdits();
     } else if (this.flushTimer === undefined) {
-      this.flushTimer = setTimeout(() => this.flushPendingEdits(), RECOVERY_FLUSH_DELAY_MS);
+      this.flushTimer = setTimeout(() => this.flushPendingEditsSafely(), RECOVERY_FLUSH_DELAY_MS);
       this.flushTimer.unref();
     }
     return true;
@@ -206,7 +238,7 @@ export class RecoveryStore {
   }
 
   deleteRecoveryBuffer(uri: DocumentUri): void {
-    this.flushPendingEdits();
+    this.discardPendingEditsFor(uri);
     this.lastRecordedRevs.delete(uri);
     this.database.runInTransaction(() => this.deleteRows(uri));
   }

@@ -9,6 +9,9 @@ export function useTextAfterPaint(uri: DocumentUri): Text | undefined {
       let frame: number | undefined;
       let task: number | undefined;
       const unsubscribe = lastTextChange.subscribe(() => {
+        if (lastTextChange.get().uri !== uri) {
+          return;
+        }
         frame ??= requestAnimationFrame(() => {
           task = window.setTimeout(() => {
             frame = undefined;
@@ -22,7 +25,7 @@ export function useTextAfterPaint(uri: DocumentUri): Text | undefined {
         window.clearTimeout(task);
       };
     },
-    [lastTextChange],
+    [lastTextChange, uri],
   );
   return useSyncExternalStore(subscribe, () => surfaces.at(uri)?.grid().text);
 }

@@ -176,14 +176,14 @@ export async function startFrameRecorder(page: Page): Promise<void> {
     const win = window as unknown as {
       __benchFrameState?: {
         running: boolean;
-        lastTime: number;
+        lastTime: number | undefined;
         deltas: number[];
         rafId: number;
       };
     };
     const state = {
       running: true,
-      lastTime: performance.now(),
+      lastTime: undefined as number | undefined,
       deltas: [] as number[],
       rafId: 0,
     };
@@ -191,7 +191,9 @@ export async function startFrameRecorder(page: Page): Promise<void> {
       if (!state.running) {
         return;
       }
-      state.deltas.push(now - state.lastTime);
+      if (state.lastTime !== undefined) {
+        state.deltas.push(now - state.lastTime);
+      }
       state.lastTime = now;
       state.rafId = requestAnimationFrame(tick);
     };

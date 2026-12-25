@@ -135,6 +135,7 @@ export class FileTreeView {
       this.shownRootPath = this.model.getRootPath();
       this.focused = undefined;
       this.anchor = undefined;
+      this.lastStickySignature = "";
       this.scrollSpace.scrollTo(0);
     }
     if (!this.isShown) {
@@ -377,7 +378,12 @@ export class FileTreeView {
   }
 
   private paintStickyHeaders(): void {
-    const signature = this.stickyHeaders.map(({ row, top }) => `${row.key}@${top}`).join("|");
+    const signature = this.stickyHeaders
+      .map(
+        ({ row, top }) =>
+          `${row.key}@${top}:${row.path}:${row.names.join("/")}:${row.depth}:${row.loading}:${row.entry.isSymlink}`,
+      )
+      .join("|");
     if (signature === this.lastStickySignature) {
       return;
     }

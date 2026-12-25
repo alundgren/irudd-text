@@ -456,12 +456,15 @@ async function readMacTree(rootPid: number): Promise<readonly PsRow[]> {
 const KIB_PER_FOOTPRINT_UNIT: Readonly<Record<string, number>> = {
   B: 1 / BYTES_PER_KIB,
   KB: 1,
+  KIB: 1,
   MB: KIB_PER_MIB,
+  MIB: KIB_PER_MIB,
   GB: KIB_PER_MIB * KIB_PER_MIB,
+  GIB: KIB_PER_MIB * KIB_PER_MIB,
 };
 
 export function parseFootprintKiB(text: string): number | undefined {
-  const [, amount, unit] = /footprint:\s+([\d.]+)\s*([KMG]?B)\b/i.exec(text) ?? [];
+  const [, amount, unit] = /footprint:\s+([\d.]+)\s*([KMG]i?B|B)\b/i.exec(text) ?? [];
   const kibPerUnit = KIB_PER_FOOTPRINT_UNIT[unit?.toUpperCase() ?? ""];
   return kibPerUnit === undefined ? undefined : Number(amount) * kibPerUnit;
 }

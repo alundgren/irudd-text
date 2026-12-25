@@ -10,7 +10,7 @@ import { runCpuScenario } from "./scenarios/cpu.ts";
 import { runDiskScenario } from "./scenarios/disk.ts";
 import { runMemoryScenario } from "./scenarios/memory.ts";
 import { runStartupScenario } from "./scenarios/startup.ts";
-import { buildReport } from "./score.ts";
+import { buildReport, scoreCategory } from "./score.ts";
 import {
   ALL_BENCHMARK_CATEGORIES,
   type BenchmarkCategory,
@@ -170,6 +170,24 @@ async function compareReports(firstPath: string, secondPath: string): Promise<vo
   process.stdout.write(formatComparisonText(first, second));
 }
 
+async function runCategorySafely(
+  category: BenchmarkCategory,
+  fixtures: BenchmarkFixtures,
+  quick: boolean,
+): Promise<{ readonly result: CategoryScore; readonly failed: boolean }> {
+  const startedAt = performance.now();
+  try {
+    return { result: await runCategory(category, fixtures, quick), failed: false };
+  } catch (error) {
+    const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
+    process.stderr.write(`Category ${category} failed: ${message}\n`);
+    return {
+      result: scoreCategory(category, performance.now() - startedAt, [], { error: message }),
+      failed: true,
+    };
+  }
+}
+
 async function main(argv: readonly string[]): Promise<void> {
   const parsed = parseArgs(argv);
   if (parsed.showHelp) {
@@ -186,11 +204,13 @@ async function main(argv: readonly string[]): Promise<void> {
   const fixtures = await createBenchmarkFixtures();
   try {
     const categories: CategoryScore[] = [];
+    let anyFailed = false;
     for (const category of parsed.categories) {
-      const result = await runCategory(category, fixtures, parsed.quick);
-      categories.push(result);
+      const outcome = await runCategorySafely(category, fixtures, parsed.quick);
+      anyFailed ||= outcome.failed;
+      categories.push(outcome.result);
       process.stdout.write(
-        `Finished ${category}: score ${result.score.toFixed(1)} / 1000 (${(result.durationMs / 1_000).toFixed(1)}s)\n`,
+        `Finished ${category}: score ${outcome.result.score.toFixed(1)} / 1000 (${(outcome.result.durationMs / 1_000).toFixed(1)}s)\n`,
       );
     }
     const report = buildReport({
@@ -201,6 +221,9 @@ async function main(argv: readonly string[]): Promise<void> {
     const saved = await writeReportFiles(report, parsed.outDir);
     process.stdout.write(`\n${formatReportText(report)}\n`);
     process.stdout.write(`Saved JSON: ${saved.jsonPath}\nSaved text: ${saved.textPath}\n`);
+    if (anyFailed) {
+      process.exitCode = 1;
+    }
   } finally {
     await fixtures.cleanup();
   }

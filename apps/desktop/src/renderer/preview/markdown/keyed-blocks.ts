@@ -27,7 +27,18 @@ function isSame(first: unknown, second: unknown, isPlaceIgnored: boolean): boole
       first.every((part, index) => isSame(part, second[index], isPlaceIgnored))
     );
   }
-  for (const name in first) {
+  if (Array.isArray(second)) {
+    return false;
+  }
+  const firstKeys = Object.keys(first);
+  const secondKeys = Object.keys(second);
+  if (firstKeys.length !== secondKeys.length) {
+    return false;
+  }
+  for (const name of firstKeys) {
+    if (!Object.hasOwn(second, name)) {
+      return false;
+    }
     const isIgnored = isPlaceIgnored && PLACE_FIELDS.has(name);
     if (!isIgnored && !isSame(first[name], second[name], isPlaceIgnored)) {
       return false;
