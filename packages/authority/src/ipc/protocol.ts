@@ -8,19 +8,19 @@ export const HelloFrameSchema = Schema.Struct({
   protocolVersion: Schema.Number,
   secret: Schema.String,
   clientName: Schema.String,
-  role: Schema.Literals(["agent", "renderer"]),
+  role: Schema.Literals(["agent", "renderer", "host"]),
   subscribeEvents: Schema.optionalKey(Schema.Boolean),
   t3Chat: Schema.optionalKey(T3ChatSchema),
 });
 
 export const RequestFrameSchema = Schema.Struct({
   kind: Schema.Literal("request"),
-  id: Schema.String,
+  id: Schema.NonEmptyString,
   method: Schema.String,
   params: Schema.Unknown,
 });
 
 export const CancelFrameSchema = Schema.Struct({
   kind: Schema.Literal("cancel"),
-  id: Schema.String,
+  id: Schema.NonEmptyString,
 });

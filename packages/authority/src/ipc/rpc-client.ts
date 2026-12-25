@@ -61,7 +61,7 @@ export interface AuthorityCallOptions {
 export interface AuthorityClientOptions {
   readonly endpoint: LocalIpcEndpoint;
   readonly clientName: string;
-  readonly role: "agent" | "renderer";
+  readonly role: "agent" | "renderer" | "host";
   readonly subscribeEvents?: boolean | undefined;
   readonly t3Chat?: T3Chat | undefined;
 }

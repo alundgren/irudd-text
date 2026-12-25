@@ -1,4 +1,3 @@
-import type { AuthorityEvent } from "@irudd-text/authority";
 import type { Menu } from "electron";
 import { showMarkItems } from "./application-menu.ts";
 
@@ -14,10 +13,8 @@ export class MarkMenus {
     return this.isShowing;
   }
 
-  follow(event: AuthorityEvent): void {
-    if (event.kind === "agent_presence") {
-      this.isShowing = event.presence.canSendMarks;
-      showMarkItems(this.applicationMenu, this.isShowing);
-    }
+  setShown(shown: boolean): void {
+    this.isShowing = shown;
+    showMarkItems(this.applicationMenu, this.isShowing);
   }
 }

@@ -102,7 +102,8 @@ export const FORWARDED_AUTHORITY_METHODS = [
   "windowAnswered",
 ] as const satisfies readonly (keyof AuthorityCalls)[];
 
-export const FORWARDED_AUTHORITY_CHANNEL_PREFIX = "irudd:authority:";
+export const AUTHORITY_PORT_REQUEST_CHANNEL = "irudd:authority:requestPort";
+export const AUTHORITY_PORT_CHANNEL = "irudd:authority:port";
 
 export type ForwardedAuthorityMethod = (typeof FORWARDED_AUTHORITY_METHODS)[number];
 
@@ -179,8 +180,7 @@ export const SHELL_CALL_CHANNELS = {
   checkForUpdates: "irudd:shell:checkForUpdates",
   cancelUpdate: "irudd:shell:cancelUpdate",
   restartToUpdate: "irudd:shell:restartToUpdate",
-  cancelAuthorityCall: "irudd:shell:cancelAuthorityCall",
-} as const satisfies Record<keyof ShellCalls, string>;
+} as const satisfies Record<Exclude<keyof ShellCalls, "cancelAuthorityCall">, string>;
 
 export interface ShellEventPayloads {
   readonly authorityEvent: AuthorityEvent;
@@ -189,14 +189,14 @@ export interface ShellEventPayloads {
   readonly updateStatus: UpdateStatus;
 }
 
+export type ShellEventName = keyof ShellEventPayloads;
+export type MainShellEventName = Exclude<ShellEventName, "authorityEvent">;
+
 export const SHELL_EVENT_CHANNELS = {
-  authorityEvent: "irudd:event:authorityEvent",
   menuAction: "irudd:event:menuAction",
   authorityLost: "irudd:event:authorityLost",
   updateStatus: "irudd:event:updateStatus",
-} as const satisfies Record<keyof ShellEventPayloads, string>;
-
-export type ShellEventName = keyof ShellEventPayloads;
+} as const satisfies Record<MainShellEventName, string>;
 
 export type ShellEventSubscriptions = {
   readonly [EventName in ShellEventName as `on${Capitalize<EventName>}`]: (
