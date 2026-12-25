@@ -22,18 +22,20 @@ function FolderMenu(): ReactNode {
   const folder = useDeskState((state) => state.folder);
   const trigger = useRef<HTMLButtonElement>(null);
   const wasOpenOnPointerDown = useRef(false);
+  const pointerPressId = useRef(0);
   const [openRequest, setOpenRequest] = useState<FolderMenuOpenRequest>();
 
-  const openMenu = (isKeyboard: boolean, event?: Event): void => {
+  const openMenu = (focus: FolderMenuOpenRequest["focus"], event?: Event): void => {
+    wasOpenOnPointerDown.current = false;
     if (trigger.current) {
-      setOpenRequest({ anchor: trigger.current, isKeyboard, event });
+      setOpenRequest({ anchor: trigger.current, focus, event });
     }
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      openMenu(true, event.nativeEvent);
+      openMenu(event.key === "ArrowUp" ? "last" : "first", event.nativeEvent);
     }
   };
 
@@ -47,14 +49,34 @@ function FolderMenu(): ReactNode {
         aria-expanded={openRequest !== undefined}
         title={folder?.rootPath}
         onPointerDown={() => {
-          wasOpenOnPointerDown.current = openRequest !== undefined;
+          const isOpen = openRequest !== undefined;
+          const pressId = ++pointerPressId.current;
+          wasOpenOnPointerDown.current = isOpen;
+          if (isOpen) {
+            const clear = (): void => {
+              window.removeEventListener("pointerup", clear);
+              window.removeEventListener("pointercancel", clear);
+              setTimeout(() => {
+                if (pointerPressId.current === pressId) {
+                  wasOpenOnPointerDown.current = false;
+                }
+              }, 0);
+            };
+            window.addEventListener("pointerup", clear);
+            window.addEventListener("pointercancel", clear);
+          }
+        }}
+        onPointerCancel={() => {
+          wasOpenOnPointerDown.current = false;
         }}
         onClick={(event) => {
-          if (wasOpenOnPointerDown.current) {
-            wasOpenOnPointerDown.current = false;
+          const isPointer = event.detail !== 0;
+          const suppress = isPointer && wasOpenOnPointerDown.current;
+          wasOpenOnPointerDown.current = false;
+          if (suppress) {
             return;
           }
-          openMenu(event.detail === 0, event.nativeEvent);
+          openMenu(isPointer ? "popup" : "first", event.nativeEvent);
         }}
         onKeyDown={onKeyDown}
       >

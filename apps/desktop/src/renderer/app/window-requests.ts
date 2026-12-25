@@ -1,17 +1,21 @@
 import type { WindowAction, WindowOutcome, WindowRequest } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
 import { fileNameOf, hasNoText, previewKindOf } from "../shared/file-names.ts";
+import { completedLazyLoadCount, waitForPendingLazyViews } from "../shared/lazy-component.tsx";
 import { boxAround, type TextGrid } from "../glass/mark-geometry.ts";
 import { MOST_SHOWN, sheetAt, stashOf } from "../sheets/arrangement.ts";
-import { leaveCloseUp, showCloseUp } from "./close-up.ts";
+import { hasCloseUp, leaveCloseUp, showCloseUp } from "./close-up.ts";
 import type { DeskWindow } from "./desk-window.ts";
 import {
   LazyComposer,
   LazyDrawer,
+  LazyFileTree,
   LazyFindBarContent,
   LazyFinder,
   LazyMarkLayer,
   LazyPagePane,
+  LazySheetViewChoice,
+  LazyStashTextPreview,
 } from "./lazy-views.ts";
 
 const LONGEST_WAIT_FOR_DRAWING_MS = 4_000;
@@ -61,13 +65,24 @@ function spanOf(
   return { from: Math.min(from, to), to: Math.max(from, to) };
 }
 
+function preloadPreviewFor(uri: DocumentUri, needsPage = true): Promise<unknown> {
+  const loads: Promise<unknown>[] = [];
+  if (needsPage) {
+    loads.push(LazyPagePane.preload());
+  }
+  if (previewKindOf(uri) !== undefined && !hasNoText(uri)) {
+    loads.push(LazySheetViewChoice.preload());
+  }
+  return loads.length > 0 ? Promise.all(loads) : Promise.resolve();
+}
+
 async function show(desk: DeskWindow, { uri, at }: ActionOf<"show">): Promise<void> {
   if (hasNoText(uri)) {
     await Promise.all([LazyPagePane.preload(), desk.openUri(uri)]);
   } else if (!sheetAt(desk.arrangement.get(), uri)) {
     throw new Error(`${uri} is not open. Open it with editor_open.`);
   } else if (previewKindOf(uri) !== undefined) {
-    await LazyPagePane.preload();
+    await preloadPreviewFor(uri);
   }
   if (at === undefined) {
     desk.goTo(uri);
@@ -124,11 +139,12 @@ function moveInStash(desk: DeskWindow, { uri, after }: ActionOf<"move_in_stash">
   desk.moveInStash(uri, others[after === null ? 0 : others.indexOf(after) + 1]);
 }
 
-function stash(desk: DeskWindow, { isOpen, words }: ActionOf<"stash">): void {
+async function stash(desk: DeskWindow, { isOpen, words }: ActionOf<"stash">): Promise<void> {
   if (!isOpen) {
     desk.leaveStash();
     return;
   }
+  await LazyStashTextPreview.preload();
   desk.openStash();
   desk.searchStash(words ?? "");
 }
@@ -180,9 +196,7 @@ const RUNNERS: ActionRunners = {
   close,
   change_view: async (desk, { uri, view }) => {
     requireSheet(desk, uri);
-    if (view !== "text") {
-      await LazyPagePane.preload();
-    }
+    await preloadPreviewFor(uri, view !== "text");
     desk.changeView(uri, view);
   },
   share_window: shareWindow,
@@ -196,8 +210,10 @@ const RUNNERS: ActionRunners = {
       return;
     }
     requireSheet(desk, uri);
-    await LazyPagePane.preload();
-    showCloseUp(desk, uri);
+    if (hasCloseUp(uri)) {
+      await preloadPreviewFor(uri);
+    }
+    await showCloseUp(desk, uri);
     desk.stage.zoomCloseUpTo(zoom, middle);
   },
   move_message_box: (desk, { to }) => desk.messagePlace.set(to),
@@ -231,7 +247,12 @@ const RUNNERS: ActionRunners = {
       desk.backToOwnFiles();
     }
   },
-  change_settings: (desk, { settings }) => desk.changeSettings(settings),
+  change_settings: async (desk, { settings }) => {
+    if (settings.filesOpen === true && desk.state.get().folder !== undefined) {
+      await LazyFileTree.preload();
+    }
+    desk.changeSettings(settings);
+  },
   drawer: async (desk, { page }) => {
     if (page !== null) {
       await LazyDrawer.preload();
@@ -259,8 +280,20 @@ function afterTooLongWithoutDrawing(): Promise<never> {
   });
 }
 
+async function settleForPicture(desk: DeskWindow): Promise<void> {
+  for (;;) {
+    await waitForPendingLazyViews();
+    const before = completedLazyLoadCount();
+    await desk.stage.whenStill();
+    await waitForPendingLazyViews();
+    if (completedLazyLoadCount() === before) {
+      return;
+    }
+  }
+}
+
 async function takePicture(desk: DeskWindow): Promise<WindowOutcome> {
-  await Promise.race([desk.stage.whenStill(), afterTooLongWithoutDrawing()]);
+  await Promise.race([settleForPicture(desk), afterTooLongWithoutDrawing()]);
   const [picturePath] = await desk.bridge.takePictures({
     areas: [{ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }],
   });

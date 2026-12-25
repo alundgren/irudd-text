@@ -13,7 +13,7 @@ const FOLDERS_IN_MENU = 8;
 
 export interface FolderMenuOpenRequest {
   readonly anchor: HTMLElement;
-  readonly isKeyboard: boolean;
+  readonly focus: "first" | "last" | "popup";
   readonly event?: Event | undefined;
 }
 
@@ -47,7 +47,7 @@ export function FolderMenuPopup({
     void controller.open({
       anchor: request.anchor,
       payload: request,
-      focus: request.isKeyboard ? "first" : "popup",
+      focus: request.focus,
       event: request.event,
     });
   }, [controller, request]);

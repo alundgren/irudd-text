@@ -1,3 +1,4 @@
+import "../theme/reading-font.css";
 import type { Mark } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
 import { Textarea } from "@ui-sdk/react/textarea";

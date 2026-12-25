@@ -1153,7 +1153,7 @@ export class DeskWindow {
   }
 
   async showInFileList(place: PlaceInFileList): Promise<void> {
-    const { folder, settings } = this.state.get();
+    const { folder } = this.state.get();
     const name = fileNameOf(place.uri);
     if (!folder) {
       throw new Error("No folder is open in the window. Open one with editor_open.");
@@ -1166,11 +1166,12 @@ export class DeskWindow {
     if (place.uri === folder.rootUri && place.kind === "closed_folder") {
       throw new Error(`${name} is the open folder, so the file list always shows what is in it.`);
     }
-    if (!settings.filesOpen) {
-      this.changeSettings({ filesOpen: true });
-    }
-    if (!(await this.tree.arrangeFor(place))) {
+    const [arranged] = await Promise.all([this.tree.arrangeFor(place), LazyFileTree.preload()]);
+    if (!arranged) {
       throw new Error(`${name} could not be found in the file list.`);
+    }
+    if (!this.state.get().settings.filesOpen) {
+      this.changeSettings({ filesOpen: true });
     }
     this.state.patch({ placeToShow: { ...place } });
     await this.tree.saveNow();
@@ -1195,7 +1196,13 @@ export class DeskWindow {
 
   private async showFolder(folder: PersistedFolderRecord, isFirstFolder: boolean): Promise<void> {
     const left = this.arrangement.get().sheets.map((sheet) => sheet.uri);
-    const saved = await this.bridge.loadArrangement({ folderId: folder.folderId });
+    const fileTreeLoaded = this.state.get().settings.filesOpen
+      ? LazyFileTree.preload().catch(() => undefined)
+      : undefined;
+    const [saved] = await Promise.all([
+      this.bridge.loadArrangement({ folderId: folder.folderId }),
+      fileTreeLoaded,
+    ]);
     this.state.patch({ folder, folderFiles: undefined, placeToShow: undefined });
     this.tree.openFolder(folder);
     this.glass.replaceDrafts(saved?.drafts ?? []);

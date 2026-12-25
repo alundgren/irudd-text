@@ -1,6 +1,20 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 
+const pendingLoads = new Set<Promise<unknown>>();
+let completedLoads = 0;
+
+export function completedLazyLoadCount(): number {
+  return completedLoads;
+}
+
+export async function waitForPendingLazyViews(): Promise<void> {
+  while (pendingLoads.size > 0) {
+    await Promise.allSettled(pendingLoads);
+  }
+}
+
 export interface LazyComponent<Props extends object> {
+  readonly isLoaded: () => boolean;
   readonly preload: () => Promise<ComponentType<Props>>;
   readonly Component: (props: Props) => ReactNode;
 }
@@ -15,16 +29,25 @@ export function lazyComponent<Props extends object>(
     if (loaded) {
       return Promise.resolve(loaded);
     }
-    pending ??= load().then(
-      (component) => {
-        loaded = component;
-        return component;
-      },
-      (error: unknown) => {
-        pending = undefined;
-        throw error;
-      },
-    );
+    if (!pending) {
+      const loading = load().then(
+        (component) => {
+          loaded = component;
+          return component;
+        },
+        (error: unknown) => {
+          pending = undefined;
+          throw error;
+        },
+      );
+      const finish = (): void => {
+        pendingLoads.delete(tracked);
+        completedLoads++;
+      };
+      const tracked = loading.then(finish, finish);
+      pendingLoads.add(tracked);
+      pending = loading;
+    }
     return pending;
   };
 
@@ -50,5 +73,5 @@ export function lazyComponent<Props extends object>(
     return Resolved ? <Resolved {...props} /> : null;
   };
 
-  return { preload, Component };
+  return { isLoaded: () => loaded !== undefined, preload, Component };
 }

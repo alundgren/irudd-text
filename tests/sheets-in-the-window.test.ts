@@ -997,7 +997,8 @@ it.concurrent("lazy-loads deferred views and non-Latin or reading font subsets o
   const folder = path.join(root, "folder");
   await fs.mkdir(folder);
   const codeFile = path.join(folder, "code.ts");
-  await fs.writeFile(codeFile, "export const value = 1;\n");
+  await fs.writeFile(codeFile, 'export const value = "œ ı †";\n');
+  await fs.writeFile(path.join(folder, "data.bin"), Buffer.from([0, 1, 2, 3, 255]));
   await fs.writeFile(path.join(folder, "notes.md"), "# Reading\n\nSome *italic* prose.\n");
   await fs.writeFile(path.join(folder, "cyrillic.txt"), "Привет мир\n");
   const app = await launchHiddenDesktopApp({
@@ -1018,11 +1019,20 @@ it.concurrent("lazy-loads deferred views and non-Latin or reading font subsets o
           .map((font) => ({ family: font.family, unicodeRange: font.unicodeRange })),
       );
 
+    await sheetIn(page, "code.ts").locator(".irudd-editor-line-text").first().waitFor();
     const startupFonts = await loadedFonts();
     expect(startupFonts.map((font) => font.family).toSorted()).toEqual([
       "Archivo Variable",
       "JetBrains Mono Variable",
     ]);
+
+    const binarySheet = await openFromList(page, "data.bin");
+    const notText = binarySheet.locator(".not-text");
+    await notText.waitFor();
+    expect(await notText.evaluate((el) => getComputedStyle(el).fontFamily)).toContain(
+      "Archivo Variable",
+    );
+    expect((await loadedFonts()).some((font) => font.family === "Literata Variable")).toBe(false);
 
     await page.getByRole("button", { name: "Drawer" }).click();
     const drawer = page.getByRole("dialog", { name: "Drawer" });
@@ -1056,6 +1066,28 @@ it.concurrent("lazy-loads deferred views and non-Latin or reading font subsets o
     await folderButton.click();
     const menu = page.getByRole("menu");
     await menu.waitFor();
+    const buttonBox = (await folderButton.boundingBox())!;
+    await page.mouse.move(buttonBox.x + buttonBox.width / 2, buttonBox.y + buttonBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(buttonBox.x + buttonBox.width + 80, buttonBox.y + 80);
+    await page.mouse.up();
+    await menu.waitFor({ state: "detached" });
+
+    await folderButton.focus();
+    await page.keyboard.press("Enter");
+    await menu.waitFor();
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.textContent))
+      .toBe("Open folder");
+    await page.keyboard.press("Escape");
+    await menu.waitFor({ state: "detached" });
+
+    await folderButton.focus();
+    await page.keyboard.press("ArrowUp");
+    await menu.waitFor();
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.textContent))
+      .toBe("Open file");
     await folderButton.click();
     await menu.waitFor({ state: "detached" });
   } finally {
