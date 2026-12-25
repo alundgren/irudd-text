@@ -29,6 +29,7 @@ import {
 } from "./no-network.ts";
 import { PreviewFiles, registerPreviewScheme } from "./preview-protocol.ts";
 import { runShortcutsPressedInPreviews } from "./preview-shortcuts.ts";
+import { resolveRuntimeProfile } from "./runtime-profile.ts";
 import { installTextMenu } from "./text-menu.ts";
 import {
   createLockedMainWindow,
@@ -43,6 +44,7 @@ const RENDERER_HTML_PATH = path.join(APP_ROOT, "dist/renderer/index.html");
 const PACKAGED_SHIM_PATH = path.join(APP_ROOT, "dist/mcp/mcp-shim.mjs");
 const DEV_SHIM_PATH = path.resolve(APP_ROOT, "../../packages/mcp-bridge/src/bin/mcp-shim.ts");
 const SHELL_URL = pathToFileURL(RENDERER_HTML_PATH).href;
+const RUNTIME_PROFILE = resolveRuntimeProfile({ isPackaged: app.isPackaged, env: process.env });
 
 let mainWindow: BrowserWindow | undefined;
 let authorityHost: AuthorityHost | undefined;
@@ -72,21 +74,24 @@ async function openFromEnvironment(host: AuthorityHost): Promise<void> {
   }
 }
 
-function buildAgentSetup(installation: Installation | undefined): AgentSetup {
+function buildAgentSetup(
+  installation: Installation | undefined,
+  env: Readonly<Record<string, string | undefined>>,
+): AgentSetup {
   if (installation) {
     return describeAgentSetup({
       launcherPath: installedMcpLauncherPath(installation),
-      env: process.env,
+      env,
     });
   }
   if (app.isPackaged) {
     return describeAgentSetup({
       shimPath: PACKAGED_SHIM_PATH,
       nodeExecutable: process.execPath,
-      env: process.env,
+      env,
     });
   }
-  return describeAgentSetup({ shimPath: DEV_SHIM_PATH, env: process.env });
+  return describeAgentSetup({ shimPath: DEV_SHIM_PATH, env });
 }
 
 async function shutdownAndQuit(relaunchExecutable?: string): Promise<void> {
@@ -159,7 +164,7 @@ async function boot(): Promise<void> {
   };
   const host = await startAuthorityHost({
     daemonEntryPath: DAEMON_ENTRY,
-    env: process.env,
+    env: RUNTIME_PROFILE.authorityEnv,
     moveToTrash: (entryPath) => shell.trashItem(entryPath),
     onEvent: (event) => {
       sendToRenderer("authorityEvent", event);
@@ -177,7 +182,7 @@ async function boot(): Promise<void> {
     host,
     previews,
     pictures: new MarkPictures(host.endpoint.stateDir, () => mainWindow),
-    agentSetup: buildAgentSetup(installation),
+    agentSetup: buildAgentSetup(installation, RUNTIME_PROFILE.authorityEnv),
     updates,
     onRestartToUpdate: async () => {
       const executable = await updates.activate();
@@ -217,7 +222,10 @@ async function boot(): Promise<void> {
     .then(() => updates.check());
 }
 
-app.setName(APP_NAME);
+app.setName(RUNTIME_PROFILE.appName);
+if (RUNTIME_PROFILE.userDataDir) {
+  app.setPath("userData", RUNTIME_PROFILE.userDataDir);
+}
 if (process.platform === "win32") {
   app.setAppUserModelId(WINDOWS_APP_ID);
 }
