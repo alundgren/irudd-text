@@ -66,6 +66,8 @@ export class FileTreeView {
   private focused: PlacedRow | undefined;
   private anchor: ScrollAnchor | undefined;
   private stickyHeaders: readonly StickyHeader[] = [];
+  private lastStickySignature = "";
+  private scrollPaintFrame: number | undefined;
   private shownRootPath: string | undefined;
   private isMovingFocus = false;
 
@@ -148,8 +150,22 @@ export class FileTreeView {
   }
 
   dispose(): void {
+    if (this.scrollPaintFrame !== undefined) {
+      cancelAnimationFrame(this.scrollPaintFrame);
+      this.scrollPaintFrame = undefined;
+    }
     this.listening.abort();
     this.resizeObserver.disconnect();
+  }
+
+  private scheduleScrollPaint(): void {
+    if (this.scrollPaintFrame !== undefined) {
+      return;
+    }
+    this.scrollPaintFrame = requestAnimationFrame(() => {
+      this.scrollPaintFrame = undefined;
+      this.paint();
+    });
   }
 
   private listenToContainer(): void {
@@ -158,7 +174,7 @@ export class FileTreeView {
       "scroll",
       () => {
         if (this.isShown && this.scrollSpace.followNativeScroll(this.container.scrollTop)) {
-          this.paint();
+          this.scheduleScrollPaint();
         }
       },
       { signal },
@@ -361,6 +377,15 @@ export class FileTreeView {
   }
 
   private paintStickyHeaders(): void {
+    const signature = this.stickyHeaders.map(({ row, top }) => `${row.key}@${top}`).join("|");
+    if (signature === this.lastStickySignature) {
+      return;
+    }
+    this.lastStickySignature = signature;
+    if (this.stickyHeaders.length === 0) {
+      this.stickyLayer.replaceChildren();
+      return;
+    }
     const headers = this.stickyHeaders.map(({ row, top }, slot) => {
       const header = new RowElement();
       header.show(row, {

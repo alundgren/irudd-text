@@ -218,8 +218,7 @@ export const WINDOW_TIMING_CASES: readonly WindowTimingCase[] = [
       { kind: "agentOpen", clockAdvanceMs: 1500, file: 1, line: 2 },
       { kind: "deliverNamed", clockAdvanceMs: 0, label: "agent calls openFile" },
       { kind: "deliverNamed", clockAdvanceMs: 1500, label: "event buffer_committed" },
-      { kind: "deliverNamed", clockAdvanceMs: 1500, label: "renderer calls updateSelection" },
-      { kind: "humanMenu", clockAdvanceMs: 0, menu: "new" },
+      { kind: "humanMenu", clockAdvanceMs: 1500, menu: "new" },
       {
         kind: "deliverNamed",
         clockAdvanceMs: 1500,

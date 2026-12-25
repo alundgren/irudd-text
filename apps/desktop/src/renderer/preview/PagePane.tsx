@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useDesk, useDeskState, useText } from "../app/desk-context.ts";
+import { useDesk, useDeskState } from "../app/desk-context.ts";
 import { fileNameOf, previewKindOf } from "../shared/file-names.ts";
 import { bindDrawing, type AboutDrawing } from "../glass/drawing.ts";
 import { MarkLayer } from "../glass/MarkLayer.tsx";
@@ -23,6 +23,7 @@ import type { PageLinks } from "./InlineContent.tsx";
 import { MarkdownPage } from "./MarkdownPage.tsx";
 import { isLinkToFile, whereLinkGoes } from "./links.ts";
 import { usePreviewUrl } from "./use-preview-url.ts";
+import { useTextAfterPaint } from "./use-text-after-paint.ts";
 
 type PlaceMark = (mark: Mark) => PlacedMark | undefined;
 
@@ -234,7 +235,7 @@ function usePageLinks(uri: DocumentUri, scroller: React.RefObject<HTMLElement | 
 
 function MarkdownPane({ uri }: { readonly uri: DocumentUri }): ReactNode {
   const { scroller, content, width, place } = useScrolledPane(uri);
-  const text = useDeferredValue(useText(uri));
+  const text = useDeferredValue(useTextAfterPaint(uri));
   const markdown = useMemo(() => text?.toString() ?? "", [text]);
   const links = usePageLinks(uri, scroller);
   const [, setLayouts] = useState(0);

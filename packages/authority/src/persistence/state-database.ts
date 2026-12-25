@@ -13,6 +13,7 @@ interface Sweep {
 export class StateDatabase {
   readonly sqlite: DatabaseSync;
   private readonly sweeps: Sweep[] = [];
+  private readonly beforeCloseHooks: Array<() => void> = [];
   private readonly sweepTimer: NodeJS.Timeout;
 
   constructor(databasePath: string) {
@@ -50,6 +51,10 @@ export class StateDatabase {
     this.sweeps.push({ name, run });
   }
 
+  registerBeforeClose(run: () => void): void {
+    this.beforeCloseHooks.push(run);
+  }
+
   sweep(): void {
     for (const { name, run } of this.sweeps) {
       try {
@@ -62,6 +67,13 @@ export class StateDatabase {
 
   close(): void {
     clearInterval(this.sweepTimer);
+    for (const run of this.beforeCloseHooks) {
+      try {
+        run();
+      } catch (error) {
+        process.stderr.write(`Database flush before close failed: ${String(error)}\n`);
+      }
+    }
     this.sqlite.close();
   }
 

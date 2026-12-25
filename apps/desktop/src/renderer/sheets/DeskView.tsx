@@ -91,7 +91,7 @@ function NameInHand(): ReactNode {
   const card = useRef<HTMLDivElement>(null);
   useOnFrame(() => {
     const point = stage.handPoint();
-    const desk = card.current?.parentElement?.getBoundingClientRect();
+    const desk = point && card.current?.parentElement?.getBoundingClientRect();
     if (card.current && point && desk) {
       const { left, top } = desk;
       card.current.style.transform = `translate(${left + point.x}px, ${top + point.y}px)`;

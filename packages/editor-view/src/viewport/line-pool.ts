@@ -4,10 +4,12 @@ import { FarPicture } from "./far-picture.ts";
 import { gutterColumnsFor, setGutterColumns, styleGutter } from "./gutter.ts";
 import { HighlightPainter, type FoundText } from "./highlights.ts";
 import { HORIZONTAL_REVEAL_MARGIN_PX, computeRevealScrollLeft } from "./horizontal-reveal.ts";
-import { drawnScaleOf, hitTestTextPointToOffset, measureTextOffsetRect } from "./text-geometry.ts";
+import { hitTestTextPointToOffset, measureTextOffsetRect } from "./text-geometry.ts";
 import { computeVisibleLineRange, type VisibleLineRange } from "./visible-range.ts";
 
 const CURRENT_LINE_ATTRIBUTE = "data-current-line";
+const CARET_BLINK_INTERVAL_MS = 550;
+const CARET_BLINK_IDLE_STEPS = 6;
 
 interface PooledRow {
   readonly container: HTMLDivElement;
@@ -20,6 +22,17 @@ interface PooledRow {
 
 export type RevealAlign = "nearest" | "center";
 
+function scaleFromRect(element: HTMLElement, rect: DOMRect): number {
+  const laidOutWidth = element.offsetWidth;
+  return laidOutWidth > 0 && rect.width > 0 ? rect.width / laidOutWidth : 1;
+}
+
+function readVisibleLines(text: Text, startLine: number, endLine: number): readonly string[] {
+  const firstFrom = text.line(startLine).from;
+  const lastTo = text.line(endLine).to;
+  return text.slice(firstFrom, lastTo).split("\n");
+}
+
 export class PooledLineRenderer {
   private readonly host: HTMLElement;
   private readonly spacer: HTMLDivElement;
@@ -31,8 +44,18 @@ export class PooledLineRenderer {
   private lineHeight: number;
   private readonly pool: PooledRow[] = [];
   private readonly activeByLine = new Map<number, PooledRow>();
+  private lastRenderedText: Text | undefined;
   private lastTotalHeight = 0;
   private lastGutterColumns = 0;
+  private lastMarkedRow: PooledRow | undefined;
+  private lastHostMarked = false;
+  private lastCurrentLineTop: number | undefined;
+  private lastCurrentLineHeight: number | undefined;
+  private lastCaretRect: DOMRect | undefined;
+  private caretBlinkTimer: ReturnType<typeof setInterval> | undefined;
+  private caretBlinkSteps = 0;
+  private caretBlinkVisible = true;
+  private caretShown = false;
   private pendingHorizontalRevealOffset: number | undefined;
   private revealOnceSized: { readonly offset: number; readonly align: RevealAlign } | undefined;
   private lastVisibleRange: VisibleLineRange = {
@@ -81,10 +104,15 @@ export class PooledLineRenderer {
     return this.spacer;
   }
 
+  get lastMeasuredCaretRect(): DOMRect | undefined {
+    return this.lastCaretRect;
+  }
+
   setLineHeight(lineHeight: number): void {
     this.lineHeight = lineHeight;
     this.caretElement.style.height = `${lineHeight}px`;
     this.lastTotalHeight = 0;
+    this.lastRenderedText = undefined;
     for (const row of this.pool) {
       row.lineNumber = -1;
       row.container.style.height = `${lineHeight}px`;
@@ -136,17 +164,17 @@ export class PooledLineRenderer {
     });
     this.lastVisibleRange = range;
 
-    this.activeByLine.clear();
     if (this.pictureResolution === undefined) {
       this.picture.hide();
       this.renderRows(text, range);
     } else {
-      this.hideRowsFrom(0);
+      this.activeByLine.clear();
+      this.hideAllRows();
+      this.lastRenderedText = undefined;
       const { lineHeight, pictureResolution: resolution } = this;
       this.picture.show({ text, range, syntax, lineHeight, resolution });
     }
 
-    this.revealPendingOffsetHorizontally(text);
     this.painter.paint({
       text,
       activeByLine: this.activeByLine,
@@ -157,42 +185,76 @@ export class PooledLineRenderer {
       syntax,
     });
     this.markCurrentLine(text, selection, focused);
-    this.updateCaret(text, selection, focused);
+    const measuredCaret = this.measureActiveCaret(text, selection, focused);
+    this.revealPendingOffsetHorizontally(text, selection.head, measuredCaret);
+    this.updateCaret(text, selection, focused, measuredCaret);
     return range;
   }
 
   private renderRows(text: Text, range: VisibleLineRange): void {
-    const neededRows = range.renderEndLine - range.renderStartLine + 1;
+    const { renderStartLine, renderEndLine } = range;
+    const neededRows = renderEndLine - renderStartLine + 1;
     this.ensurePoolSize(neededRows);
-    this.hideRowsFrom(neededRows);
-    for (const [index, row] of this.pool.slice(0, neededRows).entries()) {
-      const lineNumber = range.renderStartLine + index;
-      const lineInfo = text.line(lineNumber);
-      if (!row.visible) {
-        row.visible = true;
-        row.container.style.display = "flex";
+
+    const sameText = text === this.lastRenderedText;
+    this.lastRenderedText = text;
+    const freeRows: PooledRow[] = [];
+    this.activeByLine.clear();
+    for (const row of this.pool) {
+      if (row.visible && row.lineNumber >= renderStartLine && row.lineNumber <= renderEndLine) {
+        this.activeByLine.set(row.lineNumber, row);
+      } else {
+        freeRows.push(row);
       }
-      if (row.lineNumber !== lineNumber) {
-        row.lineNumber = lineNumber;
-        row.container.style.transform = `translateY(${(lineNumber - 1) * this.lineHeight}px)`;
-        row.gutter.textContent = String(lineNumber);
-      }
-      if (row.lastText !== lineInfo.text) {
-        row.lastText = lineInfo.text;
-        row.content.textContent = lineInfo.text;
-      }
-      this.activeByLine.set(lineNumber, row);
     }
+
+    const lines = sameText ? undefined : readVisibleLines(text, renderStartLine, renderEndLine);
+    let freeIndex = 0;
+    for (let lineNumber = renderStartLine; lineNumber <= renderEndLine; lineNumber++) {
+      let row = this.activeByLine.get(lineNumber);
+      const isNewRow = row === undefined;
+      if (!row) {
+        row = freeRows[freeIndex++]!;
+        this.assignRowToLine(row, lineNumber);
+        this.activeByLine.set(lineNumber, row);
+      }
+      if (!sameText || isNewRow) {
+        const nextText = lines
+          ? (lines[lineNumber - renderStartLine] ?? "")
+          : text.line(lineNumber).text;
+        if (row.lastText !== nextText) {
+          row.lastText = nextText;
+          row.content.textContent = nextText;
+        }
+      }
+    }
+
+    this.hideFreeRows(freeRows, freeIndex);
   }
 
-  private hideRowsFrom(first: number): void {
-    for (const row of this.pool.slice(first)) {
+  private assignRowToLine(row: PooledRow, lineNumber: number): void {
+    if (!row.visible) {
+      row.visible = true;
+      row.container.style.display = "flex";
+    }
+    row.lineNumber = lineNumber;
+    row.container.style.transform = `translateY(${(lineNumber - 1) * this.lineHeight}px)`;
+    row.gutter.textContent = String(lineNumber);
+  }
+
+  private hideFreeRows(freeRows: readonly PooledRow[], fromIndex: number): void {
+    for (let index = fromIndex; index < freeRows.length; index++) {
+      const row = freeRows[index]!;
       if (row.visible) {
         row.lineNumber = -1;
         row.visible = false;
         row.container.style.display = "none";
       }
     }
+  }
+
+  private hideAllRows(): void {
+    this.hideFreeRows(this.pool, 0);
   }
 
   measureOffsetRect(text: Text, offset: number): DOMRect | undefined {
@@ -241,6 +303,7 @@ export class PooledLineRenderer {
   }
 
   destroy(): void {
+    this.stopCaretBlink();
     this.painter.clear();
     this.spacer.remove();
   }
@@ -283,7 +346,28 @@ export class PooledLineRenderer {
     }
   }
 
-  private revealPendingOffsetHorizontally(text: Text): void {
+  private measureActiveCaret(
+    text: Text,
+    selection: SelectionRange,
+    focused: boolean,
+  ): DOMRect | undefined {
+    const needsMeasurement =
+      (focused || this.pendingHorizontalRevealOffset === selection.head) &&
+      this.pictureResolution === undefined;
+    if (!needsMeasurement) {
+      this.lastCaretRect = undefined;
+      return undefined;
+    }
+    const rect = this.measureOffsetRect(text, selection.head);
+    this.lastCaretRect = rect;
+    return rect;
+  }
+
+  private revealPendingOffsetHorizontally(
+    text: Text,
+    selectionHead: number,
+    measuredCaret: DOMRect | undefined,
+  ): void {
     const pendingOffset = this.pendingHorizontalRevealOffset;
     if (pendingOffset === undefined || this.pictureResolution !== undefined) {
       return;
@@ -291,14 +375,17 @@ export class PooledLineRenderer {
     this.pendingHorizontalRevealOffset = undefined;
     const offset = Math.min(text.length, pendingOffset);
     const row = this.activeByLine.get(text.lineAt(offset).number);
-    const caretRect = this.measureOffsetRect(text, offset);
+    const caretRect =
+      offset === selectionHead && measuredCaret !== undefined
+        ? measuredCaret
+        : this.measureOffsetRect(text, offset);
     if (!row || !caretRect) {
       return;
     }
-    const scale = drawnScaleOf(this.host);
-    const hostLeft = this.host.getBoundingClientRect().left;
+    const hostRect = this.host.getBoundingClientRect();
+    const scale = scaleFromRect(this.host, hostRect);
     const toContentX = (clientX: number): number =>
-      (clientX - hostLeft) / scale - this.host.clientLeft + this.host.scrollLeft;
+      (clientX - hostRect.left) / scale - this.host.clientLeft + this.host.scrollLeft;
     const targetScrollLeft = computeRevealScrollLeft({
       caretX: toContentX(caretRect.left),
       lineTextStartX: toContentX(row.content.getBoundingClientRect().left),
@@ -313,39 +400,83 @@ export class PooledLineRenderer {
   private markCurrentLine(text: Text, selection: SelectionRange, focused: boolean): void {
     const isMarked = focused && selection.anchor === selection.head;
     const currentLine = isMarked ? text.lineAt(selection.head).number : undefined;
-    for (const [lineNumber, row] of this.activeByLine) {
-      row.container.toggleAttribute(CURRENT_LINE_ATTRIBUTE, lineNumber === currentLine);
+    const nextMarkedRow =
+      currentLine === undefined ? undefined : this.activeByLine.get(currentLine);
+    if (this.lastMarkedRow !== nextMarkedRow) {
+      this.lastMarkedRow?.container.removeAttribute(CURRENT_LINE_ATTRIBUTE);
+      nextMarkedRow?.container.setAttribute(CURRENT_LINE_ATTRIBUTE, "");
+      this.lastMarkedRow = nextMarkedRow;
     }
-    this.host.toggleAttribute(CURRENT_LINE_ATTRIBUTE, isMarked);
+    if (this.lastHostMarked !== isMarked) {
+      this.host.toggleAttribute(CURRENT_LINE_ATTRIBUTE, isMarked);
+      this.lastHostMarked = isMarked;
+    }
     if (currentLine !== undefined) {
       const top = this.spacer.offsetTop + (currentLine - 1) * this.lineHeight;
-      this.host.style.setProperty("--irudd-current-line-top", `${top}px`);
-      this.host.style.setProperty("--irudd-line-height", `${this.lineHeight}px`);
+      if (top !== this.lastCurrentLineTop) {
+        this.host.style.setProperty("--irudd-current-line-top", `${top}px`);
+        this.lastCurrentLineTop = top;
+      }
+      if (this.lineHeight !== this.lastCurrentLineHeight) {
+        this.host.style.setProperty("--irudd-line-height", `${this.lineHeight}px`);
+        this.lastCurrentLineHeight = this.lineHeight;
+      }
     }
   }
 
-  private updateCaret(text: Text, selection: SelectionRange, focused: boolean): void {
-    if (!focused) {
-      this.caretElement.style.display = "none";
+  private updateCaret(
+    text: Text,
+    selection: SelectionRange,
+    focused: boolean,
+    measuredCaret: DOMRect | undefined,
+  ): void {
+    if (!focused || !measuredCaret) {
+      if (this.caretShown) {
+        this.caretShown = false;
+        this.caretElement.style.display = "none";
+      }
+      this.stopCaretBlink();
       return;
     }
-    const caretRect = this.measureOffsetRect(text, selection.head);
-    if (!caretRect) {
-      this.caretElement.style.display = "none";
-      return;
-    }
-    const scale = drawnScaleOf(this.spacer);
     const spacerRect = this.spacer.getBoundingClientRect();
-    const x = (caretRect.left - spacerRect.left) / scale;
+    const scale = scaleFromRect(this.spacer, spacerRect);
+    const x = (measuredCaret.left - spacerRect.left) / scale;
     const y = (text.lineAt(selection.head).number - 1) * this.lineHeight;
     const place = `translate(${x}px, ${y}px)`;
     const hasMoved = this.caretElement.style.transform !== place;
-    this.caretElement.style.display = "block";
-    this.caretElement.style.transform = place;
-    if (hasMoved) {
-      for (const blinking of this.caretElement.getAnimations()) {
-        blinking.currentTime = 0;
+    const becameShown = !this.caretShown;
+    if (becameShown) {
+      this.caretShown = true;
+      this.caretElement.style.display = "block";
+    }
+    if (hasMoved || becameShown) {
+      this.caretElement.style.transform = place;
+      this.resetCaretBlink();
+    }
+  }
+
+  private resetCaretBlink(): void {
+    this.stopCaretBlink();
+    this.caretBlinkSteps = 0;
+    this.caretBlinkVisible = true;
+    this.caretElement.style.opacity = "1";
+    this.caretBlinkTimer = setInterval(() => {
+      this.caretBlinkSteps++;
+      if (this.caretBlinkSteps >= CARET_BLINK_IDLE_STEPS) {
+        this.caretBlinkVisible = true;
+        this.caretElement.style.opacity = "1";
+        this.stopCaretBlink();
+        return;
       }
+      this.caretBlinkVisible = !this.caretBlinkVisible;
+      this.caretElement.style.opacity = this.caretBlinkVisible ? "1" : "0";
+    }, CARET_BLINK_INTERVAL_MS);
+  }
+
+  private stopCaretBlink(): void {
+    if (this.caretBlinkTimer !== undefined) {
+      clearInterval(this.caretBlinkTimer);
+      this.caretBlinkTimer = undefined;
     }
   }
 }

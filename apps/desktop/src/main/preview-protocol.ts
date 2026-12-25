@@ -2,10 +2,13 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { protocol, session } from "electron";
-import { documentUriToFilePath, filePathToDocumentUri } from "@irudd-text/authority";
+import {
+  documentUriToFilePath,
+  filePathToDocumentUri,
+  type AuthorityIpcClient,
+} from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
 import { PREVIEW_SCHEME } from "../ipc.contract.ts";
-import type { AuthorityHost } from "./authority-host.ts";
 import { findPreviewFile, isInside } from "./preview-files.ts";
 import { PREVIEW_PAGE_SCRIPT } from "./preview-page-script.ts";
 
@@ -60,11 +63,11 @@ function addPageScript(html: string): string {
 }
 
 export class PreviewFiles {
-  private readonly host: AuthorityHost;
+  private readonly authorityClient: () => Promise<AuthorityIpcClient>;
   private readonly rootsById = new Map<string, string>();
 
-  constructor(host: AuthorityHost) {
-    this.host = host;
+  constructor(authorityClient: () => Promise<AuthorityIpcClient>) {
+    this.authorityClient = authorityClient;
   }
 
   install(): void {
@@ -78,7 +81,8 @@ export class PreviewFiles {
     if (filePath === undefined) {
       return null;
     }
-    const { folders } = await this.host.client.call("getEditorState", {});
+    const client = await this.authorityClient();
+    const { folders } = await client.call("getEditorState", {});
     const rootPath =
       folders
         .map((folder) => folder.rootPath)
@@ -131,7 +135,8 @@ export class PreviewFiles {
     if (!EDITABLE_EXTENSIONS.has(extension)) {
       return new Uint8Array(await fs.readFile(filePath));
     }
-    const snapshot = await this.host.client.call("getBufferSnapshot", {
+    const client = await this.authorityClient();
+    const snapshot = await client.call("getBufferSnapshot", {
       uri: filePathToDocumentUri(filePath),
     });
     const text = snapshot?.content ?? (await fs.readFile(filePath, "utf8"));

@@ -6,6 +6,7 @@ import {
   plainTextOf,
   type Inline,
 } from "../apps/desktop/src/renderer/preview/markdown/inline.ts";
+import { keyBlocks } from "../apps/desktop/src/renderer/preview/markdown/keyed-blocks.ts";
 
 function sketchInline(inlines: readonly Inline[]): string {
   return inlines
@@ -190,6 +191,58 @@ describe("blocks of a Markdown file", () => {
       const lastLineOfText = markdown.trimEnd().split("\n").length;
 
       expect(blocks.at(-1)?.endLine).toBe(lastLineOfText);
+    }
+  });
+});
+
+describe("keeping what is already on the page", () => {
+  const written = "# Title\n\nfirst\n\n- one\n- two\n\n```ts\nlet a;\n```\n\nlast";
+  const before = keyBlocks([], parseMarkdown(written));
+
+  it("keeps every block but the one that was typed in", () => {
+    const after = keyBlocks(before, parseMarkdown(written.replace("first", "first!")));
+    expect(after.map(({ key }) => key)).toEqual(before.map(({ key }) => key));
+    expect(after.map(({ block }, index) => block === before[index]!.block)).toEqual([
+      true,
+      false,
+      true,
+      true,
+      true,
+    ]);
+    expect(after[1]!.block).toEqual(parseMarkdown(written.replace("first", "first!"))[1]);
+  });
+
+  it("keeps the other items of a list that was typed in", () => {
+    const after = keyBlocks(before, parseMarkdown(written.replace("two", "two!")));
+    const itemsOf = (block: Block): readonly unknown[] =>
+      block.kind === "list" ? block.items : [];
+    expect(itemsOf(after[2]!.block)[0]).toBe(itemsOf(before[2]!.block)[0]);
+    expect(itemsOf(after[2]!.block)[1]).not.toBe(itemsOf(before[2]!.block)[1]);
+  });
+
+  it("knows the blocks below a new one again, on their new lines", () => {
+    const longer = written.replace("first", "first\n\nsecond");
+    const after = keyBlocks(before, parseMarkdown(longer));
+    const keys = before.map(({ key }) => key);
+    expect(after.map(({ block }) => block)).toEqual(parseMarkdown(longer));
+    expect(after.map(({ key }) => key)).toEqual([
+      ...keys.slice(0, 2),
+      expect.any(Number),
+      ...keys.slice(2),
+    ]);
+    expect(new Set(after.map(({ key }) => key)).size).toBe(after.length);
+  });
+
+  it("never gives two blocks one key, whatever is cut or added", () => {
+    const lines = written.split("\n");
+    let shown = before;
+    for (let from = 0; from < lines.length; from++) {
+      for (const changed of [lines.toSpliced(from, 3), lines.toSpliced(from, 0, "", "# New", "")]) {
+        const blocks = parseMarkdown(changed.join("\n"));
+        shown = keyBlocks(shown, blocks);
+        expect(shown.map(({ block }) => block)).toEqual(blocks);
+        expect(new Set(shown.map(({ key }) => key)).size).toBe(blocks.length);
+      }
     }
   });
 });

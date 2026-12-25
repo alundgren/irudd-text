@@ -17,11 +17,25 @@ export interface LaidOutAt {
   readonly height: number;
 }
 
+interface HeaderParts {
+  readonly top: HTMLElement;
+  readonly header: HTMLElement;
+  readonly below: HTMLElement;
+}
+
+function hasSameValues<Values extends object>(one: Values, other: Values): boolean {
+  return (Object.keys(one) as (keyof Values)[]).every((key) => one[key] === other[key]);
+}
+
 export class StandingSheet {
   readonly element: HTMLElement;
   now: Stance | undefined;
   laidOut: LaidOutAt = { zoom: 1, height: 0 };
   isPicture = false;
+  isInPlace = false;
+  private asleep = false;
+  private drawn: { readonly now: Stance; readonly laidOut: LaidOutAt } | undefined;
+  private headerParts: HeaderParts | undefined;
   private readonly speed = { left: 0, top: 0 };
   private isSpringing = false;
 
@@ -32,6 +46,17 @@ export class StandingSheet {
   isDrawnAs({ zoom, height }: LaidOutAt, isPicture: boolean): boolean {
     const { laidOut } = this;
     return laidOut.zoom === zoom && laidOut.height === height && this.isPicture === isPicture;
+  }
+
+  get isAsleep(): boolean {
+    return this.asleep;
+  }
+
+  setAsleep(isAsleep: boolean): void {
+    if (this.asleep !== isAsleep) {
+      this.asleep = isAsleep;
+      this.element.toggleAttribute("data-asleep", isAsleep);
+    }
   }
 
   letSpring(): void {
@@ -75,22 +100,32 @@ export class StandingSheet {
   }
 
   draw(): void {
-    const { element, now, laidOut } = this;
+    const { element, now, laidOut, drawn } = this;
     if (!now) {
       return;
     }
+    const isLaidOutAsBefore = drawn !== undefined && hasSameValues(drawn.laidOut, laidOut);
+    if (isLaidOutAsBefore && hasSameValues(drawn.now, now)) {
+      return;
+    }
+    this.drawn = { now, laidOut };
     const { left, top, zoom, paper } = now;
     const { style } = element;
-    style.width = `${paper}px`;
-    style.height = `${laidOut.height}px`;
-    style.setProperty("--notes-now", `${now.notes}px`);
-    style.setProperty("--beyond-paper", `${now.whole - paper}px`);
     const x = zoom === 1 ? Math.round(left) : left;
     const y = zoom === 1 ? Math.round(top) : top;
     const middle = (now.whole * zoom) / 2;
     const turn = `translateX(${middle}px) rotate(${now.tilt}deg) translateX(${-middle}px)`;
     style.transform = `translate(${x}px, ${y}px) ${now.tilt === 0 ? "" : turn} scale(${zoom})`;
-    this.keepHeaderReadable(paper, zoom);
+    const isSameSize =
+      isLaidOutAsBefore &&
+      (["zoom", "whole", "paper", "notes"] as const).every((key) => drawn.now[key] === now[key]);
+    if (!isSameSize) {
+      style.width = `${paper}px`;
+      style.height = `${laidOut.height}px`;
+      style.setProperty("--notes-now", `${now.notes}px`);
+      style.setProperty("--beyond-paper", `${now.whole - paper}px`);
+      this.keepHeaderReadable(paper, zoom);
+    }
   }
 
   private spring(key: "left" | "top", from: number, goal: number, seconds: number): number {
@@ -101,13 +136,12 @@ export class StandingSheet {
   }
 
   private keepHeaderReadable(paper: number, zoom: number): void {
-    const { element, laidOut } = this;
-    const top = element.querySelector<HTMLElement>("[data-sheet-top]");
-    const header = top?.querySelector<HTMLElement>("header");
-    const below = element.querySelector<HTMLElement>("[data-sheet-below]");
-    if (!top || !header || !below) {
+    const { laidOut } = this;
+    const parts = this.findHeaderParts();
+    if (!parts) {
       return;
     }
+    const { top, header, below } = parts;
     const room = HEADER_HEIGHT / laidOut.zoom;
     const isChangingSize = zoom !== laidOut.zoom;
     top.style.height = `${room}px`;
@@ -115,5 +149,15 @@ export class StandingSheet {
     below.style.transform = isChangingSize ? `translateY(${HEADER_HEIGHT / zoom - room}px)` : "";
     header.style.width = `${paper * zoom}px`;
     header.style.transform = `scale(${1 / zoom})`;
+  }
+
+  private findHeaderParts(): HeaderParts | undefined {
+    if (!this.headerParts) {
+      const top = this.element.querySelector<HTMLElement>("[data-sheet-top]");
+      const header = top?.querySelector<HTMLElement>("header");
+      const below = this.element.querySelector<HTMLElement>("[data-sheet-below]");
+      this.headerParts = top && header && below ? { top, header, below } : undefined;
+    }
+    return this.headerParts;
   }
 }

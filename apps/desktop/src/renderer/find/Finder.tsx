@@ -17,7 +17,7 @@ import { findByName, type NameFound } from "./find-by-name.ts";
 
 const MOST_NAMES_SHOWN = 60;
 const MOST_LINES_SHOWN = 300;
-const SEARCH_AFTER_MS = 140;
+const SEARCH_AFTER_MS = 45;
 const NOTHING_FOUND: FolderSearchResult = { matches: [], truncated: false };
 
 function NameWithLetters({ path, letters }: NameFound): ReactNode {

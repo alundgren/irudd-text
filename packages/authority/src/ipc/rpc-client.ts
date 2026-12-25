@@ -174,7 +174,8 @@ export class AuthorityIpcClient {
 
     return new Promise<void>((resolve, reject) => {
       let settled = false;
-      let lineBuffer = "";
+      let unfinishedParts: string[] = [];
+      let unfinishedLength = 0;
       const socket = net.createConnection(credentials.socketPath);
 
       const finishError = (error: Error): void => {
@@ -234,20 +235,31 @@ export class AuthorityIpcClient {
         );
       });
 
+      const takeLine = (end: string): string | undefined => {
+        const line = unfinishedParts.length === 0 ? end : unfinishedParts.join("") + end;
+        unfinishedParts = [];
+        unfinishedLength = 0;
+        return line.length > MAX_CLIENT_FRAME_BYTES ? undefined : line;
+      };
+
       socket.on("data", (chunk: string) => {
-        lineBuffer += chunk;
-        let newlineIndex = lineBuffer.indexOf("\n");
+        let lineStart = 0;
+        let newlineIndex = chunk.indexOf("\n");
         while (newlineIndex >= 0) {
-          if (newlineIndex > MAX_CLIENT_FRAME_BYTES) {
+          const line = takeLine(chunk.slice(lineStart, newlineIndex));
+          if (line === undefined) {
             socket.destroy();
             return;
           }
-          const line = lineBuffer.slice(0, newlineIndex);
-          lineBuffer = lineBuffer.slice(newlineIndex + 1);
           handleIncomingLine(line);
-          newlineIndex = lineBuffer.indexOf("\n");
+          lineStart = newlineIndex + 1;
+          newlineIndex = chunk.indexOf("\n", lineStart);
         }
-        if (lineBuffer.length > MAX_CLIENT_FRAME_BYTES) {
+        if (lineStart < chunk.length) {
+          unfinishedParts.push(chunk.slice(lineStart));
+          unfinishedLength += chunk.length - lineStart;
+        }
+        if (unfinishedLength > MAX_CLIENT_FRAME_BYTES) {
           socket.destroy();
         }
       });

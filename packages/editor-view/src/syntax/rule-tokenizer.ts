@@ -44,12 +44,21 @@ export function createRuleLanguage(
       for (let position = 0; position < end;) {
         const start = position;
         const stateAtStart = state;
-        const matched = (stickyStates[state] ?? []).find(({ pattern }) => {
-          pattern.lastIndex = start;
-          const length = pattern.exec(line)?.[0].length ?? 0;
-          position = start + length;
-          return length > 0;
-        });
+        const rules = stickyStates[state];
+        let matched: TokenRule | undefined;
+        if (rules) {
+          for (let index = 0; index < rules.length; index++) {
+            const rule = rules[index]!;
+            rule.pattern.lastIndex = start;
+            const match = rule.pattern.exec(line);
+            const length = match?.[0].length ?? 0;
+            if (length > 0) {
+              position = start + length;
+              matched = rule;
+              break;
+            }
+          }
+        }
         if (matched) {
           state = matched.goTo ?? state;
         } else {

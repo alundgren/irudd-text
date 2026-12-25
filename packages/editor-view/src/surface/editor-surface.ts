@@ -130,10 +130,21 @@ export class EditorSurface {
   }
 
   receiveCommit(commit: IncomingCommit): void {
+    const textBefore = this.controller.text;
+    const selectionBefore = this.controller.selection;
     const applied = this.controller.receiveAuthorityCommit(commit);
-    if (applied) {
-      this.renderAndSync(true, true);
+    if (!applied) {
+      return;
     }
+    const unchangedDisplay =
+      this.controller.text === textBefore &&
+      this.controller.selection.anchor === selectionBefore.anchor &&
+      this.controller.selection.head === selectionBefore.head;
+    if (unchangedDisplay) {
+      this.scheduleViewportReport(false);
+      return;
+    }
+    this.renderAndSync(true, true);
   }
 
   resync(content: string, rev: number, selection?: SelectionRange): void {
@@ -393,7 +404,7 @@ export class EditorSurface {
       found: this.found,
       syntax: this.syntax,
     });
-    this.editContextBinding.sync(forceEditContextSync);
+    this.editContextBinding.sync(forceEditContextSync, this.renderer.lastMeasuredCaretRect);
     this.emitSelectionIfChanged();
     this.scheduleViewportReport(reportViewportNow);
   }
