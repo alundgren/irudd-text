@@ -196,4 +196,82 @@ describe("window replies that arrive after newer events", () => {
     expect(window.requestedSnapshots()).toEqual([FILE_A, FILE_B]);
     expect(window.editorText()).toBe("fresh\n");
   });
+
+  it("replays concurrent edits, status changes, and closes arriving before openAndLoad resolves", async () => {
+    const window = startWindowWithHandReleasedReplies();
+    await window.startShowingFileA();
+
+    const opening = window.session.openAndLoad(FILE_B);
+    await window.sendEvent(COMMIT_OF_X_TO_FILE_B);
+    await window.sendEvent({ kind: "disk_conflict", uri: FILE_B, detectedAtMs: 0 });
+    await window.replyToOpenRequest(1, { content: "one\n", rev: 0 });
+    const file = await opening;
+
+    expect(window.requestedOpens()).toEqual([FILE_B]);
+    expect(window.requestedSnapshots()).toEqual([FILE_A]);
+    expect(file?.controller.text.toString()).toBe("Xone\n");
+    expect(file?.status.dirty).toBe(true);
+    expect(file?.status.hasDiskConflict).toBe(true);
+
+    window.session.forget(FILE_B);
+    const reopening = window.session.openAndLoad(FILE_B);
+    await window.sendEvent({ kind: "buffer_closed", uri: FILE_B });
+    await window.replyToOpenRequest(2, { content: "zombie\n", rev: 0 });
+
+    expect(await reopening).toBeUndefined();
+    expect(window.session.fileAt(FILE_B)).toBeUndefined();
+  });
+
+  it("follows an entry_moved event arriving while openAndLoad is in flight", async () => {
+    const window = startWindowWithHandReleasedReplies();
+    await window.startShowingFileA();
+    const movedUri = "file:///workspace/b-renamed.txt" as const;
+
+    const opening = window.session.openAndLoad(FILE_B);
+    await window.sendEvent({
+      kind: "entry_moved",
+      move: { from: FILE_B, to: movedUri },
+      folders: [],
+    });
+    await window.sendEvent({ ...COMMIT_OF_X_TO_FILE_B, uri: movedUri });
+    await window.replyToOpenRequest(1, { uri: FILE_B, content: "one\n", rev: 0 });
+    const file = await opening;
+
+    expect(file?.uri).toBe(movedUri);
+    expect(file?.controller.text.toString()).toBe("Xone\n");
+    expect(window.session.fileAt(movedUri)).toBe(file);
+    expect(window.session.fileAt(FILE_B)).toBeUndefined();
+  });
+
+  it("does not overwrite an existing pending snapshot and lets dropPendingSnapshot discard unconsumed entries", async () => {
+    const window = startWindowWithHandReleasedReplies();
+    await window.startShowingFileA();
+
+    window.session.acceptSnapshot(FILE_B, window.snapshotOf(FILE_B, { content: "one\n", rev: 0 }));
+    await window.sendEvent(COMMIT_OF_X_TO_FILE_B);
+    window.session.acceptSnapshot(
+      FILE_B,
+      window.snapshotOf(FILE_B, { content: "stale\n", rev: 0 }),
+    );
+    await window.session.mountBuffer(FILE_B);
+
+    expect(window.requestedSnapshots()).toEqual([FILE_A]);
+    expect(window.editorText()).toBe("Xone\n");
+
+    window.session.dropPendingSnapshot(FILE_B);
+    expect(window.session.fileAt(FILE_B)).toBeDefined();
+
+    window.session.forget(FILE_B);
+    window.session.acceptSnapshot(
+      FILE_B,
+      window.snapshotOf(FILE_B, { content: "abandoned\n", rev: 0 }),
+    );
+    window.session.dropPendingSnapshot(FILE_B);
+    const loading = window.session.mountBuffer(FILE_B);
+    await window.replyToSnapshotRequest(2, { content: "fresh\n", rev: 0 });
+    await loading;
+
+    expect(window.requestedSnapshots()).toEqual([FILE_A, FILE_B]);
+    expect(window.editorText()).toBe("fresh\n");
+  });
 });

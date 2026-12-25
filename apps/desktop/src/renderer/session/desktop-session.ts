@@ -105,10 +105,34 @@ export class DesktopSession {
   }
 
   acceptSnapshot(uri: DocumentUri, snapshot: BufferSnapshot): void {
-    if (this.files.has(uri) || this.loading.has(uri)) {
+    if (this.files.has(uri) || this.loading.has(uri) || this.pendingSnapshots.has(uri)) {
       return;
     }
     this.pendingSnapshots.set(uri, { uri, snapshot, eventsMeanwhile: [] });
+  }
+
+  dropPendingSnapshot(uri: DocumentUri): void {
+    this.pendingSnapshots.delete(uri);
+  }
+
+  openAndLoad(uri: DocumentUri): Promise<OpenFile | undefined> {
+    const known = this.files.get(uri) ?? this.consumePendingSnapshot(uri);
+    if (known) {
+      return Promise.resolve(known);
+    }
+    const alreadyLoading = this.loading.get(uri);
+    if (alreadyLoading) {
+      return alreadyLoading.loaded;
+    }
+    const entry: FileBeingLoaded = {
+      uri,
+      eventsMeanwhile: [],
+      isForgotten: false,
+      loaded: Promise.resolve(undefined),
+    };
+    this.loading.set(uri, entry);
+    entry.loaded = this.openAndFetchFile(entry);
+    return entry.loaded;
   }
 
   load(uri: DocumentUri): Promise<OpenFile | undefined> {
@@ -217,6 +241,49 @@ export class DesktopSession {
     this.activeUri = uri;
     if (left && left.uri !== uri && left.controller.isComposing) {
       left.controller.endComposition();
+    }
+  }
+
+  private async openAndFetchFile(entry: FileBeingLoaded): Promise<OpenFile | undefined> {
+    const requestedUri = entry.uri;
+    try {
+      const opened = await this.bridge
+        .openFile({ path: requestedUri, activate: false, includeSnapshot: true })
+        .catch(() => undefined);
+      if (!opened || entry.isForgotten) {
+        return undefined;
+      }
+      const wasMoved = entry.uri !== requestedUri;
+      if (!wasMoved && opened.uri !== requestedUri) {
+        const existing = this.files.get(opened.uri) ?? this.consumePendingSnapshot(opened.uri);
+        if (existing) {
+          return existing;
+        }
+        const existingLoad = this.loading.get(opened.uri);
+        if (existingLoad) {
+          return existingLoad.loaded;
+        }
+        if (this.loading.get(entry.uri) === entry) {
+          this.loading.delete(entry.uri);
+        }
+        entry.uri = opened.uri;
+        this.loading.set(opened.uri, entry);
+      }
+      const snapshot =
+        opened.snapshot ??
+        (await this.bridge.getBufferSnapshot({ uri: entry.uri }).catch(() => undefined));
+      if (!snapshot || entry.isForgotten) {
+        return undefined;
+      }
+      const alignedSnapshot =
+        snapshot.summary.uri === entry.uri
+          ? snapshot
+          : { ...snapshot, summary: { ...snapshot.summary, uri: entry.uri } };
+      return this.adoptSnapshot(entry.uri, alignedSnapshot, entry.eventsMeanwhile);
+    } finally {
+      if (this.loading.get(entry.uri) === entry) {
+        this.loading.delete(entry.uri);
+      }
     }
   }
 

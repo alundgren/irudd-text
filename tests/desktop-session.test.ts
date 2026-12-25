@@ -258,4 +258,24 @@ describe("desktop session against a real in-process authority", () => {
     expect(withInline.snapshot?.content).toBe("extra line\n");
     expect(withInline.snapshot?.summary.uri).toBe(withInline.uri);
   });
+
+  it("omits inline snapshots on active_buffer_changed for raster picture files", async () => {
+    const editor = await openEditor({
+      "notes.txt": THREE_LINES,
+      "photo.png": "\x89PNG\r\n\x1a\n\0\0\0\rIHDR",
+    });
+
+    await editor.openFile("photo.png");
+    await waitUntil(
+      "photo.png active_buffer_changed settles",
+      () => editor.status().uri?.endsWith("/photo.png") === true,
+    );
+    const event = editor
+      .receivedEvents()
+      .find(
+        (candidate) =>
+          candidate.kind === "active_buffer_changed" && candidate.uri.endsWith("/photo.png"),
+      );
+    expect(event?.kind === "active_buffer_changed" ? event.snapshot : "wrong").toBeUndefined();
+  });
 });

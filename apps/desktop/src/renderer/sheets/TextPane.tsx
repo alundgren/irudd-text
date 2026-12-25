@@ -119,7 +119,7 @@ export function TextPane({
 
   useLayoutEffect(() => {
     setMarkTarget(hasMarks ? attachedRef.current : undefined);
-  }, [hasMarks, text, uri]);
+  }, [desk, hasMarks, text, uri]);
 
   return (
     <div ref={holder} className="text-pane">

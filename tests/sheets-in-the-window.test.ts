@@ -881,3 +881,111 @@ it.concurrent("defers mounting the sheet menu until opened by right-click or key
     await page.getByRole("button", { name: "Stash 0" }).waitFor();
   });
 });
+
+it.concurrent("moves focus into the deferred sheet menu for keyboard navigation after both keyboard and pointer opening", async ({
+  expect,
+}) => {
+  await withFolderOpen(async (page) => {
+    const looking = sheetIn(page, "looking.txt");
+    const firstLine = looking.locator(".irudd-editor-line-text").first();
+    await firstLine.click();
+    await expect.poll(() => firstLine.textContent()).toBe("one");
+
+    await looking.locator("header").dispatchEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+    });
+    const menu = page.getByRole("menu");
+    await menu.waitFor();
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.textContent))
+      .toBe("Fill the window");
+    await page.keyboard.press("ArrowDown");
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.textContent))
+      .toBe("Show on the left");
+    await page.keyboard.press("Enter");
+    await menu.waitFor({ state: "detached" });
+    await expectStash(page, true);
+    await expect.poll(() => firstLine.textContent()).toBe("one");
+    await page.keyboard.press("Escape");
+    await expectStash(page, false);
+
+    await firstLine.click();
+    await looking.locator("header").click({ button: "right" });
+    await menu.waitFor();
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.getAttribute("role")))
+      .toBe("menu");
+    await page.keyboard.press("ArrowDown");
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.textContent))
+      .toBe("Fill the window");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.textContent))
+      .toBe("Put in the stash");
+    await page.keyboard.press("Enter");
+    await menu.waitFor({ state: "detached" });
+    await expect.poll(() => inWindow(page)).toBe("");
+    await openStash(page);
+    await expect.poll(() => inStash(page)).toBe("looking");
+    await sheetIn(page, "looking.txt").click();
+    await expectStash(page, false);
+    await expect.poll(() => firstLine.textContent()).toBe("one");
+  });
+});
+
+it.concurrent("reveals column 1 horizontally instead of clobbering it with saved scrollLeft when jumping back to a stashed file", async ({
+  expect,
+}) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "irudd-horizontal-reveal-"));
+  const folder = path.join(root, "folder");
+  await fs.mkdir(folder);
+  const wideLine = `COLUMN_ONE_MARKER ${"w".repeat(450)} END_MARKER`;
+  await fs.writeFile(
+    path.join(folder, "wide.txt"),
+    `${wideLine}\n${Array.from({ length: 40 }, (_, index) => `line ${index + 2} ${"x".repeat(450)}`).join("\n")}\n`,
+  );
+  await fs.writeFile(path.join(folder, "other.txt"), "plain\n");
+  const app = await launchHiddenDesktopApp({
+    profile: `hrev${crypto.randomBytes(4).toString("hex")}`,
+    stateDir: path.join(root, "state"),
+    openFolderPath: folder,
+  });
+  try {
+    app.context().setDefaultTimeout(STEP_TIMEOUT_MS);
+    const page = await app.firstWindow();
+    await page.waitForSelector(READY_WINDOW_SELECTOR);
+
+    const wide = await openFromList(page, "wide.txt");
+    const host = wide.locator(".text-host");
+    await wide.locator(".irudd-editor-line-text").first().click();
+    await page.keyboard.press("End");
+    await expect.poll(() => host.evaluate((el) => el.scrollLeft)).toBeGreaterThan(400);
+
+    await wide.getByRole("button", { name: "Put in the stash" }).click();
+    await expectStash(page, false);
+    await openFromList(page, "other.txt");
+
+    await page.keyboard.press("ControlOrMeta+Shift+F");
+    const search = page.getByRole("combobox", { name: "Text to find" });
+    await search.fill("COLUMN_ONE_MARKER");
+    await page
+      .getByRole("option", { name: /COLUMN_ONE_MARKER/ })
+      .first()
+      .waitFor();
+    await page.keyboard.press("Enter");
+
+    const restoredWide = sheetIn(page, "wide.txt");
+    const restoredHost = restoredWide.locator(".text-host");
+    await restoredWide.locator(".irudd-editor-row").first().waitFor();
+    await expect.poll(() => restoredHost.evaluate((el) => el.scrollLeft)).toBe(0);
+  } finally {
+    await app.close();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

@@ -1,7 +1,13 @@
 import type { SheetView } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
 import { Button } from "@ui-sdk/react/button";
-import { Menu, MenuContent, MenuItem, MenuSeparator } from "@ui-sdk/react/menu";
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  createMenuController,
+} from "@ui-sdk/react/menu";
 import {
   SegmentedControl,
   SegmentedControlIndicator,
@@ -108,17 +114,24 @@ function SheetHeader({
 
 type SheetMenuAnchor = HTMLElement | { readonly x: number; readonly y: number };
 
+interface SheetMenuOpenRequest {
+  readonly anchor: SheetMenuAnchor;
+  readonly isKeyboard: boolean;
+  readonly event: globalThis.MouseEvent;
+}
+
 function SheetMenuPopup({
   uri,
-  anchor,
+  request,
   onClose,
 }: {
   readonly uri: DocumentUri;
-  readonly anchor: SheetMenuAnchor;
+  readonly request: SheetMenuOpenRequest;
   readonly onClose: () => void;
 }): ReactNode {
   const desk = useDesk();
   const isShown = useArrangement(({ shown }) => shown.includes(uri));
+  const [controller] = useState(() => createMenuController<SheetMenuOpenRequest>());
   const actions: Readonly<Record<string, () => void>> = {
     away: () => desk.putAway(uri),
     full: () => desk.fillWindow(uri),
@@ -133,17 +146,27 @@ function SheetMenuPopup({
       }
     },
   };
+
+  useLayoutEffect(() => {
+    void controller.open({
+      anchor: request.anchor,
+      payload: request,
+      focus: request.isKeyboard ? "first" : "popup",
+      event: request.event,
+    });
+  }, [controller, request]);
+
   return (
     <Menu
-      open
-      onOpenChange={(open) => {
+      controller={controller}
+      onOpenChangeComplete={(open) => {
         if (!open) {
           onClose();
         }
       }}
       onAction={(action) => actions[action]?.()}
     >
-      <MenuContent className="menu" anchor={anchor} sideOffset={0}>
+      <MenuContent className="menu" sideOffset={0}>
         <MenuItem value="full">Fill the window</MenuItem>
         <MenuItem value="left">Show on the left</MenuItem>
         <MenuItem value="right">Show on the right</MenuItem>
@@ -168,7 +191,7 @@ function SheetMenu({
   readonly sheet: Sheet;
   readonly children: ReactNode;
 }): ReactNode {
-  const [anchor, setAnchor] = useState<SheetMenuAnchor>();
+  const [openRequest, setOpenRequest] = useState<SheetMenuOpenRequest>();
   const onContextMenu = (event: MouseEvent<HTMLDivElement>): void => {
     event.preventDefault();
     const pointer = (event.nativeEvent as Partial<PointerEvent>).pointerType;
@@ -179,15 +202,19 @@ function SheetMenu({
         ? event.target
         : event.currentTarget
       : { x: event.clientX, y: event.clientY };
-    setAnchor(nextAnchor);
+    setOpenRequest({ anchor: nextAnchor, isKeyboard, event: event.nativeEvent });
   };
   return (
     <>
       <div className="sheet-top" data-sheet-top onContextMenu={onContextMenu}>
         {children}
       </div>
-      {anchor !== undefined && (
-        <SheetMenuPopup uri={sheet.uri} anchor={anchor} onClose={() => setAnchor(undefined)} />
+      {openRequest !== undefined && (
+        <SheetMenuPopup
+          uri={sheet.uri}
+          request={openRequest}
+          onClose={() => setOpenRequest(undefined)}
+        />
       )}
     </>
   );

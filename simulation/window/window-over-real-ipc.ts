@@ -10,6 +10,7 @@ import {
   AuthorityService,
   resolveLocalIpcEndpoint,
   startAuthorityIpcServer,
+  type AuthorityEvent,
   type AuthorityParams,
   type OpenBufferSummary,
 } from "@irudd-text/authority";
@@ -36,6 +37,7 @@ export interface WindowOverRealIpc {
   readonly activeBuffer: () => Promise<OpenBufferSummary>;
   readonly openFile: (fileName: string) => Promise<void>;
   readonly snapshotRequests: () => readonly DocumentUri[];
+  readonly receivedEvents: () => readonly AuthorityEvent[];
   readonly failNextEdit: (message: string) => void;
   readonly loseAuthority: (reason: string) => void;
   readonly close: () => Promise<void>;
@@ -107,6 +109,10 @@ export async function startWindowOverRealIpc(options: {
 
   const authorityLosses = createListenerSet<string>();
   const snapshotRequests: DocumentUri[] = [];
+  const receivedEvents: AuthorityEvent[] = [];
+  shellClient.onEvent((event) => {
+    receivedEvents.push(event);
+  });
   let nextEditFailure: Error | undefined;
 
   const forwardedCalls = forwardAuthorityCalls((method, params) => {
@@ -158,6 +164,7 @@ export async function startWindowOverRealIpc(options: {
       await shellClient.call("openFile", { path: filePath(fileName) });
     },
     snapshotRequests: () => [...snapshotRequests],
+    receivedEvents: () => [...receivedEvents],
     failNextEdit: (message) => {
       nextEditFailure = new Error(message);
     },

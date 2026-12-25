@@ -157,8 +157,10 @@ export class PooledLineRenderer {
     readonly found?: FoundText | undefined;
     readonly syntax?: SyntaxLines | undefined;
     readonly keepBlink?: boolean | undefined;
+    readonly scrollLeft?: number | undefined;
   }): VisibleLineRange {
-    const { text, selection, compositionRange, focused, found, syntax, keepBlink } = options;
+    const { text, selection, compositionRange, focused, found, syntax, keepBlink, scrollLeft } =
+      options;
     this.prepareHeight(text);
     const gutterColumns = gutterColumnsFor(text.lines);
     if (gutterColumns !== this.lastGutterColumns) {
@@ -188,6 +190,9 @@ export class PooledLineRenderer {
       this.lastRenderedText = undefined;
       const { lineHeight, pictureResolution: resolution } = this;
       this.picture.show({ text, range, syntax, lineHeight, resolution });
+    }
+    if (scrollLeft !== undefined && this.host.scrollLeft !== scrollLeft) {
+      this.host.scrollLeft = scrollLeft;
     }
 
     this.painter.paint({

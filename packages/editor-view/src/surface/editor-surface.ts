@@ -155,19 +155,14 @@ export class EditorSurface {
       if (this.batchDepth === 0) {
         const pending = this.batchedRender;
         const viewportOnly = this.batchedViewportOnly;
-        const scrollLeft = this.pendingScrollLeft;
         this.batchedRender = undefined;
         this.batchedViewportOnly = false;
-        this.pendingScrollLeft = undefined;
         if (pending) {
-          const reportNow = pending.reportViewportNow || viewportOnly;
-          if (scrollLeft !== undefined) {
-            this.renderAndSync(pending.forceEditContextSync, false, pending.keepBlink);
-            this.host.scrollLeft = scrollLeft;
-            this.renderAndSync(false, reportNow, pending.keepBlink);
-          } else {
-            this.renderAndSync(pending.forceEditContextSync, reportNow, pending.keepBlink);
-          }
+          this.renderAndSync(
+            pending.forceEditContextSync,
+            pending.reportViewportNow || viewportOnly,
+            pending.keepBlink,
+          );
         } else if (viewportOnly) {
           this.scheduleViewportReport(true);
         }
@@ -229,18 +224,8 @@ export class EditorSurface {
   restoreScroll(top: number, left: number): void {
     this.renderer.prepareHeight(this.controller.text);
     this.host.scrollTop = top;
-    if (left === 0) {
-      this.renderAndSync(true, true);
-      return;
-    }
-    if (this.batchDepth > 0) {
-      this.pendingScrollLeft = left;
-      this.renderAndSync(true, true);
-      return;
-    }
-    this.renderAndSync(true, false);
-    this.host.scrollLeft = left;
-    this.renderAndSync(false, true);
+    this.pendingScrollLeft = left;
+    this.renderAndSync(true, true);
   }
 
   destroy(): void {
@@ -475,6 +460,8 @@ export class EditorSurface {
       }
       return;
     }
+    const scrollLeft = this.pendingScrollLeft;
+    this.pendingScrollLeft = undefined;
     this.renderer.render({
       text: this.controller.text,
       selection: this.controller.selection,
@@ -483,6 +470,7 @@ export class EditorSurface {
       found: this.found,
       syntax: this.syntax,
       keepBlink,
+      scrollLeft,
     });
     this.editContextBinding.sync(forceEditContextSync, this.renderer.lastMeasuredCaretRect);
     this.emitSelectionIfChanged();

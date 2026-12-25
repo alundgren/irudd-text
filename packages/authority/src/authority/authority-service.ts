@@ -112,6 +112,11 @@ export type {
 } from "./authority-types.ts";
 
 const MAX_INLINE_SNAPSHOT_CHARS = 2 * 1024 * 1024;
+const PICTURE_WITHOUT_TEXT = /\.(?:png|jpe?g|gif|webp|avif|ico)$/i;
+
+function isPictureWithoutText(uri: DocumentUri): boolean {
+  return PICTURE_WITHOUT_TEXT.test(uri);
+}
 
 function bufferNotOpen(uri: DocumentUri): AuthorityError {
   return new AuthorityError({
@@ -588,27 +593,32 @@ export class AuthorityService {
 
     const shouldActivate = options?.activate !== false;
     const includeSnapshot = options?.includeSnapshot === true;
-    const inlineSnapshot =
-      (shouldActivate && this.subscribers.size > 0) || includeSnapshot
-        ? this.inlineSnapshotOf(state)
-        : undefined;
-
+    const eventSnapshot = shouldActivate ? this.activationSnapshotOf(state) : undefined;
     if (shouldActivate) {
-      this.activateBuffer(state, options?.line, options?.column, inlineSnapshot);
+      this.activateBuffer(state, options?.line, options?.column, eventSnapshot);
     }
+    const returnSnapshot = includeSnapshot
+      ? (eventSnapshot ?? this.inlineSnapshotOf(state))
+      : undefined;
 
     return describeOpened(state, {
       selection,
       recoveredFromStore: loaded.recoveredFromStore,
-      snapshot: includeSnapshot ? inlineSnapshot : undefined,
+      snapshot: returnSnapshot,
     });
+  }
+
+  private activationSnapshotOf(state: DocumentState): BufferSnapshot | undefined {
+    return this.subscribers.size > 0 && !isPictureWithoutText(state.uri)
+      ? this.inlineSnapshotOf(state)
+      : undefined;
   }
 
   private activateBuffer(
     state: DocumentState,
     line?: number,
     column?: number,
-    snapshot = this.subscribers.size > 0 ? this.inlineSnapshotOf(state) : undefined,
+    snapshot = this.activationSnapshotOf(state),
   ): void {
     this.activeUri = state.uri;
     this.emit({

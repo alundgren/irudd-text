@@ -1,4 +1,9 @@
-import type { AuthorityEvent, BufferSnapshot, EditorStateSnapshot } from "@irudd-text/authority";
+import type {
+  AuthorityEvent,
+  BufferSnapshot,
+  EditorStateSnapshot,
+  OpenFileResult,
+} from "@irudd-text/authority";
 import type { DocumentUri, SelectionRange } from "@irudd-text/core";
 import type { DesktopBridge } from "@irudd-text/desktop/src/ipc.contract.ts";
 import { waitForPendingWork } from "../engine/delivery-scheduler.ts";
@@ -45,9 +50,14 @@ export interface WindowWithHandReleasedReplies {
   readonly start: () => Promise<void>;
   readonly startupFinished: () => Promise<void>;
   readonly requestedSnapshots: () => readonly DocumentUri[];
+  readonly requestedOpens: () => readonly string[];
   readonly sendEvent: (event: AuthorityEvent) => Promise<void>;
   readonly snapshotOf: (uri: DocumentUri, options?: SnapshotOptions) => BufferSnapshot;
   readonly replyWithEditorState: (activeUri: DocumentUri) => Promise<void>;
+  readonly replyToOpenRequest: (
+    requestNumber: number,
+    options?: SnapshotOptions & { readonly uri?: DocumentUri; readonly includeSnapshot?: boolean },
+  ) => Promise<void>;
   readonly replyToSnapshotRequest: (
     requestNumber: number,
     options?: SnapshotOptions,
@@ -65,6 +75,12 @@ export function startWindowWithHandReleasedReplies(): WindowWithHandReleasedRepl
     readonly reply: (snapshot: BufferSnapshot) => void;
     readonly fail: (error: Error) => void;
   }[] = [];
+  const openRequests: {
+    readonly path: string;
+    readonly includeSnapshot: boolean;
+    readonly reply: (result: OpenFileResult) => void;
+    readonly fail: (error: Error) => void;
+  }[] = [];
   let releaseEditorState: (state: EditorStateSnapshot) => void = () => undefined;
   let sendEvent: (event: AuthorityEvent) => void = () => undefined;
   let starting: Promise<void> | undefined;
@@ -73,6 +89,15 @@ export function startWindowWithHandReleasedReplies(): WindowWithHandReleasedRepl
     getEditorState: () =>
       new Promise((resolve) => {
         releaseEditorState = resolve;
+      }),
+    openFile: ({ path, includeSnapshot }) =>
+      new Promise((resolve, reject) => {
+        openRequests.push({
+          path,
+          includeSnapshot: includeSnapshot === true,
+          reply: resolve,
+          fail: reject,
+        });
       }),
     getBufferSnapshot: ({ uri }) =>
       new Promise((resolve, reject) => {
@@ -96,6 +121,22 @@ export function startWindowWithHandReleasedReplies(): WindowWithHandReleasedRepl
     releaseEditorState(editorStateShowing(activeUri));
     await waitForPendingWork();
   };
+  const replyToOpenRequest = async (
+    requestNumber: number,
+    options?: SnapshotOptions & { readonly uri?: DocumentUri; readonly includeSnapshot?: boolean },
+  ): Promise<void> => {
+    const request = openRequests[requestNumber - 1]!;
+    const uri = options?.uri ?? (request.path as DocumentUri);
+    const snapshot = snapshotOf(uri, options);
+    const withSnapshot = options?.includeSnapshot ?? request.includeSnapshot;
+    request.reply({
+      ...snapshot.summary,
+      recoveredFromStore: false,
+      selection: snapshot.selection,
+      ...(withSnapshot ? { snapshot } : {}),
+    });
+    await waitForPendingWork();
+  };
   const replyToSnapshotRequest = async (
     requestNumber: number,
     options?: SnapshotOptions,
@@ -116,12 +157,14 @@ export function startWindowWithHandReleasedReplies(): WindowWithHandReleasedRepl
       await starting;
     },
     requestedSnapshots: () => snapshotRequests.map((request) => request.uri),
+    requestedOpens: () => openRequests.map((request) => request.path),
     sendEvent: async (event) => {
       sendEvent(event);
       await waitForPendingWork();
     },
     snapshotOf,
     replyWithEditorState,
+    replyToOpenRequest,
     replyToSnapshotRequest,
     failSnapshotRequest,
     startShowingFileA: async () => {

@@ -592,7 +592,7 @@ export class DeskWindow {
     this.earlier = this.earlier.slice(0, -1);
     const now = this.arrangement.get();
     const lost = last.sheets.map(({ uri }) => uri).filter((uri) => !sheetAt(now, uri));
-    const canReopen = await Promise.all(lost.map((uri) => this.canOpen(uri)));
+    const canReopen = await Promise.all(lost.map((uri) => this.openAndLoad(uri)));
     const reopened = lost.filter((_uri, index) => canReopen[index]);
     this.apply(goBackTo(last, this.arrangement.get(), reopened, this.mustKeep));
     await this.loadOpenFiles();
@@ -968,7 +968,7 @@ export class DeskWindow {
 
   private loadDropped(uri: DocumentUri): Promise<void> {
     return this.attempt(async () => {
-      if (!(await this.canOpen(uri))) {
+      if (!(await this.openAndLoad(uri))) {
         this.loseSheet(uri);
         throw new Error(`${fileNameOf(uri)} could not be opened.`);
       }
@@ -1014,17 +1014,7 @@ export class DeskWindow {
     if (uri.startsWith("untitled:")) {
       return Boolean(await this.session.load(uri).catch(() => undefined));
     }
-    const opened = await this.bridge
-      .openFile({ path: uri, activate: false, includeSnapshot: true })
-      .catch(() => undefined);
-    if (!opened) {
-      return false;
-    }
-    if (opened.snapshot) {
-      this.session.acceptSnapshot(opened.uri, opened.snapshot);
-    }
-    await this.session.load(opened.uri).catch(() => undefined);
-    return true;
+    return Boolean(await this.session.openAndLoad(uri).catch(() => undefined));
   }
 
   private async loadStashSoon(): Promise<void> {
@@ -1083,25 +1073,6 @@ export class DeskWindow {
     );
   }
 
-  private async canOpen(uri: DocumentUri): Promise<boolean> {
-    if (hasNoText(uri) || this.session.fileAt(uri)) {
-      return true;
-    }
-    if (uri.startsWith("untitled:")) {
-      return (await this.bridge.getBufferSnapshot({ uri })) !== null;
-    }
-    const opened = await this.bridge
-      .openFile({ path: uri, activate: false, includeSnapshot: true })
-      .catch(() => undefined);
-    if (!opened) {
-      return false;
-    }
-    if (opened.snapshot) {
-      this.session.acceptSnapshot(opened.uri, opened.snapshot);
-    }
-    return true;
-  }
-
   private async loadOpenFiles(): Promise<void> {
     await Promise.all(
       this.arrangement
@@ -1126,6 +1097,10 @@ export class DeskWindow {
 
   private showWhenRestored(uri: DocumentUri, target: JumpTarget): void {
     if (this.restoresUnderWay > 0) {
+      const previous = this.askedWhileRestoring;
+      if (previous && previous.uri !== uri) {
+        this.session.dropPendingSnapshot(previous.uri);
+      }
       this.askedWhileRestoring = { uri, target };
     } else {
       this.lastShown = this.showOpened(uri, target);
