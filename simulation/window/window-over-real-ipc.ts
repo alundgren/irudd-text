@@ -123,6 +123,7 @@ export async function startWindowOverRealIpc(options: {
     onAuthorityEvent: (listener) => shellClient.onEvent(listener),
     onMenuAction: () => () => undefined,
     onAuthorityLost: authorityLosses.subscribe,
+    onUpdateStatus: () => () => undefined,
   };
 
   const window = new HeadlessWindow({ bridge });

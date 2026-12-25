@@ -1,6 +1,8 @@
 import { BrowserWindow, session, type IpcMainInvokeEvent } from "electron";
 import { PREVIEW_SCHEME } from "../ipc.contract.ts";
-import { WINDOW_ICON_PATH } from "./app-icon.ts";
+import { windowIconPath } from "./app-icon.ts";
+import { APP_NAME } from "./installation/installation-files.ts";
+import { WINDOWS_APP_ID } from "./installation/windows-installation.ts";
 import { isAllowedInWindow } from "./shell-permissions.ts";
 
 const TOP_BAR_HEIGHT = 46;
@@ -12,6 +14,7 @@ export interface LockedMainWindowOptions {
   readonly preloadPath: string;
   readonly shellUrl: string;
   readonly headlessTest: boolean;
+  readonly windowsLauncherPath?: string | undefined;
   readonly onClosed: () => void;
 }
 
@@ -42,7 +45,7 @@ export function createLockedMainWindow(options: LockedMainWindowOptions): Browse
     height: 900,
     minWidth: 480,
     minHeight: 360,
-    ...(process.platform === "win32" ? { icon: WINDOW_ICON_PATH } : {}),
+    ...(process.platform === "win32" ? { icon: windowIconPath() } : {}),
     backgroundColor: TOP_BAR_COLOR,
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "hidden",
     trafficLightPosition: MAC_WINDOW_BUTTONS,
@@ -63,6 +66,15 @@ export function createLockedMainWindow(options: LockedMainWindowOptions): Browse
       offscreen: options.headlessTest,
     },
   });
+
+  if (process.platform === "win32" && options.windowsLauncherPath) {
+    win.setAppDetails({
+      appId: WINDOWS_APP_ID,
+      appIconPath: options.windowsLauncherPath,
+      relaunchCommand: `"${options.windowsLauncherPath}"`,
+      relaunchDisplayName: APP_NAME,
+    });
+  }
 
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (event, targetUrl) => {

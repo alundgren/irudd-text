@@ -1,7 +1,9 @@
+<img src="apps/desktop/icons/dock.png" alt="irudd-text" width="96" height="96" />
+
 # irudd-text
 
-A personal text editor for macOS (Apple Silicon) and Windows 11 x64 where
-the human and local coding agents operate on the same live state. Agents connect
+A personal text editor for macOS (Apple Silicon) and Windows 11 x64 where the
+human and local coding agents operate on the same live state. Agents connect
 over the Model Context Protocol (MCP) and share the same open buffers,
 revisions, and commands as the desktop UI.
 
@@ -12,16 +14,50 @@ One or two files fill the window, and the ones you want at hand wait in a stash
 above it. You draw on them, send the marks, and the agent's answers land beside
 them.
 
-Start it with `vp run @irudd-text/desktop#start`.
+## Install on macOS
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/alundgren/irudd-text/main/install.sh | bash
+```
+
+The installer keeps its own clone and builds in `~/.local/share/irudd-text`,
+installs Vite+ if needed, and builds `irudd-text` locally. It installs a
+complete `irudd-text.app` in `~/Applications` for Finder and Spotlight, links
+the MCP launcher at `~/.local/share/irudd-text/bin/irudd-text-mcp`, and opens
+the app. Apple's command line tools are required (`xcode-select --install`).
+
+## Install on Windows 11 x64
+
+Install Git for Windows, then run this in native PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/alundgren/irudd-text/main/install.ps1 | iex
+```
+
+The installer keeps its clone and builds in `%LOCALAPPDATA%\irudd-text`,
+installs the pinned Vite+ if needed, builds `irudd-text` locally, adds a Start
+Menu shortcut, and installs the MCP launcher at
+`%LOCALAPPDATA%\irudd-text\bin\irudd-text-mcp.exe`. It uses Windows PowerShell
+and the .NET Framework compiler included with Windows. No administrator access,
+Developer Mode, Visual Studio, separate Node installation, or WSL is needed.
+Windows ARM is not supported.
+
+## Updates
+
+On startup, the installed app checks the latest commit on `main`. A new commit
+builds in the background while you keep working. Choose **Restart to update**
+when ready. Failed builds leave the current app usable. Drawer → Settings shows
+update status, build output, Cancel, and Retry.
 
 ## Connecting an agent
 
-An agent has the editor's tools once `irudd-text` is in its list of MCP servers:
-a stdio server that runs `node` with the absolute path of
-`packages/mcp-bridge/src/bin/mcp-shim.ts`. The drawer's Agent page has the
-finished command or settings to copy. Add it once; agents started after that
-have the tools whenever the editor is running. An agent that lacks them should
-say so and offer to add the server, not talk to the bridge by hand.
+Open **Drawer → Agent** in `irudd-text` to copy the exact MCP setup command for
+Claude Code, Codex, or another MCP client. The installed MCP launcher uses the
+app's bundled runtime and automatically follows app updates.
+
+Add it once; agents started after that have the editor's tools whenever
+`irudd-text` is running. An agent that lacks them should say so and offer to add
+the server, not talk to the bridge by hand.
 
 ## Folders and search
 

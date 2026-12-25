@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vp run build:renderer && vp run build:preload",
-    "build:preload": "vp build --config vite.preload.config.ts",
+    "build": "vp run build:renderer && vp run build:runtime",
     "build:renderer": "vp build",
-    "start": "vp run build && electron ./src/main/main.ts"
+    "build:runtime": "vp pack",
+    "start": "vp run build && electron ./dist/main/main.mjs"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "catalog:",
@@ -28,6 +28,6 @@
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "electron": "catalog:",
-    "vite": "catalog:"
+    "vite-plus": "catalog:"
   }
 }

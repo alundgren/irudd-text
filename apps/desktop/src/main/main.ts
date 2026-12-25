@@ -1,17 +1,26 @@
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { Menu, app, shell, type BrowserWindow } from "electron";
 import {
   SHELL_EVENT_CHANNELS,
+  type AgentSetup,
   type MenuAction,
   type ShellEventName,
   type ShellEventPayloads,
 } from "../ipc.contract.ts";
-import { startAuthorityHost, type AuthorityHost } from "./authority-host.ts";
-import { registerIpcHandlers } from "./ipc-handlers.ts";
 import { describeAgentSetup } from "./agent-setup.ts";
 import { showIconInDock } from "./app-icon.ts";
 import { buildApplicationMenuTemplate } from "./application-menu.ts";
+import { startAuthorityHost, type AuthorityHost } from "./authority-host.ts";
+import {
+  APP_NAME,
+  installedMcpLauncherPath,
+  readInstallation,
+  type Installation,
+} from "./installation/installation-files.ts";
+import { AppUpdates } from "./installation/updates.ts";
+import { WINDOWS_APP_ID } from "./installation/windows-installation.ts";
+import { registerIpcHandlers } from "./ipc-handlers.ts";
 import { MarkPictures } from "./mark-pictures.ts";
 import {
   keepCallsOffTheNetwork,
@@ -27,15 +36,17 @@ import {
   installDefaultSessionPermissions,
 } from "./window-security.ts";
 
-const APP_ROOT = path.resolve(import.meta.dirname, "../..");
-const DAEMON_ENTRY = fileURLToPath(import.meta.resolve("@irudd-text/authority/daemon"));
+const APP_ROOT = app.isPackaged ? app.getAppPath() : path.resolve(import.meta.dirname, "../..");
+const DAEMON_ENTRY = path.join(APP_ROOT, "dist/daemon/authority-daemon.mjs");
 const PRELOAD_PATH = path.join(APP_ROOT, "dist/preload/preload.cjs");
 const RENDERER_HTML_PATH = path.join(APP_ROOT, "dist/renderer/index.html");
-const AGENT_SHIM_PATH = path.resolve(APP_ROOT, "../../packages/mcp-bridge/src/bin/mcp-shim.ts");
+const PACKAGED_SHIM_PATH = path.join(APP_ROOT, "dist/mcp/mcp-shim.mjs");
+const DEV_SHIM_PATH = path.resolve(APP_ROOT, "../../packages/mcp-bridge/src/bin/mcp-shim.ts");
 const SHELL_URL = pathToFileURL(RENDERER_HTML_PATH).href;
 
 let mainWindow: BrowserWindow | undefined;
 let authorityHost: AuthorityHost | undefined;
+let appUpdates: AppUpdates | undefined;
 let quitting = false;
 
 function sendToRenderer<EventName extends ShellEventName>(
@@ -61,6 +72,58 @@ async function openFromEnvironment(host: AuthorityHost): Promise<void> {
   }
 }
 
+function buildAgentSetup(installation: Installation | undefined): AgentSetup {
+  if (installation) {
+    return describeAgentSetup({
+      launcherPath: installedMcpLauncherPath(installation),
+      env: process.env,
+    });
+  }
+  if (app.isPackaged) {
+    return describeAgentSetup({
+      shimPath: PACKAGED_SHIM_PATH,
+      nodeExecutable: process.execPath,
+      env: process.env,
+    });
+  }
+  return describeAgentSetup({ shimPath: DEV_SHIM_PATH, env: process.env });
+}
+
+async function shutdownAndQuit(relaunchExecutable?: string): Promise<void> {
+  if (quitting) {
+    return;
+  }
+  quitting = true;
+  const host = authorityHost;
+  authorityHost = undefined;
+  const updates = appUpdates;
+  appUpdates = undefined;
+  try {
+    await Promise.all([
+      updates?.cancel().catch(() => undefined),
+      host?.shutdown().catch(() => undefined),
+    ]);
+  } finally {
+    if (relaunchExecutable) {
+      app.relaunch({ execPath: relaunchExecutable, args: [] });
+      app.quit();
+    } else {
+      app.exit(0);
+    }
+  }
+}
+
+async function readManagedInstallation(headlessTest: boolean): Promise<Installation | undefined> {
+  if (
+    headlessTest ||
+    !app.isPackaged ||
+    (process.platform !== "darwin" && process.platform !== "win32")
+  ) {
+    return undefined;
+  }
+  return readInstallation(APP_ROOT).catch(() => undefined);
+}
+
 async function boot(): Promise<void> {
   const headlessTest = process.env["IRUDD_HEADLESS_TEST"] === "1";
   if (!headlessTest && !app.requestSingleInstanceLock()) {
@@ -80,6 +143,16 @@ async function boot(): Promise<void> {
   installDefaultSessionPermissions(SHELL_URL);
   await sendRequestsNowhere();
   showIconInDock();
+
+  const installation = await readManagedInstallation(headlessTest);
+  const updates = new AppUpdates(
+    installation,
+    path.join(APP_ROOT, process.platform === "win32" ? "install.ps1" : "install.sh"),
+    (status) => {
+      sendToRenderer("updateStatus", status);
+    },
+  );
+  appUpdates = updates;
 
   const sendMenuAction = (action: MenuAction): void => {
     sendToRenderer("menuAction", action);
@@ -104,7 +177,12 @@ async function boot(): Promise<void> {
     host,
     previews,
     pictures: new MarkPictures(host.endpoint.stateDir, () => mainWindow),
-    agentSetup: describeAgentSetup({ shimPath: AGENT_SHIM_PATH, env: process.env }),
+    agentSetup: buildAgentSetup(installation),
+    updates,
+    onRestartToUpdate: async () => {
+      const executable = await updates.activate();
+      await shutdownAndQuit(executable);
+    },
     getMainWindow: () => mainWindow,
     assertShellSender: createShellSenderGuard({
       shellUrl: SHELL_URL,
@@ -118,6 +196,10 @@ async function boot(): Promise<void> {
     preloadPath: PRELOAD_PATH,
     shellUrl: SHELL_URL,
     headlessTest,
+    windowsLauncherPath:
+      installation?.platform === "win32"
+        ? path.join(installation.root, `${APP_NAME}.exe`)
+        : undefined,
     onClosed: () => {
       mainWindow = undefined;
     },
@@ -126,19 +208,26 @@ async function boot(): Promise<void> {
   runShortcutsPressedInPreviews(mainWindow, sendMenuAction);
   keepCallsOffTheNetwork(mainWindow.webContents);
   await mainWindow.loadURL(SHELL_URL);
+
+  void updates
+    .prune()
+    .catch(() => {
+      process.stderr.write("Could not remove old irudd-text builds.\n");
+    })
+    .then(() => updates.check());
+}
+
+app.setName(APP_NAME);
+if (process.platform === "win32") {
+  app.setAppUserModelId(WINDOWS_APP_ID);
 }
 
 app.on("before-quit", (event) => {
-  if (quitting || !authorityHost) {
+  if (quitting || (!authorityHost && !appUpdates)) {
     return;
   }
   event.preventDefault();
-  quitting = true;
-  const host = authorityHost;
-  authorityHost = undefined;
-  void host.shutdown().finally(() => {
-    app.exit(0);
-  });
+  void shutdownAndQuit();
 });
 
 app.on("window-all-closed", () => {

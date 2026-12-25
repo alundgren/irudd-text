@@ -138,6 +138,14 @@ export interface AgentSetup {
   readonly otherClients: string;
 }
 
+export interface UpdateStatus {
+  readonly phase: "unmanaged" | "idle" | "checking" | "building" | "ready" | "error";
+  readonly message: string;
+  readonly currentCommit?: string | undefined;
+  readonly nextCommit?: string | undefined;
+  readonly output?: string | undefined;
+}
+
 export interface ShellCalls {
   readonly openFileDialog: () => Promise<OpenFileResult | null>;
   readonly openFolderDialog: () => Promise<PersistedFolderRecord | null>;
@@ -150,6 +158,10 @@ export interface ShellCalls {
   readonly getPreviewUrl: (params: { readonly uri: DocumentUri }) => Promise<string | null>;
   readonly openLink: (params: { readonly url: string }) => Promise<void>;
   readonly getAgentSetup: () => Promise<AgentSetup>;
+  readonly getUpdateStatus: () => Promise<UpdateStatus>;
+  readonly checkForUpdates: () => Promise<void>;
+  readonly cancelUpdate: () => Promise<void>;
+  readonly restartToUpdate: () => Promise<void>;
   readonly cancelAuthorityCall: (cancellationId: string) => Promise<void>;
 }
 
@@ -161,6 +173,10 @@ export const SHELL_CALL_CHANNELS = {
   getPreviewUrl: "irudd:shell:getPreviewUrl",
   openLink: "irudd:shell:openLink",
   getAgentSetup: "irudd:shell:getAgentSetup",
+  getUpdateStatus: "irudd:shell:getUpdateStatus",
+  checkForUpdates: "irudd:shell:checkForUpdates",
+  cancelUpdate: "irudd:shell:cancelUpdate",
+  restartToUpdate: "irudd:shell:restartToUpdate",
   cancelAuthorityCall: "irudd:shell:cancelAuthorityCall",
 } as const satisfies Record<keyof ShellCalls, string>;
 
@@ -168,12 +184,14 @@ export interface ShellEventPayloads {
   readonly authorityEvent: AuthorityEvent;
   readonly menuAction: MenuAction;
   readonly authorityLost: string;
+  readonly updateStatus: UpdateStatus;
 }
 
 export const SHELL_EVENT_CHANNELS = {
   authorityEvent: "irudd:event:authorityEvent",
   menuAction: "irudd:event:menuAction",
   authorityLost: "irudd:event:authorityLost",
+  updateStatus: "irudd:event:updateStatus",
 } as const satisfies Record<keyof ShellEventPayloads, string>;
 
 export type ShellEventName = keyof ShellEventPayloads;

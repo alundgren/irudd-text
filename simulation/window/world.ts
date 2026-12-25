@@ -321,6 +321,7 @@ export class WindowWorld {
       onAuthorityEvent: (listener) => wire.onEventForRenderer(listener),
       onMenuAction: () => () => undefined,
       onAuthorityLost: () => () => undefined,
+      onUpdateStatus: () => () => undefined,
     };
   }
 

@@ -35,8 +35,8 @@ function stableUserTag(): string {
 export function resolveDefaultStateDir(profile: string = DEFAULT_PROFILE_NAME): string {
   const safeProfile = sanitizeSegment(profile);
   if (process.platform === "win32") {
-    const localAppData = process.env["LOCALAPPDATA"] ?? path.join(os.homedir(), "AppData", "Local");
-    return path.join(localAppData, "irudd-text", safeProfile);
+    const appData = process.env["APPDATA"] ?? path.join(os.homedir(), "AppData", "Roaming");
+    return path.join(appData, "irudd-text", safeProfile);
   }
   return path.join(os.homedir(), ".local", "state", "irudd-text", safeProfile);
 }

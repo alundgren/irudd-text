@@ -157,7 +157,7 @@ it.concurrent("fills the window with a page for a while, zooms where you point, 
 
     await shown.getByRole("button", { name: /back to 100 %/ }).click();
     expect(isNear(await stillBoxOf(line), at)).toBe(true);
-    await page.keyboard.press("Control+=");
+    await page.keyboard.press("ControlOrMeta+=");
     expect((await stillBoxOf(line)).width).toBeGreaterThan(at.width * 1.2);
 
     await page.keyboard.press("Escape");
@@ -251,7 +251,7 @@ it.concurrent("shows a picture whole, and lets you drag it when it is zoomed", a
     await shown.getByRole("radio", { name: "Preview" }).click();
     const picture = shown.getByRole("img", { name: "wide.svg" });
     const small = await stillBoxOf(picture);
-    await page.keyboard.press("Control+e");
+    await page.keyboard.press("ControlOrMeta+e");
     const large = await stillBoxOf(picture);
     const desk = (await page.locator("[data-desk]").boundingBox())!;
     expect(large.width).toBeGreaterThan(small.width);
@@ -275,8 +275,8 @@ it.concurrent("lets you move the message box out of the way, and keeps it in the
   await withFolderOpen(async (page) => {
     await open(page, "code.ts");
     await sheet(page, "code.ts").locator(".irudd-editor-line-text").first().click();
-    await page.keyboard.press("Control+a");
-    await page.keyboard.press("Control+Shift+M");
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("ControlOrMeta+Shift+M");
     await page.getByRole("textbox", { name: "Words for mark 1" }).press("Enter");
     const box = page.getByRole("form", { name: "Message to the agent" });
     const home = await stillBoxOf(box);
