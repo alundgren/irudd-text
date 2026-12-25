@@ -11,6 +11,7 @@ import {
   type BufferModel,
   type CommitContext,
 } from "../simulation/authority/model.ts";
+import { runAuthorityScenario } from "../simulation/authority/world.ts";
 import { BrokenRule } from "../simulation/engine/rules.ts";
 
 const TEST_URI = "file:///simulated.txt" as DocumentUri;
@@ -206,6 +207,28 @@ describe("authority simulation model independent checks", () => {
         }),
       ).toEqual({ mustConflict: false, expectedText: "aXb" });
     });
+
+    it("honors 1-based occurrence when rebasing a repeated match edit", () => {
+      const buffer = openBuffer("a\na\n");
+      applyCommit(buffer, {
+        actorId: HUMAN,
+        changes: [{ from: 1, to: 1, insert: "Z" }],
+      });
+
+      expect(
+        expectationForAgentEdit(buffer, {
+          baseRev: 0,
+          edit: { kind: "match", oldText: "a", newText: "aX", occurrence: 2 },
+        }),
+      ).toEqual({ mustConflict: false, expectedText: "aZ\naX\n" });
+
+      expect(
+        expectationForAgentEdit(buffer, {
+          baseRev: 0,
+          edit: { kind: "match", oldText: "a", newText: "aX", occurrence: 1 },
+        }),
+      ).toEqual({ mustConflict: true, expectedText: undefined });
+    });
   });
 
   describe("interleaved undo and redo", () => {
@@ -278,7 +301,7 @@ describe("authority simulation model independent checks", () => {
     });
 
     it("groups contiguous human inserts within 1000ms and breaks grouping on remote edits or delay", () => {
-      const buffer = openBuffer("");
+      const buffer = openBuffer(".");
       applyCommit(buffer, {
         actorId: HUMAN,
         changes: [{ from: 0, to: 0, insert: "a" }],
@@ -293,7 +316,7 @@ describe("authority simulation model independent checks", () => {
       });
       expect(expectationForHistoryAction(buffer, HUMAN, "undo")).toEqual({
         mustApply: true,
-        expectedText: "",
+        expectedText: ".",
       });
 
       applyCommit(buffer, {
@@ -304,8 +327,253 @@ describe("authority simulation model independent checks", () => {
       });
       expect(expectationForHistoryAction(buffer, HUMAN, "undo")).toEqual({
         mustApply: true,
-        expectedText: "ab",
+        expectedText: "ab.",
       });
+
+      applyCommit(buffer, {
+        actorId: AGENT,
+        changes: [{ from: 4, to: 4, insert: "Z" }],
+        humanCaret: 3,
+        context: { kind: "edit", groupable: false, recordUndo: true, timestampMs: 1_600 },
+      });
+      applyCommit(buffer, {
+        actorId: HUMAN,
+        changes: [{ from: 3, to: 3, insert: "d" }],
+        humanCaret: 4,
+        context: { kind: "edit", groupable: true, recordUndo: true, timestampMs: 1_700 },
+      });
+      expect(expectationForHistoryAction(buffer, HUMAN, "undo")).toEqual({
+        mustApply: true,
+        expectedText: "abc.Z",
+      });
+    });
+
+    it("preserves remote-edit grouping break on an undo frame exposed after undoing a later edit", async () => {
+      const buffer = openBuffer(".");
+      applyCommit(buffer, {
+        actorId: HUMAN,
+        changes: [{ from: 0, to: 0, insert: "a" }],
+        humanCaret: 1,
+        context: { kind: "edit", groupable: true, recordUndo: true, timestampMs: 0 },
+      });
+      applyCommit(buffer, {
+        actorId: AGENT,
+        changes: [{ from: 2, to: 2, insert: "Z" }],
+        humanCaret: 1,
+        context: { kind: "edit", groupable: false, recordUndo: true, timestampMs: 50 },
+      });
+      applyCommit(buffer, {
+        actorId: HUMAN,
+        changes: [{ from: 1, to: 1, insert: "b" }],
+        humanCaret: 2,
+        context: { kind: "edit", groupable: true, recordUndo: true, timestampMs: 100 },
+      });
+      applyCommit(buffer, {
+        actorId: HUMAN,
+        changes: [{ from: 1, to: 2, insert: "" }],
+        humanCaret: 1,
+        context: { kind: "undo", actorId: HUMAN, timestampMs: 150 },
+      });
+      applyCommit(buffer, {
+        actorId: HUMAN,
+        changes: [{ from: 1, to: 1, insert: "c" }],
+        humanCaret: 2,
+        context: { kind: "edit", groupable: true, recordUndo: true, timestampMs: 200 },
+      });
+      expect(expectationForHistoryAction(buffer, HUMAN, "undo")).toEqual({
+        mustApply: true,
+        expectedText: "a.Z",
+      });
+
+      const failure = await runAuthorityScenario([
+        {
+          kind: "humanEdit",
+          file: 0,
+          clockAdvanceMs: 0,
+          groupable: true,
+          atCaret: true,
+          positionFraction: 0,
+          deleteLength: 0,
+          insert: "x",
+          revisionsBehind: 0,
+        },
+        {
+          kind: "agentEdit",
+          file: 0,
+          clockAdvanceMs: 50,
+          useStaleLoadId: false,
+          asLineMatch: false,
+          positionFraction: 1,
+          deleteLength: 0,
+          insert: "Z",
+          revisionsBehind: 0,
+        },
+        {
+          kind: "humanEdit",
+          file: 0,
+          clockAdvanceMs: 50,
+          groupable: true,
+          atCaret: true,
+          positionFraction: 0,
+          deleteLength: 0,
+          insert: "y",
+          revisionsBehind: 0,
+        },
+        { kind: "undo", file: 0, clockAdvanceMs: 50, actor: "human" },
+        {
+          kind: "humanEdit",
+          file: 0,
+          clockAdvanceMs: 50,
+          groupable: true,
+          atCaret: true,
+          positionFraction: 0,
+          deleteLength: 0,
+          insert: "w",
+          revisionsBehind: 0,
+        },
+        { kind: "undo", file: 0, clockAdvanceMs: 50, actor: "human" },
+      ]);
+      expect(failure).toBeUndefined();
+    });
+
+    it("propagates a trailing remote-edit grouping break to the exposed frame when undoing", async () => {
+      const buffer = openBuffer(".");
+      applyCommit(buffer, {
+        actorId: HUMAN,
+        changes: [{ from: 0, to: 0, insert: "a" }],
+        humanCaret: 1,
+        context: { kind: "edit", groupable: true, recordUndo: true, timestampMs: 0 },
+      });
+      applyCommit(buffer, {
+        actorId: HUMAN,
+        changes: [{ from: 1, to: 1, insert: "b" }],
+        humanCaret: 2,
+        context: { kind: "edit", groupable: false, recordUndo: true, timestampMs: 50 },
+      });
+      applyCommit(buffer, {
+        actorId: AGENT,
+        changes: [{ from: 3, to: 3, insert: "Z" }],
+        humanCaret: 2,
+        context: { kind: "edit", groupable: false, recordUndo: true, timestampMs: 100 },
+      });
+      applyCommit(buffer, {
+        actorId: HUMAN,
+        changes: [{ from: 1, to: 2, insert: "" }],
+        humanCaret: 1,
+        context: { kind: "undo", actorId: HUMAN, timestampMs: 150 },
+      });
+      applyCommit(buffer, {
+        actorId: HUMAN,
+        changes: [{ from: 1, to: 1, insert: "c" }],
+        humanCaret: 2,
+        context: { kind: "edit", groupable: true, recordUndo: true, timestampMs: 200 },
+      });
+      expect(expectationForHistoryAction(buffer, HUMAN, "undo")).toEqual({
+        mustApply: true,
+        expectedText: "a.Z",
+      });
+
+      const failure = await runAuthorityScenario([
+        {
+          kind: "humanEdit",
+          file: 0,
+          clockAdvanceMs: 0,
+          groupable: true,
+          atCaret: true,
+          positionFraction: 0,
+          deleteLength: 0,
+          insert: "x",
+          revisionsBehind: 0,
+        },
+        {
+          kind: "humanEdit",
+          file: 0,
+          clockAdvanceMs: 50,
+          groupable: false,
+          atCaret: true,
+          positionFraction: 0,
+          deleteLength: 0,
+          insert: "y",
+          revisionsBehind: 0,
+        },
+        {
+          kind: "agentEdit",
+          file: 0,
+          clockAdvanceMs: 50,
+          useStaleLoadId: false,
+          asLineMatch: false,
+          positionFraction: 1,
+          deleteLength: 0,
+          insert: "Z",
+          revisionsBehind: 0,
+        },
+        { kind: "undo", file: 0, clockAdvanceMs: 50, actor: "human" },
+        {
+          kind: "humanEdit",
+          file: 0,
+          clockAdvanceMs: 50,
+          groupable: true,
+          atCaret: true,
+          positionFraction: 0,
+          deleteLength: 0,
+          insert: "w",
+          revisionsBehind: 0,
+        },
+        { kind: "undo", file: 0, clockAdvanceMs: 50, actor: "human" },
+      ]);
+      expect(failure).toBeUndefined();
+    });
+
+    it("does not propagate remote-edit break when undo cancels the remote edit against the popped frame", async () => {
+      const failure = await runAuthorityScenario([
+        {
+          kind: "humanEdit",
+          file: 0,
+          clockAdvanceMs: 0,
+          groupable: true,
+          atCaret: true,
+          positionFraction: 0,
+          deleteLength: 0,
+          insert: "x",
+          revisionsBehind: 0,
+        },
+        {
+          kind: "humanEdit",
+          file: 0,
+          clockAdvanceMs: 50,
+          groupable: false,
+          atCaret: true,
+          positionFraction: 0,
+          deleteLength: 0,
+          insert: "y",
+          revisionsBehind: 0,
+        },
+        {
+          kind: "agentEdit",
+          file: 0,
+          clockAdvanceMs: 50,
+          useStaleLoadId: false,
+          asLineMatch: false,
+          positionFraction: 0.2,
+          deleteLength: 1,
+          insert: "",
+          revisionsBehind: 0,
+        },
+        { kind: "undo", file: 0, clockAdvanceMs: 50, actor: "human" },
+        {
+          kind: "humanEdit",
+          file: 0,
+          clockAdvanceMs: 50,
+          groupable: true,
+          atCaret: true,
+          positionFraction: 0,
+          deleteLength: 0,
+          insert: "w",
+          revisionsBehind: 0,
+        },
+        { kind: "undo", file: 0, clockAdvanceMs: 50, actor: "human" },
+      ]);
+      expect(failure).toBeUndefined();
     });
 
     it("treats undo as an applied no-op when another actor already deleted the added text", () => {

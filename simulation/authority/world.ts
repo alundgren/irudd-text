@@ -101,9 +101,7 @@ class AuthorityWorld {
     this.clock.advance(step.clockAdvanceMs);
     this.elapsedMs += step.clockAdvanceMs;
     await this.dispatch(step);
-    if (this.failureInsideEvent !== undefined) {
-      throw this.failureInsideEvent;
-    }
+    this.rethrowEventFailureIfAny();
   }
 
   checkRulesThatAlwaysHold(): void {
@@ -206,13 +204,22 @@ class AuthorityWorld {
     followCommit(model, event, context);
   }
 
+  private rethrowEventFailureIfAny(): void {
+    if (this.failureInsideEvent !== undefined) {
+      throw this.failureInsideEvent;
+    }
+  }
+
   private withCommitContext<Result>(context: CommitContext, action: () => Result): Result {
     this.commitContext = context;
+    let result: Result;
     try {
-      return action();
+      result = action();
     } finally {
       this.commitContext = undefined;
     }
+    this.rethrowEventFailureIfAny();
+    return result;
   }
 
   private async withAsyncCommitContext<Result>(
@@ -220,11 +227,14 @@ class AuthorityWorld {
     action: () => Promise<Result>,
   ): Promise<Result> {
     this.commitContext = context;
+    let result: Result;
     try {
-      return await action();
+      result = await action();
     } finally {
       this.commitContext = undefined;
     }
+    this.rethrowEventFailureIfAny();
+    return result;
   }
 
   private snapshotOf(model: BufferModel) {

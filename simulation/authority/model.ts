@@ -290,6 +290,30 @@ export function expectationForHumanEdit(
   return { expectedText: tokensToText(mapped.nextTokens) };
 }
 
+function locateMatchOccurrence(
+  haystack: string,
+  needle: string,
+  occurrence: number | undefined,
+): number {
+  if (needle.length === 0) {
+    return -1;
+  }
+  const target = occurrence ?? 1;
+  if (!Number.isInteger(target) || target < 1) {
+    return -1;
+  }
+  let searchFrom = 0;
+  let found = -1;
+  for (let seen = 0; seen < target; seen++) {
+    found = haystack.indexOf(needle, searchFrom);
+    if (found < 0) {
+      return -1;
+    }
+    searchFrom = found + needle.length;
+  }
+  return found;
+}
+
 function spanForStructuredEdit(
   baseText: string,
   edit: StructuredBufferEdit,
@@ -299,7 +323,7 @@ function spanForStructuredEdit(
   }
   const normalizedOld = withUnixLineEndings(edit.oldText);
   const normalizedNew = withUnixLineEndings(edit.newText);
-  const matchFrom = baseText.indexOf(normalizedOld);
+  const matchFrom = locateMatchOccurrence(baseText, normalizedOld, edit.occurrence);
   if (matchFrom < 0) {
     return undefined;
   }

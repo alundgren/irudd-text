@@ -20,6 +20,7 @@ interface HistoryFrame {
   readonly timestampMs: number;
   readonly selectionBefore: SelectionRange;
   readonly selectionAfter: SelectionRange;
+  readonly remoteAfter: boolean;
 }
 
 export interface ActorHistoryModel {
@@ -27,7 +28,6 @@ export interface ActorHistoryModel {
   redoTokens: CharacterToken[];
   undoStack: HistoryFrame[];
   redoStack: HistoryFrame[];
-  remoteSinceTopUndo: boolean;
 }
 
 export interface HistoryPrediction {
@@ -49,12 +49,37 @@ export function createActorHistory(initialTokens: readonly CharacterToken[]): Ac
     redoTokens: [...initialTokens],
     undoStack: [],
     redoStack: [],
-    remoteSinceTopUndo: false,
   };
 }
 
 function isEmptyChangeList(changes: readonly TextChange[]): boolean {
   return changes.every((change) => change.from === change.to && change.insert.length === 0);
+}
+
+function markTopFrameRemoteAfter(stack: HistoryFrame[]): void {
+  const topIndex = stack.length - 1;
+  if (topIndex < 0) {
+    return;
+  }
+  const top = stack[topIndex]!;
+  if (!top.remoteAfter) {
+    stack[topIndex] = { ...top, remoteAfter: true };
+  }
+}
+
+function sameTokenIdSequence(
+  left: readonly CharacterToken[],
+  right: readonly CharacterToken[],
+): boolean {
+  if (left.length !== right.length) {
+    return false;
+  }
+  for (let index = 0; index < left.length; index++) {
+    if (left[index]!.id !== right[index]!.id) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function canMergeWithTopUndo(
@@ -63,7 +88,7 @@ function canMergeWithTopUndo(
   context: OwnEditHistoryContext,
 ): boolean {
   const top = history.undoStack[history.undoStack.length - 1];
-  if (!top || !context.groupable || !top.groupable || history.remoteSinceTopUndo) {
+  if (!top || !context.groupable || !top.groupable || top.remoteAfter) {
     return false;
   }
   if (context.timestampMs - top.timestampMs > UNDO_GROUP_WINDOW_MS) {
@@ -107,6 +132,7 @@ export function recordOwnEditOnHistory(
       timestampMs: context.timestampMs,
       selectionBefore: top.selectionBefore,
       selectionAfter: context.selectionAfter,
+      remoteAfter: false,
     };
     return;
   }
@@ -118,11 +144,11 @@ export function recordOwnEditOnHistory(
     timestampMs: context.timestampMs,
     selectionBefore: context.selectionBefore,
     selectionAfter: context.selectionAfter,
+    remoteAfter: false,
   });
   if (history.undoStack.length > MAX_OWN_UNDO_ENTRIES) {
     history.undoStack.shift();
   }
-  history.remoteSinceTopUndo = false;
 }
 
 export function recordRemoteEditOnHistory(
@@ -136,9 +162,7 @@ export function recordRemoteEditOnHistory(
   }
   history.undoTokens = applyTextChangesToTokens(generator, history.undoTokens, changes, writer);
   history.redoTokens = applyTextChangesToTokens(generator, history.redoTokens, changes, writer);
-  if (history.undoStack.length > 0) {
-    history.remoteSinceTopUndo = true;
-  }
+  markTopFrameRemoteAfter(history.undoStack);
 }
 
 function sourceStackOf(
@@ -191,6 +215,9 @@ export function commitHistoryAction(
 
   if (direction === "undo") {
     history.undoTokens = mapped.nextTokens;
+    if (top.remoteAfter && !sameTokenIdSequence(mapped.nextTokens, top.beforeTokens)) {
+      markTopFrameRemoteAfter(history.undoStack);
+    }
     const redoBefore = history.redoTokens;
     const redoAfter = applyTextChangesToTokens(
       generator,
@@ -206,8 +233,8 @@ export function commitHistoryAction(
       timestampMs: context.timestampMs,
       selectionBefore: context.selectionBefore,
       selectionAfter: context.selectionAfter,
+      remoteAfter: false,
     });
-    history.remoteSinceTopUndo = false;
     return;
   }
 
@@ -227,6 +254,6 @@ export function commitHistoryAction(
     timestampMs: context.timestampMs,
     selectionBefore: context.selectionBefore,
     selectionAfter: context.selectionAfter,
+    remoteAfter: false,
   });
-  history.remoteSinceTopUndo = false;
 }
