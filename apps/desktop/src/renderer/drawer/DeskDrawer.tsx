@@ -1,3 +1,5 @@
+import "../theme/drawer.css";
+import "../theme/reading-font.css";
 import {
   Dialog,
   DialogBackdrop,

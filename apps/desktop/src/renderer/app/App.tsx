@@ -1,17 +1,93 @@
 import { Button } from "@ui-sdk/react/button";
-import type { ReactNode } from "react";
-import { Drawer } from "../drawer/DeskDrawer.tsx";
+import { useState, type ReactNode } from "react";
 import { FilesPanel } from "../files/FilesPanel.tsx";
-import { NameQuestion } from "../files/NameQuestion.tsx";
-import { Finder } from "../find/Finder.tsx";
-import { Composer } from "../glass/Composer.tsx";
-import { Reply } from "../glass/Reply.tsx";
 import { shortcutText } from "../shared/shortcut-text.ts";
 import { DeskView } from "../sheets/DeskView.tsx";
-import { useDesk, useDeskState, useStage, useArrangement } from "./desk-context.ts";
-import { LinkQuestion } from "./LinkQuestion.tsx";
+import {
+  useArrangement,
+  useCanMark,
+  useDesk,
+  useDeskState,
+  useDrafts,
+  useGlass,
+  useStage,
+} from "./desk-context.ts";
+import {
+  LazyComposer,
+  LazyDrawer,
+  LazyFinder,
+  LazyLinkQuestion,
+  LazyNameQuestion,
+  LazyReply,
+} from "./lazy-views.ts";
 import { Notices } from "./Notices.tsx";
 import { TopBar } from "./TopBar.tsx";
+
+function DeferredDialog({
+  isOpen,
+  children,
+}: {
+  readonly isOpen: boolean;
+  readonly children: ReactNode;
+}): ReactNode {
+  const [hasOpened, setHasOpened] = useState(false);
+  if (isOpen && !hasOpened) {
+    setHasOpened(true);
+  }
+  return hasOpened ? children : null;
+}
+
+function DeferredDrawer(): ReactNode {
+  const isOpen = useDeskState((state) => state.drawerPage !== undefined);
+  return (
+    <DeferredDialog isOpen={isOpen}>
+      <LazyDrawer.Component />
+    </DeferredDialog>
+  );
+}
+
+function DeferredFinder(): ReactNode {
+  const isOpen = useDeskState((state) => state.finderPage !== undefined);
+  return (
+    <DeferredDialog isOpen={isOpen}>
+      <LazyFinder.Component />
+    </DeferredDialog>
+  );
+}
+
+function DeferredLinkQuestion(): ReactNode {
+  const isOpen = useDeskState((state) => state.linkToConfirm !== undefined);
+  return (
+    <DeferredDialog isOpen={isOpen}>
+      <LazyLinkQuestion.Component />
+    </DeferredDialog>
+  );
+}
+
+function DeferredNameQuestion(): ReactNode {
+  const isOpen = useDeskState((state) => state.naming !== undefined);
+  return (
+    <DeferredDialog isOpen={isOpen}>
+      <LazyNameQuestion.Component />
+    </DeferredDialog>
+  );
+}
+
+function DeferredReply(): ReactNode {
+  const isOpen = useDeskState((state) => state.openReplyId !== undefined);
+  return isOpen ? <LazyReply.Component /> : null;
+}
+
+function DeferredComposer(): ReactNode {
+  const drafts = useDrafts();
+  const hasMessage = useGlass((state) => state.message.length > 0);
+  const isWritingToAgent = useGlass((state) => state.isWritingToAgent);
+  const canMark = useCanMark();
+  const isStashOpen = useStage((stage) => stage.isStashOpen);
+  const isVisible =
+    canMark && !isStashOpen && (drafts.length > 0 || isWritingToAgent || hasMessage);
+  return isVisible ? <LazyComposer.Component /> : null;
+}
 
 function EmptyDesk(): ReactNode {
   const desk = useDesk();
@@ -58,14 +134,14 @@ export function App(): ReactNode {
         <DeskView>
           <EmptyDesk />
           <Notices />
-          <Reply />
-          <Composer />
+          <DeferredReply />
+          <DeferredComposer />
         </DeskView>
       </div>
-      <Finder />
-      <Drawer />
-      <LinkQuestion />
-      <NameQuestion />
+      <DeferredFinder />
+      <DeferredDrawer />
+      <DeferredLinkQuestion />
+      <DeferredNameQuestion />
     </div>
   );
 }

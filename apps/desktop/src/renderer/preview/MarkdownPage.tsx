@@ -1,3 +1,4 @@
+import "../theme/reading-font.css";
 import { languageForName } from "@irudd-text/editor-view";
 import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { InlineContent, type PageLinks } from "./InlineContent.tsx";

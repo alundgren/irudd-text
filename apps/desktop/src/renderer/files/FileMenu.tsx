@@ -1,8 +1,7 @@
-import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator } from "@ui-sdk/react/menu";
-import { useState, type ReactNode } from "react";
-import { useDesk, useDeskState } from "../app/desk-context.ts";
+import { useState, type MouseEvent, type ReactNode } from "react";
+import { LazyFileMenuPopup } from "../app/lazy-views.ts";
 import type { TreePlace } from "./file-tree-view.ts";
-import { parentPathOf, relativePathOf } from "../shared/file-names.ts";
+import type { FileMenuOpenRequest } from "./FileMenuPopup.tsx";
 
 export function FileMenu({
   placeAt,
@@ -11,49 +10,35 @@ export function FileMenu({
   readonly placeAt: (target: EventTarget) => TreePlace | undefined;
   readonly children: ReactNode;
 }): ReactNode {
-  const desk = useDesk();
-  const rootPath = useDeskState((state) => state.folder?.rootPath ?? "");
-  const [clicked, setClicked] = useState<TreePlace>();
-  const path = clicked?.path ?? rootPath;
-  const folderPath = clicked && !clicked.isFolder ? parentPathOf(clicked.path) : path;
-  const ask = (kind: "file" | "folder" | "rename", askedPath: string): void =>
-    desk.state.patch({ naming: { kind, path: askedPath } });
-  const actions: Readonly<Record<string, () => void>> = {
-    newFile: () => ask("file", folderPath),
-    newFolder: () => ask("folder", folderPath),
-    rename: () => ask("rename", path),
-    copyRelativePath: () => desk.copyText(relativePathOf(path, rootPath)),
-    copyPath: () => desk.copyText(path),
-    delete: () => desk.deleteEntry(path),
+  const [openRequest, setOpenRequest] = useState<FileMenuOpenRequest>();
+  const onContextMenu = (event: MouseEvent<HTMLDivElement>): void => {
+    event.preventDefault();
+    const pointer = (event.nativeEvent as Partial<PointerEvent>).pointerType;
+    const isKeyboard =
+      event.button !== 2 && !event.ctrlKey && pointer !== "touch" && pointer !== "pen";
+    const anchor = isKeyboard
+      ? event.target instanceof HTMLElement
+        ? event.target
+        : event.currentTarget
+      : { x: event.clientX, y: event.clientY };
+    setOpenRequest({
+      clicked: placeAt(event.target),
+      anchor,
+      isKeyboard,
+      event: event.nativeEvent,
+    });
   };
   return (
-    <Menu onAction={(action) => actions[action]?.()}>
-      <MenuContextTrigger
-        className="tree-area"
-        onContextMenuCapture={(event) => setClicked(placeAt(event.target))}
-      >
+    <>
+      <div className="tree-area" onContextMenu={onContextMenu}>
         {children}
-      </MenuContextTrigger>
-      <MenuContent className="menu">
-        <MenuItem value="newFile">New file…</MenuItem>
-        <MenuItem value="newFolder">New folder…</MenuItem>
-        <MenuSeparator />
-        {clicked && (
-          <>
-            <MenuItem value="rename">Rename…</MenuItem>
-            <MenuItem value="copyRelativePath">Copy relative path</MenuItem>
-          </>
-        )}
-        <MenuItem value="copyPath">Copy full path</MenuItem>
-        {clicked && (
-          <>
-            <MenuSeparator />
-            <MenuItem value="delete" className="menu-danger">
-              Delete
-            </MenuItem>
-          </>
-        )}
-      </MenuContent>
-    </Menu>
+      </div>
+      {openRequest !== undefined && (
+        <LazyFileMenuPopup.Component
+          request={openRequest}
+          onClose={() => setOpenRequest(undefined)}
+        />
+      )}
+    </>
   );
 }

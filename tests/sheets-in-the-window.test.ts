@@ -989,3 +989,77 @@ it.concurrent("reveals column 1 horizontally instead of clobbering it with saved
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+it.concurrent("lazy-loads deferred views and non-Latin or reading font subsets on demand", async ({
+  expect,
+}) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "irudd-lazy-views-"));
+  const folder = path.join(root, "folder");
+  await fs.mkdir(folder);
+  const codeFile = path.join(folder, "code.ts");
+  await fs.writeFile(codeFile, "export const value = 1;\n");
+  await fs.writeFile(path.join(folder, "notes.md"), "# Reading\n\nSome *italic* prose.\n");
+  await fs.writeFile(path.join(folder, "cyrillic.txt"), "Привет мир\n");
+  const app = await launchHiddenDesktopApp({
+    profile: `lazy${crypto.randomBytes(4).toString("hex")}`,
+    stateDir: path.join(root, "state"),
+    openFolderPath: folder,
+    openFilePath: codeFile,
+  });
+  try {
+    app.context().setDefaultTimeout(STEP_TIMEOUT_MS);
+    const page = await app.firstWindow();
+    await page.waitForSelector(READY_WINDOW_SELECTOR);
+
+    const loadedFonts = () =>
+      page.evaluate(() =>
+        [...document.fonts]
+          .filter((font) => font.status === "loaded")
+          .map((font) => ({ family: font.family, unicodeRange: font.unicodeRange })),
+      );
+
+    const startupFonts = await loadedFonts();
+    expect(startupFonts.map((font) => font.family).toSorted()).toEqual([
+      "Archivo Variable",
+      "JetBrains Mono Variable",
+    ]);
+
+    await page.getByRole("button", { name: "Drawer" }).click();
+    const drawer = page.getByRole("dialog", { name: "Drawer" });
+    await drawer.waitFor();
+    await drawer.getByRole("tab", { name: "Settings" }).click();
+    await page.keyboard.press("Escape");
+    await drawer.waitFor({ state: "hidden" });
+
+    await page.getByRole("button", { name: "Go to a file" }).click();
+    const finderInput = page.getByRole("combobox", { name: "File name" });
+    await finderInput.fill("notes.md");
+    await page.getByRole("option", { name: /notes\.md/ }).click();
+    const notesSheet = sheetIn(page, "notes.md");
+    await notesSheet.getByRole("heading", { name: "Reading" }).waitFor();
+    await expect
+      .poll(async () => (await loadedFonts()).some((font) => font.family === "Literata Variable"))
+      .toBe(true);
+
+    await openFromList(page, "cyrillic.txt");
+    await sheetIn(page, "cyrillic.txt").locator(".irudd-editor-line-text").first().waitFor();
+    await expect
+      .poll(async () =>
+        (await loadedFonts()).some(
+          (font) =>
+            font.family === "JetBrains Mono Variable" && font.unicodeRange.includes("U+400-45F"),
+        ),
+      )
+      .toBe(true);
+
+    const folderButton = page.getByTitle(/folder$/);
+    await folderButton.click();
+    const menu = page.getByRole("menu");
+    await menu.waitFor();
+    await folderButton.click();
+    await menu.waitFor({ state: "detached" });
+  } finally {
+    await app.close();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

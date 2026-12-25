@@ -37,6 +37,7 @@ import {
   firstViewOf,
   hasNoText,
   pathInFolder,
+  previewKindOf,
   uriInFolder,
 } from "../shared/file-names.ts";
 import { withinFilesWidth } from "../files/files-width.ts";
@@ -80,6 +81,7 @@ import {
   type Sheet,
 } from "../sheets/arrangement.ts";
 import { areasOfMarks } from "./mark-areas.ts";
+import { LazyFileTree, LazyPagePane, LazySheetViewChoice } from "./lazy-views.ts";
 
 const SAVE_AFTER_MS = 400;
 const MOST_STEPS_BACK = 50;
@@ -285,11 +287,16 @@ export class DeskWindow {
       ...(recovery === undefined || this.receivedRecoveryEvent ? {} : { recovery }),
     });
     this.tree.openFolder(folder);
+    const fileTreeLoaded =
+      folder && settings.filesOpen ? LazyFileTree.preload().catch(() => undefined) : undefined;
     this.glass.load(desk.arrangement?.drafts ?? [], desk.questions);
     const unnamed = buffers
       .map((buffer) => buffer.uri)
       .filter((uri) => uri.startsWith("untitled:"));
-    await this.restoreArrangement(desk.arrangement, activeUri, unnamed);
+    await Promise.all([
+      this.restoreArrangement(desk.arrangement, activeUri, unnamed),
+      fileTreeLoaded,
+    ]);
     this.state.patch({ isReady: true });
     this.restored();
     this.started.resolve();
@@ -992,6 +999,14 @@ export class DeskWindow {
       }),
     );
     const arrangement = restoredFrom(known, (uri) => !missing.has(uri), unnamed);
+    const initialUris =
+      askedUri !== undefined ? [...arrangement.shown, askedUri] : arrangement.shown;
+    if (initialUris.some((uri) => previewKindOf(uri) !== undefined)) {
+      await Promise.all([
+        LazyPagePane.preload().catch(() => undefined),
+        LazySheetViewChoice.preload().catch(() => undefined),
+      ]);
+    }
     this.earlier = [];
     this.currentUri = undefined;
     this.previousUri = undefined;

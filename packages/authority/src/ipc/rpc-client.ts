@@ -27,6 +27,18 @@ export class AuthorityUnavailableError extends Error {
 }
 
 const isKnownErrorCode = Schema.is(AuthorityErrorCodeSchema);
+const resultDecoders = new Map<AuthorityMethod, (input: unknown) => unknown>();
+
+function decoderFor<Method extends AuthorityMethod>(
+  method: Method,
+): (input: unknown) => AuthorityResult<Method> {
+  let decode = resultDecoders.get(method);
+  if (!decode) {
+    decode = Schema.decodeUnknownSync(AUTHORITY_API[method].result);
+    resultDecoders.set(method, decode);
+  }
+  return decode as (input: unknown) => AuthorityResult<Method>;
+}
 
 function toCallError(payload: unknown): Error {
   const { code, message = "Authority request failed." } = (payload ?? {}) as {
@@ -112,9 +124,8 @@ export class AuthorityIpcClient {
   ): Promise<AuthorityResult<Method>> {
     const {
       safeToRepeat,
-      result,
     }: AuthorityCall<AuthorityParams<Method>, AuthorityResult<Method>> = AUTHORITY_API[method];
-    const decodeResult = Schema.decodeUnknownSync(result);
+    const decodeResult = decoderFor(method);
     const hadExistingConnection = this.socket !== undefined && !this.socket.destroyed;
     try {
       return decodeResult(await this.sendRequest(method, params, options?.signal));

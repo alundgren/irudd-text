@@ -1,10 +1,18 @@
 import type { WindowAction, WindowOutcome, WindowRequest } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
-import { fileNameOf, hasNoText } from "../shared/file-names.ts";
+import { fileNameOf, hasNoText, previewKindOf } from "../shared/file-names.ts";
 import { boxAround, type TextGrid } from "../glass/mark-geometry.ts";
 import { MOST_SHOWN, sheetAt, stashOf } from "../sheets/arrangement.ts";
 import { leaveCloseUp, showCloseUp } from "./close-up.ts";
 import type { DeskWindow } from "./desk-window.ts";
+import {
+  LazyComposer,
+  LazyDrawer,
+  LazyFindBarContent,
+  LazyFinder,
+  LazyMarkLayer,
+  LazyPagePane,
+} from "./lazy-views.ts";
 
 const LONGEST_WAIT_FOR_DRAWING_MS = 4_000;
 const NOT_DRAWING =
@@ -55,9 +63,11 @@ function spanOf(
 
 async function show(desk: DeskWindow, { uri, at }: ActionOf<"show">): Promise<void> {
   if (hasNoText(uri)) {
-    await desk.openUri(uri);
+    await Promise.all([LazyPagePane.preload(), desk.openUri(uri)]);
   } else if (!sheetAt(desk.arrangement.get(), uri)) {
     throw new Error(`${uri} is not open. Open it with editor_open.`);
+  } else if (previewKindOf(uri) !== undefined) {
+    await LazyPagePane.preload();
   }
   if (at === undefined) {
     desk.goTo(uri);
@@ -129,9 +139,10 @@ function requireReceiver(desk: DeskWindow): void {
   }
 }
 
-function mark(desk: DeskWindow, { uri, words, ...lines }: ActionOf<"mark">): void {
+async function mark(desk: DeskWindow, { uri, words, ...lines }: ActionOf<"mark">): Promise<void> {
   requireReceiver(desk);
   const grid = requireText(desk, uri);
+  await Promise.all([LazyMarkLayer.preload(), LazyComposer.preload()]);
   desk.glass.finishDrawing({
     uri,
     space: "text",
@@ -167,8 +178,11 @@ type ActionRunners = {
 const RUNNERS: ActionRunners = {
   show,
   close,
-  change_view: (desk, { uri, view }) => {
+  change_view: async (desk, { uri, view }) => {
     requireSheet(desk, uri);
+    if (view !== "text") {
+      await LazyPagePane.preload();
+    }
     desk.changeView(uri, view);
   },
   share_window: shareWindow,
@@ -176,12 +190,13 @@ const RUNNERS: ActionRunners = {
   move_in_stash: moveInStash,
   undo_arranging: (desk) => desk.undoArranging(),
   stash,
-  close_up: (desk, { uri, zoom = 1, middle }) => {
+  close_up: async (desk, { uri, zoom = 1, middle }) => {
     if (uri === null) {
       leaveCloseUp(desk);
       return;
     }
     requireSheet(desk, uri);
+    await LazyPagePane.preload();
     showCloseUp(desk, uri);
     desk.stage.zoomCloseUpTo(zoom, middle);
   },
@@ -192,12 +207,13 @@ const RUNNERS: ActionRunners = {
     desk.surfaces.at(uri)?.select(span);
     desk.surfaces.at(uri)?.reveal(span.from);
   },
-  find: (desk, { uri, text }) => {
+  find: async (desk, { uri, text }) => {
     if (text === null) {
       desk.find.close();
       return;
     }
     requireText(desk, uri);
+    await LazyFindBarContent.preload();
     desk.goTo(uri);
     desk.find.open(uri);
     desk.find.look(text);
@@ -216,8 +232,18 @@ const RUNNERS: ActionRunners = {
     }
   },
   change_settings: (desk, { settings }) => desk.changeSettings(settings),
-  drawer: (desk, { page }) => desk.state.patch({ drawerPage: page ?? undefined }),
-  finder: (desk, { page }) => desk.state.patch({ finderPage: page ?? undefined }),
+  drawer: async (desk, { page }) => {
+    if (page !== null) {
+      await LazyDrawer.preload();
+    }
+    desk.state.patch({ drawerPage: page ?? undefined });
+  },
+  finder: async (desk, { page }) => {
+    if (page !== null) {
+      await LazyFinder.preload();
+    }
+    desk.state.patch({ finderPage: page ?? undefined });
+  },
 };
 
 function runAction<Kind extends WindowAction["kind"]>(

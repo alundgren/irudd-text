@@ -8,11 +8,7 @@ import { runWindowRequest } from "./app/window-requests.ts";
 import { menuActionForKeyChord } from "../shell-shortcuts.ts";
 import { IS_MAC } from "./shared/shortcut-text.ts";
 
-const FONTS_FILES_ARE_DRAWN_WITH = [
-  '14px "JetBrains Mono Variable"',
-  '14px "Archivo Variable"',
-  '16px "Literata Variable"',
-];
+const FONTS_FILES_ARE_DRAWN_WITH = ['14px "JetBrains Mono Variable"', '14px "Archivo Variable"'];
 
 function nextFrameDrawn(): Promise<void> {
   return new Promise((resolve) => {
@@ -54,6 +50,7 @@ async function start(): Promise<void> {
   } finally {
     await nextFrameDrawn();
     await window.iruddDesktop.revealWindow();
+    void import("./theme/fonts-extended.css").catch(() => undefined);
   }
 }
 

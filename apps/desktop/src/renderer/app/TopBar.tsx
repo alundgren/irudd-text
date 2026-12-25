@@ -1,15 +1,8 @@
 import { Button } from "@ui-sdk/react/button";
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
-import {
-  SegmentedControl,
-  SegmentedControlIndicator,
-  SegmentedControlItem,
-} from "@ui-sdk/react/segmented-control";
-import { useState, type ReactNode } from "react";
-import { lastNameIn } from "../shared/file-names.ts";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { describeAgents } from "../glass/agent-status.ts";
-import type { Tool } from "../glass/glass.ts";
-import { Icon, type IconName } from "../shared/Icon.tsx";
+import { lastNameIn } from "../shared/file-names.ts";
+import { Icon } from "../shared/Icon.tsx";
 import { IconButton } from "../shared/IconButton.tsx";
 import { shortcutText } from "../shared/shortcut-text.ts";
 import { stashOf } from "../sheets/arrangement.ts";
@@ -22,77 +15,66 @@ import {
   useGlass,
   useStage,
 } from "./desk-context.ts";
-
-const FOLDERS_IN_MENU = 8;
-
-const TOOLS: readonly (readonly [Tool, IconName, string])[] = [
-  ["cursor", "cursor", "Read and type"],
-  ["box", "box", "Mark a box"],
-  ["arrow", "arrow", "Draw an arrow"],
-  ["line", "line", "Draw freely"],
-  ["text", "text", "Write a note"],
-];
+import type { FolderMenuOpenRequest } from "./FolderMenuPopup.tsx";
+import { LazyFolderMenuPopup, LazyMarkTools } from "./lazy-views.ts";
 
 function FolderMenu(): ReactNode {
-  const desk = useDesk();
   const folder = useDeskState((state) => state.folder);
-  const recentFolders = useDeskState((state) => state.recentFolders);
-  const others = recentFolders
-    .filter((known) => known.folderId !== folder?.folderId)
-    .slice(0, FOLDERS_IN_MENU);
-  const runAction = (action: string): void => {
-    const chosen = others.find((known) => known.folderId === action);
-    if (chosen) {
-      void desk.openFolder(chosen);
-    } else if (action === "open-folder") {
-      void desk.openFolderDialog();
-    } else {
-      void desk.openFileDialog();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const wasOpenOnPointerDown = useRef(false);
+  const [openRequest, setOpenRequest] = useState<FolderMenuOpenRequest>();
+
+  const openMenu = (isKeyboard: boolean, event?: Event): void => {
+    if (trigger.current) {
+      setOpenRequest({ anchor: trigger.current, isKeyboard, event });
     }
   };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      openMenu(true, event.nativeEvent);
+    }
+  };
+
   return (
-    <Menu onAction={runAction}>
-      <MenuTrigger className="folder-button" title={folder?.rootPath}>
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        className="folder-button"
+        aria-haspopup="menu"
+        aria-expanded={openRequest !== undefined}
+        title={folder?.rootPath}
+        onPointerDown={() => {
+          wasOpenOnPointerDown.current = openRequest !== undefined;
+        }}
+        onClick={(event) => {
+          if (wasOpenOnPointerDown.current) {
+            wasOpenOnPointerDown.current = false;
+            return;
+          }
+          openMenu(event.detail === 0, event.nativeEvent);
+        }}
+        onKeyDown={onKeyDown}
+      >
         {folder ? lastNameIn(folder.rootPath) : "No folder"}
         <Icon name="next" />
-      </MenuTrigger>
-      <MenuContent className="menu">
-        {others.map((known) => (
-          <MenuItem key={known.folderId} value={known.folderId} title={known.rootPath}>
-            {lastNameIn(known.rootPath)}
-          </MenuItem>
-        ))}
-        {others.length > 0 && <MenuSeparator />}
-        <MenuItem value="open-folder">Open folder</MenuItem>
-        <MenuItem value="open-file">Open file</MenuItem>
-      </MenuContent>
-    </Menu>
+      </button>
+      {openRequest !== undefined && (
+        <LazyFolderMenuPopup.Component
+          request={openRequest}
+          onClose={() => setOpenRequest(undefined)}
+        />
+      )}
+    </>
   );
 }
 
-function MarkTools(): ReactNode {
-  const desk = useDesk();
-  const tool = useGlass((state) => state.tool);
+function MarkToolsSlot(): ReactNode {
   const hasSheets = useArrangement(({ sheets }) => sheets.length > 0);
   const canMark = useCanMark();
-  if (!hasSheets || !canMark) {
-    return null;
-  }
-  return (
-    <SegmentedControl
-      className="choice tools"
-      aria-label="Tool"
-      value={tool}
-      onValueChange={(next) => desk.chooseTool(next as Tool)}
-    >
-      <SegmentedControlIndicator className="choice-indicator" />
-      {TOOLS.map(([value, icon, name]) => (
-        <SegmentedControlItem key={value} value={value} aria-label={name} title={name}>
-          <Icon name={icon} />
-        </SegmentedControlItem>
-      ))}
-    </SegmentedControl>
-  );
+  return hasSheets && canMark ? <LazyMarkTools.Component /> : null;
 }
 
 function StashButton(): ReactNode {
@@ -185,7 +167,7 @@ export function TopBar(): ReactNode {
         />
       </div>
       <div className="bar-group bar-middle">
-        <MarkTools />
+        <MarkToolsSlot />
         <StashButton />
       </div>
       <div className="bar-group bar-end">
