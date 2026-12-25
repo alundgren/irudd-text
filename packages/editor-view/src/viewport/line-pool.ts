@@ -23,6 +23,29 @@ const TOKEN_CLASS_PREFIX = "irudd-tok-";
 
 const sharedRowPools = new WeakMap<Document, PooledRow[]>();
 const sharedSpanPools = new WeakMap<Document, HTMLSpanElement[]>();
+const cachedMonospaceAdvances = new WeakMap<Document, Map<string, number | undefined>>();
+const observedMonospaceFontDocs = new WeakSet<Document>();
+
+function watchMonospaceFonts(doc: Document): void {
+  if (observedMonospaceFontDocs.has(doc) || !doc.fonts) {
+    return;
+  }
+  observedMonospaceFontDocs.add(doc);
+  doc.fonts.addEventListener?.("loadingdone", () => {
+    cachedMonospaceAdvances.get(doc)?.clear();
+  });
+}
+
+function isMonospaceFontLoaded(doc: Document, font: string): boolean {
+  if (!doc.fonts || typeof doc.fonts.check !== "function") {
+    return true;
+  }
+  try {
+    return doc.fonts.check(font);
+  } catch {
+    return true;
+  }
+}
 
 function getSharedRowPool(doc: Document): PooledRow[] {
   let pool = sharedRowPools.get(doc);
@@ -190,29 +213,44 @@ function setTokenizedRowContent(
 
 function measureMonospaceAdvancePx(rowsLayer: HTMLElement, scale: number): number | undefined {
   const doc = rowsLayer.ownerDocument;
-  const probe = doc.createElement("span");
-  probe.style.position = "absolute";
-  probe.style.top = "0";
-  probe.style.left = "0";
-  probe.style.visibility = "hidden";
-  probe.style.whiteSpace = "pre";
-  probe.style.pointerEvents = "none";
-  probe.textContent = MONOSPACE_WIDE_PROBE;
-  rowsLayer.appendChild(probe);
-  const wideWidth = probe.getBoundingClientRect().width;
+  watchMonospaceFonts(doc);
+  const style = getComputedStyle(rowsLayer);
+  const font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  let byFont = cachedMonospaceAdvances.get(doc);
+  if (byFont?.has(font)) {
+    return byFont.get(font);
+  }
+  const wrapper = doc.createElement("div");
+  wrapper.style.position = "absolute";
+  wrapper.style.top = "0";
+  wrapper.style.left = "0";
+  wrapper.style.visibility = "hidden";
+  wrapper.style.whiteSpace = "pre";
+  wrapper.style.pointerEvents = "none";
+  const wideProbe = doc.createElement("span");
+  wideProbe.textContent = MONOSPACE_WIDE_PROBE;
+  const narrowProbe = doc.createElement("span");
+  narrowProbe.textContent = MONOSPACE_NARROW_PROBE;
+  wrapper.append(wideProbe, narrowProbe);
+  rowsLayer.appendChild(wrapper);
+  const wideWidth = wideProbe.getBoundingClientRect().width;
+  const narrowWidth = narrowProbe.getBoundingClientRect().width;
+  wrapper.remove();
   if (wideWidth <= 0) {
-    probe.remove();
     return undefined;
   }
-  probe.textContent = MONOSPACE_NARROW_PROBE;
-  const narrowWidth = probe.getBoundingClientRect().width;
-  probe.remove();
   const wideAdvance = wideWidth / (MONOSPACE_PROBE_COUNT * scale);
   const narrowAdvance = narrowWidth / (MONOSPACE_PROBE_COUNT * scale);
-  if (Math.abs(wideAdvance - narrowAdvance) > MONOSPACE_WIDTH_TOLERANCE_PX) {
-    return undefined;
+  const advance =
+    Math.abs(wideAdvance - narrowAdvance) > MONOSPACE_WIDTH_TOLERANCE_PX ? undefined : wideAdvance;
+  if (isMonospaceFontLoaded(doc, font)) {
+    if (!byFont) {
+      byFont = new Map();
+      cachedMonospaceAdvances.set(doc, byFont);
+    }
+    byFont.set(font, advance);
   }
-  return wideAdvance;
+  return advance;
 }
 
 export type RevealAlign = "nearest" | "center";
