@@ -27,6 +27,7 @@ export interface RegisterIpcHandlersOptions {
   readonly authority: Promise<RunningAuthority>;
   readonly previews: PreviewFiles;
   readonly getMainWindow: () => BrowserWindow | undefined;
+  readonly revealWindow: () => void;
   readonly assertShellSender: (event: IpcMainInvokeEvent) => void;
   readonly agentSetup: AgentSetup;
   readonly updates: AppUpdates;
@@ -54,6 +55,7 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
     authority,
     previews,
     getMainWindow,
+    revealWindow,
     assertShellSender,
     agentSetup,
     updates,
@@ -86,6 +88,7 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
   }
 
   const shellCalls: ShellCalls = {
+    revealWindow: () => Promise.resolve(revealWindow()),
     openFileDialog: async () => {
       const selected = await choosePath("openFile");
       return selected === undefined

@@ -14,6 +14,12 @@ const FONTS_FILES_ARE_DRAWN_WITH = [
   '16px "Literata Variable"',
 ];
 
+function nextFrameDrawn(): Promise<void> {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => setTimeout(resolve, 0));
+  });
+}
+
 async function start(): Promise<void> {
   const fontsLoaded = Promise.allSettled(
     FONTS_FILES_ARE_DRAWN_WITH.map((font) => document.fonts.load(font)),
@@ -43,7 +49,12 @@ async function start(): Promise<void> {
       <App />
     </DeskContext>,
   );
-  await desk.start(fontsLoaded);
+  try {
+    await desk.start(fontsLoaded);
+  } finally {
+    await nextFrameDrawn();
+    await window.iruddDesktop.revealWindow();
+  }
 }
 
 void start();

@@ -23,6 +23,7 @@ export function forwardAuthorityCalls(
 }
 
 export const SHELL_CALLS_THAT_CHOOSE_NOTHING: ShellCalls = {
+  revealWindow: () => Promise.resolve(),
   openFileDialog: () => Promise.resolve(null),
   openFolderDialog: () => Promise.resolve(null),
   saveUntitledFile: () => Promise.resolve(null),

@@ -134,4 +134,7 @@ blue is you, rust is the agent.
   asks, on the sheet itself.
 - **Everything has a name.** Every control can be found by its name, by people
   using a screen reader and by tests alike.
+- **The window starts out filling the screen,** with the system's own bars still
+  in view, and is seen only once its files are drawn. It never starts in macOS
+  full screen, which hides the other windows.
 - **Native window buttons share the top bar:** left on macOS, right on Windows.

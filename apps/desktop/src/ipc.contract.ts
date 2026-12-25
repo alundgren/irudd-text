@@ -147,6 +147,7 @@ export interface UpdateStatus {
 }
 
 export interface ShellCalls {
+  readonly revealWindow: () => Promise<void>;
   readonly openFileDialog: () => Promise<OpenFileResult | null>;
   readonly openFolderDialog: () => Promise<PersistedFolderRecord | null>;
   readonly saveUntitledFile: (params: {
@@ -166,6 +167,7 @@ export interface ShellCalls {
 }
 
 export const SHELL_CALL_CHANNELS = {
+  revealWindow: "irudd:shell:revealWindow",
   openFileDialog: "irudd:shell:openFileDialog",
   openFolderDialog: "irudd:shell:openFolderDialog",
   saveUntitledFile: "irudd:shell:saveUntitledFile",

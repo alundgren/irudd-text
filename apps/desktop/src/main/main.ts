@@ -32,6 +32,7 @@ import { PreviewFiles, registerPreviewScheme } from "./preview-protocol.ts";
 import { runShortcutsPressedInPreviews } from "./preview-shortcuts.ts";
 import { resolveRuntimeProfile } from "./runtime-profile.ts";
 import { installTextMenu } from "./text-menu.ts";
+import { openFilledOnceDrawn } from "./show-window.ts";
 import {
   createLockedMainWindow,
   createShellSenderGuard,
@@ -49,6 +50,7 @@ const RUNTIME_PROFILE = resolveRuntimeProfile({ isPackaged: app.isPackaged, env:
 const QUIT_SHUTDOWN_WAIT_MS = 2_000;
 
 let mainWindow: BrowserWindow | undefined;
+let revealWindow: (() => void) | undefined;
 let authorityStarting: Promise<AuthorityHost> | undefined;
 let isWindowToldOfChanges = false;
 let isWindowLoaded = false;
@@ -220,6 +222,7 @@ async function boot(): Promise<void> {
       await shutdownAndQuit(executable);
     },
     getMainWindow: () => mainWindow,
+    revealWindow: () => revealWindow?.(),
     assertShellSender: createShellSenderGuard({
       shellUrl: SHELL_URL,
       getMainWindow: () => mainWindow,
@@ -239,6 +242,9 @@ async function boot(): Promise<void> {
       mainWindow = undefined;
     },
   });
+  if (!headlessTest) {
+    revealWindow = openFilledOnceDrawn(mainWindow);
+  }
   installTextMenu(mainWindow, () => markMenus.areShown, sendMenuAction);
   runShortcutsPressedInPreviews(mainWindow, sendMenuAction);
   keepCallsOffTheNetwork(mainWindow.webContents);
