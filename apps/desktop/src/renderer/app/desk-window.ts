@@ -387,9 +387,20 @@ export class DeskWindow {
     const { folder } = this.state.get();
     if (folder) {
       const folderFiles = await this.bridge.listFolderFiles({ path: folder.rootPath });
-      if (this.state.get().folder?.folderId === folder.folderId) {
-        this.state.patch({ folderFiles });
+      const current = this.state.get();
+      if (current.folder?.folderId !== folder.folderId) {
+        return;
       }
+      const existing = current.folderFiles;
+      if (
+        existing &&
+        existing.truncated === folderFiles.truncated &&
+        existing.paths.length === folderFiles.paths.length &&
+        existing.paths.every((entry, index) => entry === folderFiles.paths[index])
+      ) {
+        return;
+      }
+      this.state.patch({ folderFiles });
     }
   }
 

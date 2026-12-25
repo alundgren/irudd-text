@@ -48,19 +48,49 @@ interface RipgrepMatch {
   };
 }
 
-function toBytes(value: RipgrepText): Buffer {
-  return "text" in value ? Buffer.from(value.text, "utf8") : Buffer.from(value.bytes, "base64");
+function toUtf8Text(value: RipgrepText): string {
+  return "text" in value ? value.text : Buffer.from(value.bytes, "base64").toString("utf8");
+}
+
+function isAsciiPrefix(text: string, byteLength: number): boolean {
+  if (byteLength > text.length) {
+    return false;
+  }
+  for (let index = 0; index < byteLength; index++) {
+    if (text.charCodeAt(index) >= 0x80) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function parseMatch(outputLine: string): RipgrepMatch["data"] | undefined {
+  if (!outputLine.startsWith('{"type":"match"')) {
+    return undefined;
+  }
   const message = JSON.parse(outputLine) as RipgrepMatch | { readonly type: "other" };
   return message.type === "match" ? message.data : undefined;
 }
 
 function toSearchMatch(uri: DocumentUri, match: RipgrepMatch["data"]): FolderSearchMatch {
-  const lineBytes = toBytes(match.lines);
-  const lineText = lineBytes.toString("utf8").replace(/\r?\n$/, "");
-  const matchIndex = lineBytes.subarray(0, match.submatches[0]?.start ?? 0).toString("utf8").length;
+  const byteStart = match.submatches[0]?.start ?? 0;
+  let lineText: string;
+  let matchIndex: number;
+  if ("text" in match.lines) {
+    const raw = match.lines.text;
+    lineText = raw.endsWith("\r\n")
+      ? raw.slice(0, -2)
+      : raw.endsWith("\n")
+        ? raw.slice(0, -1)
+        : raw;
+    matchIndex = isAsciiPrefix(lineText, byteStart)
+      ? byteStart
+      : Buffer.from(raw, "utf8").subarray(0, byteStart).toString("utf8").length;
+  } else {
+    const lineBytes = Buffer.from(match.lines.bytes, "base64");
+    lineText = lineBytes.toString("utf8").replace(/\r?\n$/, "");
+    matchIndex = lineBytes.subarray(0, byteStart).toString("utf8").length;
+  }
   return {
     uri,
     line: match.line_number,
@@ -218,7 +248,7 @@ export const searchFolder = Effect.fnUntraced(function* (
           if (!match) {
             return "continue";
           }
-          const uri = uriOf(toBytes(match.path).toString("utf8"));
+          const uri = uriOf(toUtf8Text(match.path));
           return unsavedUris.has(uri) ? "continue" : collect(toSearchMatch(uri, match));
         },
       }).pipe(
