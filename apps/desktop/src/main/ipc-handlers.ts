@@ -1,5 +1,9 @@
 import * as Schema from "effect/Schema";
-import { DocumentUriSchema, type AuthorityIpcClient } from "@irudd-text/authority";
+import {
+  DocumentUriSchema,
+  PictureMaxWidthSchema,
+  type AuthorityIpcClient,
+} from "@irudd-text/authority";
 import {
   MessageChannelMain,
   dialog,
@@ -11,7 +15,7 @@ import {
 import type { AuthorityHost } from "./authority-host.ts";
 import { createAuthorityPortRequestHandler } from "./authority-port-broker.ts";
 import type { AppUpdates } from "./installation/updates.ts";
-import type { MarkPictures } from "./mark-pictures.ts";
+import { MAX_PICTURES_AT_ONCE, type MarkPictures } from "./mark-pictures.ts";
 import type { PreviewFiles } from "./preview-protocol.ts";
 import {
   AUTHORITY_PORT_REQUEST_CHANNEL,
@@ -42,16 +46,19 @@ type MainShellCalls = Omit<ShellCalls, "cancelAuthorityCall">;
 const LINK_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 const decodeUriParams = Schema.decodeUnknownSync(Schema.Struct({ uri: DocumentUriSchema }));
 const decodeLinkParams = Schema.decodeUnknownSync(Schema.Struct({ url: Schema.String }));
-const decodePictureParams = Schema.decodeUnknownSync(
+export const decodePictureParams = Schema.decodeUnknownSync(
   Schema.Struct({
-    areas: Schema.Array(
-      Schema.Struct({
-        x: Schema.Finite,
-        y: Schema.Finite,
-        width: Schema.Finite,
-        height: Schema.Finite,
-      }),
+    areas: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          x: Schema.Finite,
+          y: Schema.Finite,
+          width: Schema.Finite,
+          height: Schema.Finite,
+        }),
+      ).check(Schema.isMaxLength(MAX_PICTURES_AT_ONCE)),
     ),
+    maxWidth: Schema.optional(PictureMaxWidthSchema),
   }),
 );
 
@@ -119,7 +126,8 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
     },
     takePictures: async (params) => {
       const { pictures } = await authority;
-      return pictures.take(decodePictureParams(params).areas);
+      const { areas, maxWidth } = decodePictureParams(params);
+      return pictures.take(areas, { maxWidth });
     },
     getPreviewUrl: (params) => previews.urlFor(decodeUriParams(params).uri),
     openLink: async (params) => {

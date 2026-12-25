@@ -155,7 +155,8 @@ export interface ShellCalls {
     readonly uri: DocumentUri;
   }) => Promise<OpenFileResult | null>;
   readonly takePictures: (params: {
-    readonly areas: readonly PictureArea[];
+    readonly areas?: readonly PictureArea[] | undefined;
+    readonly maxWidth?: number | undefined;
   }) => Promise<readonly string[]>;
   readonly getPreviewUrl: (params: { readonly uri: DocumentUri }) => Promise<string | null>;
   readonly openLink: (params: { readonly url: string }) => Promise<void>;

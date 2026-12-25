@@ -22,7 +22,7 @@ import { FramePage } from "./FramePage.tsx";
 import type { PageLinks } from "./InlineContent.tsx";
 import { MarkdownPage } from "./MarkdownPage.tsx";
 import { isLinkToFile, whereLinkGoes } from "./links.ts";
-import { usePreviewUrl } from "./use-preview-url.ts";
+import { usePreviewUrl, usePreviewUrlState } from "./use-preview-url.ts";
 import { useTextAfterPaint } from "./use-text-after-paint.ts";
 
 type PlaceMark = (mark: Mark) => PlacedMark | undefined;
@@ -269,28 +269,49 @@ function MarkdownPane({ uri }: { readonly uri: DocumentUri }): ReactNode {
 }
 
 function PicturePane({ uri }: { readonly uri: DocumentUri }): ReactNode {
-  const url = usePreviewUrl(uri);
+  const { url, isResolving } = usePreviewUrlState(uri);
+  const [loadedUrl, setLoadedUrl] = useState<string>();
   const picture = useRef<HTMLImageElement>(null);
   const { scroller, content, width, place } = useScrolledPane(uri, picture);
   const { stage } = useDesk();
+  const isPictureLoading = isResolving || (url !== undefined && loadedUrl !== url);
+
+  useEffect(() => {
+    if (url !== undefined && picture.current?.complete) {
+      setLoadedUrl(url);
+    }
+  }, [url]);
+
   return (
     <div
       ref={scroller}
       className="page-pane picture-pane"
       data-pane="page"
+      data-frame-loading={isPictureLoading || undefined}
       data-scrolls
       data-grab
       tabIndex={0}
     >
       <div ref={content} className="page-content">
-        {url && (
+        {url !== undefined && (
           <img
+            key={url}
             ref={picture}
             className="picture"
             src={url}
             alt={fileNameOf(uri)}
             draggable={false}
-            onLoad={() => stage.wake()}
+            onLoad={(event) => {
+              if (event.currentTarget === picture.current) {
+                setLoadedUrl(url);
+                stage.wake();
+              }
+            }}
+            onError={(event) => {
+              if (event.currentTarget === picture.current) {
+                setLoadedUrl(url);
+              }
+            }}
           />
         )}
         <MarkLayer uri={uri} space="page" width={width} place={place} />

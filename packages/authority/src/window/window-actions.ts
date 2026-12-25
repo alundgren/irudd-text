@@ -8,6 +8,28 @@ import {
 
 const onSheet = { uri: DocumentUriSchema };
 
+export const MIN_PICTURE_MAX_WIDTH = 100;
+export const DEFAULT_PICTURE_MAX_WIDTH = 1_600;
+export const MAX_PICTURE_MAX_WIDTH = 3_840;
+
+export const PictureRegionSchema = Schema.Literals([
+  "window",
+  "sheet",
+  "editor",
+  "preview",
+  "file_list",
+]);
+
+export const PictureMaxWidthSchema = Schema.Int.check(
+  Schema.isBetween({ minimum: MIN_PICTURE_MAX_WIDTH, maximum: MAX_PICTURE_MAX_WIDTH }),
+);
+
+export const WindowPictureOptionsSchema = Schema.Struct({
+  region: Schema.optional(PictureRegionSchema),
+  uri: Schema.optional(DocumentUriSchema),
+  maxWidth: Schema.optional(PictureMaxWidthSchema),
+});
+
 export const DrawerPageSchema = Schema.Literals([
   "agent",
   "unsaved",
@@ -102,7 +124,10 @@ const PlaceInFileListSchema = Schema.Struct({
 const WindowRequestSchema = Schema.Union([
   WindowActionSchema,
   Schema.Struct({ kind: Schema.Literal("show_in_file_list"), place: PlaceInFileListSchema }),
-  Schema.Struct({ kind: Schema.Literal("take_picture") }),
+  Schema.Struct({
+    kind: Schema.Literal("take_picture"),
+    ...WindowPictureOptionsSchema.fields,
+  }),
 ]);
 
 export const WindowOutcomeSchema = Schema.Struct({
@@ -112,7 +137,9 @@ export const WindowOutcomeSchema = Schema.Struct({
 
 export type DrawerPage = typeof DrawerPageSchema.Type;
 export type FinderPage = typeof FinderPageSchema.Type;
+export type PictureRegion = typeof PictureRegionSchema.Type;
 export type PlaceInFileList = typeof PlaceInFileListSchema.Type;
 export type WindowAction = typeof WindowActionSchema.Type;
-export type WindowRequest = typeof WindowRequestSchema.Type;
 export type WindowOutcome = typeof WindowOutcomeSchema.Type;
+export type WindowPictureOptions = typeof WindowPictureOptionsSchema.Type;
+export type WindowRequest = typeof WindowRequestSchema.Type;
