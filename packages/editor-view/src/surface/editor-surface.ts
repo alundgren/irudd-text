@@ -103,8 +103,8 @@ export class EditorSurface {
       onCompositionChange: (range) => {
         this.compositionRange = range;
       },
-      onSyncNeeded: (forceEditContextSync, reportViewportNow) => {
-        this.renderAndSync(forceEditContextSync, reportViewportNow);
+      onSyncNeeded: (forceEditContextSync, reportViewportNow, deferBoundsUpdate) => {
+        this.renderAndSync(forceEditContextSync, reportViewportNow, false, deferBoundsUpdate);
       },
     });
 
@@ -491,6 +491,7 @@ export class EditorSurface {
     forceEditContextSync: boolean,
     reportViewportNow: boolean,
     keepBlink = false,
+    deferBoundsUpdate = false,
   ): void {
     if (this.batchDepth > 0) {
       if (this.batchedRender) {
@@ -519,6 +520,7 @@ export class EditorSurface {
       this.renderer.lastMeasuredCaretRect,
       this.renderer.cachedControlBounds,
       keepBlink,
+      deferBoundsUpdate,
     );
     this.emitSelectionIfChanged();
     this.scheduleViewportReport(reportViewportNow);

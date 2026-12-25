@@ -10,13 +10,34 @@ import { computeVisibleLineRange, type VisibleLineRange } from "./visible-range.
 
 const CURRENT_LINE_ATTRIBUTE = "data-current-line";
 const CARET_BLINK_INTERVAL_MS = 550;
-const CARET_BLINK_SLOP_MS = 5;
 const ROW_REORDER_SETTLE_MS = 150;
 const ONLY_PRINTABLE_ASCII = /^[\x20-\x7e]*$/;
 const SCALE_EPSILON = 0.001;
 const MONOSPACE_WIDTH_TOLERANCE_PX = 0.05;
 const MAX_POOLED_TOKEN_SPANS = 512;
+const MAX_SHARED_POOLED_ROWS = 64;
 const TOKEN_CLASS_PREFIX = "irudd-tok-";
+
+const sharedRowPools = new WeakMap<Document, PooledRow[]>();
+const sharedSpanPools = new WeakMap<Document, HTMLSpanElement[]>();
+
+function getSharedRowPool(doc: Document): PooledRow[] {
+  let pool = sharedRowPools.get(doc);
+  if (!pool) {
+    pool = [];
+    sharedRowPools.set(doc, pool);
+  }
+  return pool;
+}
+
+function getSharedSpanPool(doc: Document): HTMLSpanElement[] {
+  let pool = sharedSpanPools.get(doc);
+  if (!pool) {
+    pool = [];
+    sharedSpanPools.set(doc, pool);
+  }
+  return pool;
+}
 
 interface PooledRow {
   readonly container: HTMLDivElement;
@@ -235,7 +256,8 @@ export class PooledLineRenderer {
   private pictureResolution: number | undefined;
   private lineHeight: number;
   private readonly pool: PooledRow[] = [];
-  private readonly spanPool: HTMLSpanElement[] = [];
+  private readonly spanPool: HTMLSpanElement[];
+  private readonly sharedRowPool: PooledRow[];
   private readonly activeByLine = new Map<number, PooledRow>();
   private lastRenderedText: Text | undefined;
   private lastRenderedSyntax: SyntaxLines | undefined;
@@ -246,8 +268,8 @@ export class PooledLineRenderer {
   private lastCaretRect: DOMRect | undefined;
   private geometry: CachedGeometry | undefined;
   private destroyed = false;
-  private caretBlinkTimer: ReturnType<typeof setTimeout> | undefined;
-  private caretNextBlinkAt = 0;
+  private caretBlinkTimer: ReturnType<typeof setInterval> | undefined;
+  private caretBlinkHoldUntil = 0;
   private caretBlinkVisible = true;
   private caretShown = false;
   private rowReorderTimer: ReturnType<typeof setTimeout> | undefined;
@@ -264,6 +286,8 @@ export class PooledLineRenderer {
   constructor(host: HTMLElement, lineHeight: number) {
     this.host = host;
     this.lineHeight = lineHeight;
+    this.spanPool = getSharedSpanPool(host.ownerDocument);
+    this.sharedRowPool = getSharedRowPool(host.ownerDocument);
 
     this.spacer = document.createElement("div");
     this.spacer.className = "irudd-editor-spacer";
@@ -661,12 +685,34 @@ export class PooledLineRenderer {
     }
     this.picture.hide();
     this.painter.clear();
-    this.spanPool.length = 0;
+    for (const row of this.pool) {
+      row.container.remove();
+      if (this.sharedRowPool.length < MAX_SHARED_POOLED_ROWS) {
+        row.container.removeAttribute(CURRENT_LINE_ATTRIBUTE);
+        row.container.style.display = "none";
+        row.lineNumber = -1;
+        row.visible = false;
+        row.lastText = "";
+        row.lastTokens = undefined;
+        setPlainRowText(row.content, "", this.spanPool);
+        this.sharedRowPool.push(row);
+      }
+    }
+    this.pool.length = 0;
+    this.activeByLine.clear();
     this.spacer.remove();
   }
 
   private ensurePoolSize(needed: number): void {
     while (this.pool.length < needed) {
+      const reused = this.sharedRowPool.pop();
+      if (reused) {
+        reused.container.style.height = `${this.lineHeight}px`;
+        reused.container.style.lineHeight = `${this.lineHeight}px`;
+        this.rowsLayer.appendChild(reused.container);
+        this.pool.push(reused);
+        continue;
+      }
       const container = document.createElement("div");
       container.className = "irudd-editor-row";
       container.style.position = "absolute";
@@ -932,33 +978,25 @@ export class PooledLineRenderer {
       this.stopCaretBlink();
       return;
     }
-    this.caretNextBlinkAt = performance.now() + CARET_BLINK_INTERVAL_MS;
+    this.caretBlinkHoldUntil = performance.now() + CARET_BLINK_INTERVAL_MS;
     if (this.caretBlinkTimer === undefined) {
-      this.scheduleCaretBlink(CARET_BLINK_INTERVAL_MS);
+      this.caretBlinkTimer = setInterval(() => {
+        if (this.destroyed || !this.caretShown) {
+          this.stopCaretBlink();
+          return;
+        }
+        if (performance.now() < this.caretBlinkHoldUntil) {
+          return;
+        }
+        this.caretBlinkVisible = !this.caretBlinkVisible;
+        this.caretElement.style.opacity = this.caretBlinkVisible ? "1" : "0";
+      }, CARET_BLINK_INTERVAL_MS);
     }
-  }
-
-  private scheduleCaretBlink(delayMs: number): void {
-    this.caretBlinkTimer = setTimeout(() => {
-      this.caretBlinkTimer = undefined;
-      if (this.destroyed || !this.caretShown) {
-        return;
-      }
-      const remaining = this.caretNextBlinkAt - performance.now();
-      if (remaining > CARET_BLINK_SLOP_MS) {
-        this.scheduleCaretBlink(remaining);
-        return;
-      }
-      this.caretBlinkVisible = !this.caretBlinkVisible;
-      this.caretElement.style.opacity = this.caretBlinkVisible ? "1" : "0";
-      this.caretNextBlinkAt = performance.now() + CARET_BLINK_INTERVAL_MS;
-      this.scheduleCaretBlink(CARET_BLINK_INTERVAL_MS);
-    }, delayMs);
   }
 
   private stopCaretBlink(): void {
     if (this.caretBlinkTimer !== undefined) {
-      clearTimeout(this.caretBlinkTimer);
+      clearInterval(this.caretBlinkTimer);
       this.caretBlinkTimer = undefined;
     }
   }

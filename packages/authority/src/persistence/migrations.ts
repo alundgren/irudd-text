@@ -24,7 +24,7 @@ export const MIGRATIONS: readonly string[] = [
     rev INTEGER NOT NULL,
     changes TEXT NOT NULL,
     PRIMARY KEY (uri, rev)
-  );
+  ) WITHOUT ROWID;
   `,
   `
   CREATE TABLE IF NOT EXISTS window_state (

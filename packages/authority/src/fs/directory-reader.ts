@@ -20,6 +20,8 @@ const MAX_PAGE_ENTRIES = 50_000;
 const MAX_PAGE_CHARACTERS = 4_000_000;
 const SYMLINK_STAT_CONCURRENCY = 16;
 
+const SIMPLE_URI_SEGMENT = /^[A-Za-z0-9._~-]+$/;
+
 const NAME_COLLATOR = new Intl.Collator(undefined, {
   numeric: true,
   sensitivity: "base",
@@ -91,8 +93,20 @@ function classifyDirent(dirent: {
   return { kind: "other", isSymlink: false };
 }
 
-function positionOf(entry: ListedEntry): ListingPosition {
-  return { isDirectory: entry.kind === "directory", name: entry.name };
+function compareListedEntries(left: ListedEntry, right: ListedEntry): number {
+  const leftIsDir = left.kind === "directory";
+  const rightIsDir = right.kind === "directory";
+  if (leftIsDir !== rightIsDir) {
+    return leftIsDir ? -1 : 1;
+  }
+  const naturalOrder = NAME_COLLATOR.compare(left.name, right.name);
+  if (naturalOrder !== 0) {
+    return naturalOrder;
+  }
+  if (left.name === right.name) {
+    return 0;
+  }
+  return left.name < right.name ? -1 : 1;
 }
 
 function comparePositions(left: ListingPosition, right: ListingPosition): number {
@@ -107,6 +121,10 @@ function comparePositions(left: ListingPosition, right: ListingPosition): number
     return 0;
   }
   return left.name < right.name ? -1 : 1;
+}
+
+function positionOf(entry: ListedEntry): ListingPosition {
+  return { isDirectory: entry.kind === "directory", name: entry.name };
 }
 
 function firstIndexAfter(entries: readonly ListedEntry[], position: ListingPosition): number {
@@ -207,16 +225,23 @@ const listDirectory = Effect.fnUntraced(function* (
         { concurrency: SYMLINK_STAT_CONCURRENCY },
       )
     : scanned;
-  entries.sort((left, right) => comparePositions(positionOf(left), positionOf(right)));
+  entries.sort(compareListedEntries);
   return { id: crypto.randomUUID(), rootPath, entries };
 });
 
-function toDirectoryEntry(rootPath: string, listed: ListedEntry): DirectoryEntry {
+function toDirectoryEntry(
+  rootPath: string,
+  rootUriPrefix: string,
+  listed: ListedEntry,
+): DirectoryEntry {
   const entryPath = path.join(rootPath, listed.name);
+  const uri = SIMPLE_URI_SEGMENT.test(listed.name)
+    ? (`${rootUriPrefix}${listed.name}` as DocumentUri)
+    : (pathToFileURL(entryPath).href as DocumentUri);
   return {
     name: listed.name,
     path: entryPath,
-    uri: pathToFileURL(entryPath).href as DocumentUri,
+    uri,
     kind: listed.kind,
     isSymlink: listed.isSymlink,
   };
@@ -224,13 +249,16 @@ function toDirectoryEntry(rootPath: string, listed: ListedEntry): DirectoryEntry
 
 function takePage(
   listing: DirectoryListing,
+  rootUri: DocumentUri,
   startIndex: number,
   limit: number,
 ): readonly DirectoryEntry[] {
   const page: DirectoryEntry[] = [];
+  const rootUriPrefix = rootUri.endsWith("/") ? rootUri : `${rootUri}/`;
+  const endIndex = Math.min(listing.entries.length, startIndex + limit);
   let characters = 0;
-  for (const listed of listing.entries.slice(startIndex, startIndex + limit)) {
-    const entry = toDirectoryEntry(listing.rootPath, listed);
+  for (let index = startIndex; index < endIndex; index++) {
+    const entry = toDirectoryEntry(listing.rootPath, rootUriPrefix, listing.entries[index]!);
     characters += entry.name.length + entry.path.length + entry.uri.length;
     if (page.length > 0 && characters > MAX_PAGE_CHARACTERS) {
       break;
@@ -263,7 +291,7 @@ export class DirectoryReader {
     const listing = kept ?? (yield* listDirectory(rootPath));
 
     const startIndex = cursor ? firstIndexAfter(listing.entries, cursor) : 0;
-    const entries = takePage(listing, startIndex, limit);
+    const entries = takePage(listing, rootUri, startIndex, limit);
     const lastEntry = listing.entries[startIndex + entries.length - 1];
     const hasMore = startIndex + entries.length < listing.entries.length;
     const page = {

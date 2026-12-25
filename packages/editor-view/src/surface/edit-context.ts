@@ -48,6 +48,8 @@ export interface CompositionRange {
   readonly to: number;
 }
 
+const BOUNDS_SYNC_DEBOUNCE_MS = 50;
+
 export interface EditContextBindingOptions {
   readonly host: HTMLElement;
   readonly boundsHost?: HTMLElement | undefined;
@@ -55,7 +57,11 @@ export interface EditContextBindingOptions {
   readonly renderer: PooledLineRenderer;
   readonly defaultLineHeight: number;
   readonly onCompositionChange: (range: CompositionRange | undefined) => void;
-  readonly onSyncNeeded: (forceEditContextSync: boolean, reportViewportNow: boolean) => void;
+  readonly onSyncNeeded: (
+    forceEditContextSync: boolean,
+    reportViewportNow: boolean,
+    deferBoundsUpdate?: boolean,
+  ) => void;
 }
 
 function sameRect(left: DOMRect | undefined, right: DOMRect): boolean {
@@ -78,11 +84,13 @@ export class EditContextBinding {
   private readonly onSyncNeeded: (
     forceEditContextSync: boolean,
     reportViewportNow: boolean,
+    deferBoundsUpdate?: boolean,
   ) => void;
   private readonly editContext: EditContextLike | undefined;
   private editWindow: EditContextWindow;
   private lastControlBounds: DOMRect | undefined;
   private lastSelectionBounds: DOMRect | undefined;
+  private boundsSyncTimer: ReturnType<typeof setTimeout> | undefined;
   private cleanupListeners: (() => void) | undefined;
 
   constructor(options: EditContextBindingOptions) {
@@ -126,6 +134,7 @@ export class EditContextBinding {
     measuredCaretRect?: DOMRect,
     cachedControlBounds?: DOMRect,
     skipBoundsUpdate = false,
+    deferBoundsUpdate = false,
   ): void {
     if (!this.editContext || this.controller.isComposing) {
       return;
@@ -147,7 +156,29 @@ export class EditContextBinding {
     if (skipBoundsUpdate) {
       return;
     }
+    if (deferBoundsUpdate) {
+      this.scheduleBoundsSync();
+      return;
+    }
+    this.clearBoundsSyncTimer();
     this.syncBounds(measuredCaretRect, cachedControlBounds);
+  }
+
+  private scheduleBoundsSync(): void {
+    this.clearBoundsSyncTimer();
+    this.boundsSyncTimer = setTimeout(() => {
+      this.boundsSyncTimer = undefined;
+      if (!this.controller.isComposing) {
+        this.syncBounds(this.renderer.lastMeasuredCaretRect, this.renderer.cachedControlBounds);
+      }
+    }, BOUNDS_SYNC_DEBOUNCE_MS);
+  }
+
+  private clearBoundsSyncTimer(): void {
+    if (this.boundsSyncTimer !== undefined) {
+      clearTimeout(this.boundsSyncTimer);
+      this.boundsSyncTimer = undefined;
+    }
   }
 
   private syncBounds(measuredCaretRect?: DOMRect, cachedControlBounds?: DOMRect): void {
@@ -169,6 +200,7 @@ export class EditContextBinding {
   }
 
   destroy(): void {
+    this.clearBoundsSyncTimer();
     this.cleanupListeners?.();
     this.cleanupListeners = undefined;
     if (this.controller.isComposing) {
@@ -227,10 +259,11 @@ export class EditContextBinding {
         });
       }
       this.renderer.ensureOffsetVisible(this.controller.text, this.controller.selection.head);
-      this.onSyncNeeded(false, false);
+      this.onSyncNeeded(false, false, !this.controller.isComposing);
     };
 
     const onCompositionStart = (): void => {
+      this.clearBoundsSyncTimer();
       this.syncBounds(this.renderer.lastMeasuredCaretRect, this.renderer.cachedControlBounds);
       this.controller.beginComposition();
       const head = this.controller.selection.head;

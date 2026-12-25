@@ -1,8 +1,8 @@
 import { SLIDING, easeTowards, springTowards, still } from "./motion.ts";
 import { HEADER_HEIGHT, type SheetSize } from "./window-layout.ts";
 
-const NEAR = 0.2;
-const NEAR_ZOOM = 0.0004;
+const NEAR = 0.5;
+const NEAR_ZOOM = 0.001;
 const NEAR_TILT = 0.02;
 
 export interface Stance extends SheetSize {

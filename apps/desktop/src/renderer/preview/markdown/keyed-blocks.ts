@@ -91,6 +91,9 @@ export function keyBlocks(
       : index < previous.length - after
         ? previous[index]
         : undefined;
+    if (isAfter && old && old.block.line === block.line && old.block.endLine === block.endLine) {
+      return old;
+    }
     return old?.block.kind === block.kind
       ? { key: old.key, block: reuseParts(old.block, block) }
       : { key: freshKey++, block };
