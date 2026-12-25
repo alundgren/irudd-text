@@ -1,7 +1,7 @@
 import type { SelectionRange, Text } from "@irudd-text/core";
 
-const DEFAULT_PADDING_LINES = 4;
-const RECENTER_MARGIN_LINES = 1;
+const DEFAULT_PADDING_LINES = 6;
+const RECENTER_MARGIN_LINES = 8;
 
 export interface EditContextWindow {
   readonly startLine: number;
@@ -50,10 +50,14 @@ export function shouldRecenterWindow(
   if (clampedHead < current.startOffset || clampedHead > current.endOffset) {
     return true;
   }
-  if (current.startLine > 1 && headLine - current.startLine < RECENTER_MARGIN_LINES) {
+  const margin = Math.min(
+    RECENTER_MARGIN_LINES,
+    Math.max(1, Math.floor((current.endLine - current.startLine) / 4)),
+  );
+  if (current.startLine > 1 && headLine - current.startLine < margin) {
     return true;
   }
-  if (current.endLine < text.lines && current.endLine - headLine < RECENTER_MARGIN_LINES) {
+  if (current.endLine < text.lines && current.endLine - headLine < margin) {
     return true;
   }
   return false;

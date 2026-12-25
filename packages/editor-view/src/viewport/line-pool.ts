@@ -10,6 +10,7 @@ import { computeVisibleLineRange, type VisibleLineRange } from "./visible-range.
 
 const CURRENT_LINE_ATTRIBUTE = "data-current-line";
 const CARET_BLINK_INTERVAL_MS = 550;
+const CARET_BLINK_SLOP_MS = 5;
 const ROW_REORDER_SETTLE_MS = 150;
 const ONLY_PRINTABLE_ASCII = /^[\x20-\x7e]*$/;
 const SCALE_EPSILON = 0.001;
@@ -245,7 +246,8 @@ export class PooledLineRenderer {
   private lastCaretRect: DOMRect | undefined;
   private geometry: CachedGeometry | undefined;
   private destroyed = false;
-  private caretBlinkTimer: ReturnType<typeof setInterval> | undefined;
+  private caretBlinkTimer: ReturnType<typeof setTimeout> | undefined;
+  private caretNextBlinkAt = 0;
   private caretBlinkVisible = true;
   private caretShown = false;
   private rowReorderTimer: ReturnType<typeof setTimeout> | undefined;
@@ -675,6 +677,7 @@ export class PooledLineRenderer {
       container.style.lineHeight = `${this.lineHeight}px`;
       container.style.display = "none";
       container.style.whiteSpace = "pre";
+      container.style.contain = "style";
 
       const gutter = document.createElement("span");
       gutter.className = "irudd-editor-gutter";
@@ -921,21 +924,41 @@ export class PooledLineRenderer {
   }
 
   private resetCaretBlink(): void {
-    this.stopCaretBlink();
-    this.caretBlinkVisible = true;
-    this.caretElement.style.opacity = "1";
+    if (!this.caretBlinkVisible) {
+      this.caretBlinkVisible = true;
+      this.caretElement.style.opacity = "1";
+    }
     if (prefersReducedMotion()) {
+      this.stopCaretBlink();
       return;
     }
-    this.caretBlinkTimer = setInterval(() => {
+    this.caretNextBlinkAt = performance.now() + CARET_BLINK_INTERVAL_MS;
+    if (this.caretBlinkTimer === undefined) {
+      this.scheduleCaretBlink(CARET_BLINK_INTERVAL_MS);
+    }
+  }
+
+  private scheduleCaretBlink(delayMs: number): void {
+    this.caretBlinkTimer = setTimeout(() => {
+      this.caretBlinkTimer = undefined;
+      if (this.destroyed || !this.caretShown) {
+        return;
+      }
+      const remaining = this.caretNextBlinkAt - performance.now();
+      if (remaining > CARET_BLINK_SLOP_MS) {
+        this.scheduleCaretBlink(remaining);
+        return;
+      }
       this.caretBlinkVisible = !this.caretBlinkVisible;
       this.caretElement.style.opacity = this.caretBlinkVisible ? "1" : "0";
-    }, CARET_BLINK_INTERVAL_MS);
+      this.caretNextBlinkAt = performance.now() + CARET_BLINK_INTERVAL_MS;
+      this.scheduleCaretBlink(CARET_BLINK_INTERVAL_MS);
+    }, delayMs);
   }
 
   private stopCaretBlink(): void {
     if (this.caretBlinkTimer !== undefined) {
-      clearInterval(this.caretBlinkTimer);
+      clearTimeout(this.caretBlinkTimer);
       this.caretBlinkTimer = undefined;
     }
   }

@@ -30,6 +30,36 @@ export interface OptimisticReplica {
   readonly selection: SelectionRange;
 }
 
+function hasPendingEdit(pending: readonly PendingReplicaItem[]): boolean {
+  return pending.some((item) => item.kind === "edit");
+}
+
+function sameChangeSet(left: ChangeSet, right: ChangeSet): boolean {
+  if (left === right) {
+    return true;
+  }
+  if (left.baseLength !== right.baseLength || left.newLength !== right.newLength) {
+    return false;
+  }
+  const leftChanges = left.toChanges();
+  const rightChanges = right.toChanges();
+  if (leftChanges.length !== rightChanges.length) {
+    return false;
+  }
+  for (let index = 0; index < leftChanges.length; index++) {
+    const leftChange = leftChanges[index]!;
+    const rightChange = rightChanges[index]!;
+    if (
+      leftChange.from !== rightChange.from ||
+      leftChange.to !== rightChange.to ||
+      leftChange.insert !== rightChange.insert
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function applyPendingEdits(text: Text, pending: readonly PendingReplicaItem[]): Text {
   let result = text;
   for (const item of pending) {
@@ -179,13 +209,19 @@ export function reconcileCommit(
     );
   }
 
-  const nextBaseText = replica.baseText.apply(commit.changeSet);
   if (
     replica.inFlight !== undefined &&
     commit.clientEditId !== undefined &&
     replica.inFlight.clientEditId === commit.clientEditId
   ) {
-    const nextDisplay = applyPendingEdits(nextBaseText, replica.pending);
+    const matchesInFlight = sameChangeSet(replica.inFlight.changeSet, commit.changeSet);
+    const nextBaseText =
+      matchesInFlight && !hasPendingEdit(replica.pending)
+        ? replica.displayText
+        : replica.baseText.apply(commit.changeSet);
+    const nextDisplay = matchesInFlight
+      ? replica.displayText
+      : applyPendingEdits(nextBaseText, replica.pending);
     return {
       replica: {
         baseRev: commit.rev,
@@ -198,6 +234,8 @@ export function reconcileCommit(
       displayChange: undefined,
     };
   }
+
+  const nextBaseText = replica.baseText.apply(commit.changeSet);
 
   let incoming = commit.changeSet;
   let nextInFlight = replica.inFlight;
