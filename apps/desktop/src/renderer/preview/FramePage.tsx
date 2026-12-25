@@ -19,7 +19,7 @@ import { type Pane } from "../glass/panes.ts";
 import { drawnScaleOf } from "@irudd-text/editor-view";
 import type { Box } from "../sheets/window-layout.ts";
 import type { WheelStep } from "../sheets/wheel-steps.ts";
-import { usePreviewUrl } from "./use-preview-url.ts";
+import { usePreviewUrlState } from "./use-preview-url.ts";
 
 const DESCRIBE_WITHIN_MS = 250;
 const MOST_ZOOM_PIXELS = 240;
@@ -108,7 +108,9 @@ function usePathsOfMarks(uri: DocumentUri): readonly string[] {
 
 export function FramePage({ uri }: { readonly uri: DocumentUri }): ReactNode {
   const desk = useDesk();
-  const url = usePreviewUrl(uri);
+  const { url, isResolving } = usePreviewUrlState(uri);
+  const [loadedUrl, setLoadedUrl] = useState<string>();
+  const isFrameLoading = isResolving || (url !== undefined && loadedUrl !== url);
   const isMarking = useGlass((state) => state.tool !== "cursor");
   const holder = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -323,13 +325,20 @@ export function FramePage({ uri }: { readonly uri: DocumentUri }): ReactNode {
   }, [desk, uri]);
 
   return (
-    <div ref={holder} className="page-pane frame-pane" data-pane="page">
+    <div
+      ref={holder}
+      className="page-pane frame-pane"
+      data-pane="page"
+      data-frame-loading={isFrameLoading || undefined}
+    >
       <iframe
         ref={frame}
         title={fileNameOf(uri)}
         src={url}
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
+        onLoad={() => setLoadedUrl(url)}
+        onError={() => setLoadedUrl(url)}
       />
       <div ref={glass} className="frame-glass" data-marking={isMarking || undefined}>
         <div style={{ transform: `translate(${-shift.x}px, ${-shift.y}px)` }}>

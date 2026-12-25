@@ -136,12 +136,20 @@ export {
   type WindowSettings,
 } from "./desk/desk-schemas.ts";
 export {
+  DEFAULT_PICTURE_MAX_WIDTH,
+  MAX_PICTURE_MAX_WIDTH,
+  MIN_PICTURE_MAX_WIDTH,
+  PictureMaxWidthSchema,
+  PictureRegionSchema,
   WindowActionSchema,
+  WindowPictureOptionsSchema,
   type DrawerPage,
   type FinderPage,
+  type PictureRegion,
   type PlaceInFileList,
   type WindowAction,
   type WindowOutcome,
+  type WindowPictureOptions,
   type WindowRequest,
 } from "./window/window-actions.ts";
 export { RecoveryStore, type PersistedRecoveryBuffer } from "./persistence/recovery-store.ts";

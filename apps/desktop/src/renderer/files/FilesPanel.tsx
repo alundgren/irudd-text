@@ -13,7 +13,7 @@ export function FilesPanel(): ReactNode {
   const takesFile = useStage(({ heldUri, isFromList }) => heldUri !== undefined && !isFromList);
   const isOverIt = useStage(({ dropping }) => dropping === "off");
   return (
-    <aside ref={panel} className="files-panel" aria-label="Files" style={{ width }}>
+    <aside ref={panel} className="files-panel" data-file-list aria-label="Files" style={{ width }}>
       {folder ? (
         <LazyFileTree.Component />
       ) : (

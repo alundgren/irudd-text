@@ -6,6 +6,7 @@ import { boxAround, type TextGrid } from "../glass/mark-geometry.ts";
 import { MOST_SHOWN, sheetAt, stashOf } from "../sheets/arrangement.ts";
 import { hasCloseUp, leaveCloseUp, showCloseUp } from "./close-up.ts";
 import type { DeskWindow } from "./desk-window.ts";
+import { takeWindowPicture } from "./window-picture.ts";
 import {
   LazyComposer,
   LazyDrawer,
@@ -292,20 +293,14 @@ async function settleForPicture(desk: DeskWindow): Promise<void> {
   }
 }
 
-async function takePicture(desk: DeskWindow): Promise<WindowOutcome> {
-  await Promise.race([settleForPicture(desk), afterTooLongWithoutDrawing()]);
-  const [picturePath] = await desk.bridge.takePictures({
-    areas: [{ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }],
-  });
-  return { picturePath };
-}
-
 export async function runWindowRequest(
   desk: DeskWindow,
   request: WindowRequest,
 ): Promise<WindowOutcome> {
   if (request.kind === "take_picture") {
-    return takePicture(desk);
+    return takeWindowPicture(desk, request, (afterSettle) =>
+      Promise.race([settleForPicture(desk).then(afterSettle), afterTooLongWithoutDrawing()]),
+    );
   }
   if (request.kind === "show_in_file_list") {
     await desk.showInFileList(request.place);

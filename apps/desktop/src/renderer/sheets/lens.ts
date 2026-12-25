@@ -17,6 +17,10 @@ export interface LensView {
 
 export const WHOLE_PAGE: LensView = { zoom: 1, left: 0, top: 0 };
 
+function isSameView(one: LensView, other: LensView): boolean {
+  return one.zoom === other.zoom && one.left === other.left && one.top === other.top;
+}
+
 function keepFilled({ zoom, left, top }: LensView, size: Size): LensView {
   const inside = (at: number, room: number): number => Math.min(0, Math.max(room * (1 - zoom), at));
   return { zoom, left: inside(left, size.width), top: inside(top, size.height) };
@@ -50,7 +54,7 @@ export class Lens {
   }
 
   get isAway(): boolean {
-    return this.now === WHOLE_PAGE;
+    return isSameView(this.now, WHOLE_PAGE);
   }
 
   zoomTo(zoom: number, at: Point, size: Size): void {
@@ -74,7 +78,10 @@ export class Lens {
   }
 
   stayFilled(size: Size): void {
-    this.goal = keepFilled(this.goal, size);
+    const next = keepFilled(this.goal, size);
+    if (!isSameView(next, this.goal)) {
+      this.goal = next;
+    }
   }
 
   putAway(): void {
@@ -88,7 +95,8 @@ export class Lens {
 
   ease(part: number): boolean {
     const { goal, now } = this;
-    if (now === goal) {
+    if (isSameView(now, goal)) {
+      this.now = goal;
       return false;
     }
     const next = {
@@ -96,7 +104,7 @@ export class Lens {
       left: easeTowards(now.left, goal.left, part, NEAR),
       top: easeTowards(now.top, goal.top, part, NEAR),
     };
-    const isThere = next.zoom === goal.zoom && next.left === goal.left && next.top === goal.top;
+    const isThere = isSameView(next, goal);
     this.now = isThere ? goal : next;
     return true;
   }

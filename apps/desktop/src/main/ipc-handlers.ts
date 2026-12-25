@@ -1,5 +1,9 @@
 import * as Schema from "effect/Schema";
-import { DocumentUriSchema, type AuthorityIpcClient } from "@irudd-text/authority";
+import {
+  DocumentUriSchema,
+  PictureMaxWidthSchema,
+  type AuthorityIpcClient,
+} from "@irudd-text/authority";
 import {
   MessageChannelMain,
   dialog,
@@ -52,6 +56,7 @@ const decodePictureParams = Schema.decodeUnknownSync(
         height: Schema.Finite,
       }),
     ),
+    maxWidth: Schema.optional(PictureMaxWidthSchema),
   }),
 );
 
@@ -119,7 +124,8 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
     },
     takePictures: async (params) => {
       const { pictures } = await authority;
-      return pictures.take(decodePictureParams(params).areas);
+      const { areas, maxWidth } = decodePictureParams(params);
+      return pictures.take(areas, { maxWidth });
     },
     getPreviewUrl: (params) => previews.urlFor(decodeUriParams(params).uri),
     openLink: async (params) => {

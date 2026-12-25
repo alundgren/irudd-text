@@ -47,4 +47,11 @@ describe("zooming a close-up", () => {
     expect(lens.moveBy(30, 550, ROOM)).toEqual({ x: 0, y: 0 });
     expect(lens.moveBy(0, 80, ROOM)).toEqual({ x: 0, y: 30 });
   });
+
+  it("stops easing once stayFilled leaves the view unchanged", () => {
+    const lens = new Lens();
+    lens.stayFilled(ROOM);
+    expect(lens.ease(0.25)).toBe(false);
+    expect(lens.isAway).toBe(true);
+  });
 });
