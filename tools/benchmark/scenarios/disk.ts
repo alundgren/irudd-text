@@ -11,7 +11,7 @@ export interface DiskScenarioOptions {
 }
 
 const SETTLE_MS = 1_500;
-const FLUSH_WAIT_MS = 300;
+const FLUSH_WAIT_MS = 750;
 const MS_PER_MINUTE = 60_000;
 
 async function measureEditorDiskWorkload(
