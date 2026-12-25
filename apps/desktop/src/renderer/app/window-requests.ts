@@ -3,7 +3,7 @@ import type { DocumentUri } from "@irudd-text/core";
 import { fileNameOf, hasNoText } from "../shared/file-names.ts";
 import { boxAround, type TextGrid } from "../glass/mark-geometry.ts";
 import type { Walk } from "../walk/walk.ts";
-import { isWalk } from "../walk/walk-player.ts";
+import { isWalk, possibleView } from "../shared/file-names.ts";
 import { MOST_SHOWN, sheetAt, stashOf } from "../sheets/arrangement.ts";
 import { leaveCloseUp, showCloseUp } from "./close-up.ts";
 import type { DeskWindow } from "./desk-window.ts";
@@ -211,6 +211,9 @@ const RUNNERS: ActionRunners = {
   close,
   change_view: (desk, { uri, view }) => {
     requireSheet(desk, uri);
+    if (possibleView(uri, view) !== view) {
+      throw new Error(`${uri} is a walk. The window only shows its preview.`);
+    }
     desk.changeView(uri, view);
   },
   share_window: shareWindow,

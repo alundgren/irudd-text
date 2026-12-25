@@ -3,8 +3,10 @@ import type { DocumentUri } from "@irudd-text/core";
 
 export type PreviewKind = "markdown" | "page" | "picture" | "walk";
 
+export const WALK_NAME = /\.walk\.json$/i;
+
 const PREVIEW_KINDS: readonly (readonly [RegExp, PreviewKind])[] = [
-  [/\.walk\.json$/i, "walk"],
+  [WALK_NAME, "walk"],
   [/\.(?:md|markdown)$/i, "markdown"],
   [/\.html?$/i, "page"],
   [/\.(?:svg|png|jpe?g|gif|webp|avif|ico)$/i, "picture"],
@@ -64,6 +66,14 @@ export function previewKindOf(uri: DocumentUri): PreviewKind | undefined {
 
 export function hasNoText(uri: DocumentUri): boolean {
   return PICTURE_WITHOUT_TEXT.test(uri);
+}
+
+export function isWalk(uri: DocumentUri): boolean {
+  return previewKindOf(uri) === "walk";
+}
+
+export function possibleView(uri: DocumentUri, wanted: SheetView): SheetView {
+  return isWalk(uri) ? "preview" : wanted;
 }
 
 export function firstViewOf(uri: DocumentUri): SheetView {

@@ -47,6 +47,20 @@ describe("reading a walk", () => {
     expect(walkWith({ id: "a", title: "a", draw: [{ tree }] }).problems).toHaveLength(1);
   });
 
+  it("lets a box open another walk, and nothing else", () => {
+    const walkWithBox = (more: object) =>
+      walkWith({
+        id: "a",
+        title: "a",
+        draw: [{ width: 10, height: 10, boxes: [{ id: "b", x: 0, y: 0, w: 5, h: 5, ...more }] }],
+      });
+    expect(walkWithBox({ walk: "more/other.walk.json" }).walk).toBeDefined();
+    expect(walkWithBox({ walk: "src/a.ts" }).problems).toEqual([
+      expect.stringContaining(".walk.json"),
+    ]);
+    expect(walkWithBox({ file: "src/a.ts" }).problems).toHaveLength(1);
+  });
+
   it("changes, removes and adds parts of a named drawing for one step only", () => {
     const { walk } = readWalk(
       JSON.stringify({

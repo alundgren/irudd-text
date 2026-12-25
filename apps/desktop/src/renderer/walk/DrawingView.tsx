@@ -1,4 +1,6 @@
 import { useMemo, type CSSProperties, type ReactNode } from "react";
+import { Icon } from "../shared/Icon.tsx";
+import { lastNameIn } from "../shared/file-names.ts";
 import { layOut, type PlacedBox, type PlacedLink } from "./layout.ts";
 import type { Drawing } from "./walk.ts";
 
@@ -17,13 +19,13 @@ function byId(one: { readonly id: string }, other: { readonly id: string }): num
 function BoxView({
   box,
   pictureUrl,
-  onOpen,
+  onOpenWalk,
 }: {
   readonly box: PlacedBox;
   readonly pictureUrl: (source: string) => string | undefined;
-  readonly onOpen: (file: string, line: number | undefined) => void;
+  readonly onOpenWalk: (file: string) => void;
 }): ReactNode {
-  const { file, line, letter } = box;
+  const { walk, letter } = box;
   const style: CSSProperties = {
     transform: `translate(${box.left}px, ${box.top}px)`,
     width: box.width,
@@ -40,7 +42,7 @@ function BoxView({
     </>
   );
   const looks = { "data-look": box.look, "data-tone": box.tone, "data-name": box.text ?? box.id };
-  return file === undefined ? (
+  return walk === undefined ? (
     <div className="walk-box" {...looks} style={style}>
       {inside}
     </div>
@@ -50,10 +52,11 @@ function BoxView({
       className="walk-box"
       {...looks}
       style={style}
-      title={line === undefined ? file : `${file}:${line}`}
-      onClick={() => onOpen(file, line)}
+      title={`Open ${lastNameIn(walk)}`}
+      onClick={() => onOpenWalk(walk)}
     >
       {inside}
+      <Icon name="next" />
     </button>
   );
 }
@@ -72,12 +75,12 @@ export function DrawingView({
   drawing,
   room,
   pictureUrl,
-  onOpen,
+  onOpenWalk,
 }: {
   readonly drawing: Drawing;
   readonly room: DrawingRoom;
   readonly pictureUrl: (source: string) => string | undefined;
-  readonly onOpen: (file: string, line: number | undefined) => void;
+  readonly onOpenWalk: (file: string) => void;
 }): ReactNode {
   const { width, height, boxes, links } = useMemo(() => {
     const laidOut = layOut(drawing, room.mostMessages);
@@ -93,7 +96,7 @@ export function DrawingView({
       {drawing.title !== undefined && <figcaption>{drawing.title}</figcaption>}
       <div className="walk-drawing-page" style={{ width, height, scale }}>
         {boxes.map((box) => (
-          <BoxView key={box.id} box={box} pictureUrl={pictureUrl} onOpen={onOpen} />
+          <BoxView key={box.id} box={box} pictureUrl={pictureUrl} onOpenWalk={onOpenWalk} />
         ))}
         <svg aria-hidden="true">
           {links.map((link) => (

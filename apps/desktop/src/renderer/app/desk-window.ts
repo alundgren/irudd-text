@@ -34,6 +34,8 @@ import { FolderTree } from "../files/folder-tree.ts";
 import {
   fileNameOf,
   firstViewOf,
+  isWalk,
+  possibleView,
   hasNoText,
   pathInFolder,
   uriInFolder,
@@ -51,7 +53,7 @@ import { Store } from "../shared/store.ts";
 import { Pinch } from "../sheets/pinch.ts";
 import type { HandPoint } from "../sheets/sheet-in-hand.ts";
 import { Stage } from "../sheets/stage.ts";
-import { WalkPlayer, isWalk } from "../walk/walk-player.ts";
+import { WalkPlayer } from "../walk/walk-player.ts";
 import { NO_SEARCH, foundInStash, searchFor, type StashSearch } from "../sheets/stash-search.ts";
 import type { DropTarget } from "../sheets/drop-targets.ts";
 import {
@@ -401,7 +403,11 @@ export class DeskWindow {
       }
       const at =
         before.shown.length === MOST_SHOWN && before.shown[0] === walkUri ? "right" : "left";
-      const sheet = sheetAt(before, codeUri) ?? { uri: codeUri, view: "text", stashed: false };
+      const sheet = sheetAt(before, codeUri) ?? {
+        uri: codeUri,
+        view: possibleView(codeUri, "text"),
+        stashed: false,
+      };
       this.apply(showIn(before, sheet, at, this.mustKeep));
     }
     if (sheetAt(this.arrangement.get(), codeUri)?.view === "preview") {
@@ -445,7 +451,7 @@ export class DeskWindow {
 
   showText(uri: DocumentUri): boolean {
     const sheet = sheetAt(this.arrangement.get(), uri);
-    if (!sheet || !this.surfaces.at(uri)) {
+    if (!sheet || !this.surfaces.at(uri) || isWalk(uri)) {
       return false;
     }
     this.stage.leaveCloseUp();
@@ -588,7 +594,9 @@ export class DeskWindow {
 
   changeView(uri: DocumentUri, view: SheetView): void {
     this.stage.leaveCloseUp();
-    flushSync(() => this.arrangement.set(setView(this.arrangement.get(), uri, view)));
+    flushSync(() =>
+      this.arrangement.set(setView(this.arrangement.get(), uri, possibleView(uri, view))),
+    );
     this.stage.relayout();
   }
 
@@ -667,7 +675,7 @@ export class DeskWindow {
     flushSync(() => {
       this.state.patch({ shownScene: scene });
       this.arrangement.set({
-        sheets: uris.map((uri) => ({ uri, view: "text", stashed: true })),
+        sheets: uris.map((uri) => ({ uri, view: possibleView(uri, "text"), stashed: true })),
         shown,
         share: EVEN_SHARE,
         loneAt: "full",

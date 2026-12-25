@@ -10,7 +10,13 @@ import {
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { hasCloseUp } from "../app/close-up.ts";
 import { useDesk, useDeskState, useStage, useArrangement } from "../app/desk-context.ts";
-import { fileNameOf, folderPathOf, hasNoText, previewKindOf } from "../shared/file-names.ts";
+import {
+  fileNameOf,
+  folderPathOf,
+  hasNoText,
+  isWalk,
+  previewKindOf,
+} from "../shared/file-names.ts";
 import { FindBar } from "../find/FindBar.tsx";
 import { Notes, SceneNote } from "../glass/Notes.tsx";
 import { PagePane } from "../preview/PagePane.tsx";
@@ -45,7 +51,7 @@ function SheetHeader({ sheet }: { readonly sheet: Sheet }): ReactNode {
   const name = fileNameOf(uri);
   const rootUri = useDeskState((state) => state.folder?.rootUri);
   const { isUnsaved, isReadOnly } = useFileStatus(uri);
-  const canPreview = previewKindOf(uri) !== undefined && !hasNoText(uri);
+  const hasViews = previewKindOf(uri) !== undefined && !hasNoText(uri) && !isWalk(uri);
   return (
     <header data-sheet-handle>
       <h2 title={name}>{name}</h2>
@@ -55,7 +61,7 @@ function SheetHeader({ sheet }: { readonly sheet: Sheet }): ReactNode {
       {isReadOnly && <span className="sheet-state">Can't be edited</span>}
       {isUnsaved && <em className="sheet-state">Unsaved</em>}
       <div className="sheet-actions">
-        {canPreview && (
+        {hasViews && (
           <SegmentedControl
             className="choice"
             aria-label={`How to show ${name}`}

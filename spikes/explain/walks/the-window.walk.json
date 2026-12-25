@@ -5,8 +5,8 @@
     {
       "id": "all",
       "part": "What you see",
-      "title": "Point at something, and see the file that draws it",
-      "words": "This is a picture of the real window, taken when this walk was made. **Click a part to open its file.**\n\nThe steps after this go through them one by one: what it is for, and where the surprising things are.",
+      "title": "Four parts, and the file that draws each",
+      "words": "This is a picture of the real window, taken when this walk was made. The parts are [the bar](apps/desktop/src/renderer/app/TopBar.tsx#L142), [the file list](apps/desktop/src/renderer/files/FilesPanel.tsx#L8), [the text](apps/desktop/src/renderer/sheets/TextPane.tsx#L37), and [the preview](apps/desktop/src/renderer/preview/PagePane.tsx#L64).\n\nThe steps after this go through them one by one: what it is for, and where the surprising things are.",
       "code": {
         "file": "apps/desktop/src/renderer/app/App.tsx",
         "line": 48,
@@ -35,9 +35,7 @@
               "w": 1442,
               "h": 46,
               "look": "area",
-              "tone": "plain",
-              "file": "apps/desktop/src/renderer/app/TopBar.tsx",
-              "line": 142
+              "tone": "plain"
             },
             {
               "id": "files",
@@ -46,9 +44,7 @@
               "w": 246,
               "h": 857,
               "look": "area",
-              "tone": "plain",
-              "file": "apps/desktop/src/renderer/files/FilesPanel.tsx",
-              "line": 8
+              "tone": "plain"
             },
             {
               "id": "text",
@@ -57,9 +53,7 @@
               "w": 581,
               "h": 793,
               "look": "area",
-              "tone": "plain",
-              "file": "apps/desktop/src/renderer/sheets/TextPane.tsx",
-              "line": 37
+              "tone": "plain"
             },
             {
               "id": "page",
@@ -68,9 +62,7 @@
               "w": 581,
               "h": 793,
               "look": "area",
-              "tone": "plain",
-              "file": "apps/desktop/src/renderer/preview/PagePane.tsx",
-              "line": 64
+              "tone": "plain"
             }
           ],
           "links": []

@@ -156,9 +156,7 @@ function StepView({
                   : { width, height: height / drawings.length, mostMessages }
               }
               pictureUrl={links.pictureUrl}
-              onOpen={(file, line = 1) =>
-                walks.lookAt(uri, { file, line, endLine: line, now: undefined, quote: undefined })
-              }
+              onOpenWalk={(file) => walks.openWalk(uri, walks.codeUriOf(uri, file))}
             />
           ))}
         </div>

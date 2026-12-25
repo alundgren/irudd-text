@@ -200,11 +200,8 @@
   padding: 4px 8px;
   border: 0;
   border-radius: 8px;
-  background: linear-gradient(170deg, #ded8cc, var(--key) 45%, #c5beb1);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.6),
-    0 1px 2px rgb(0 0 0 / 0.35),
-    0 5px 10px rgb(0 0 0 / 0.17);
+  background: rgb(255 255 255 / 0.2);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.26);
   color: var(--ink);
   font: 500 14px/1.25 var(--window-font);
   text-align: center;
@@ -219,15 +216,6 @@
   @starting-style {
     opacity: 0;
   }
-}
-
-button.walk-box[data-look="area"]:hover {
-  background: rgb(227 191 98 / 0.3);
-  box-shadow: inset 0 0 0 3px #b88a22;
-}
-
-button.walk-box:hover {
-  filter: brightness(1.06);
 }
 
 .walk-box b {
@@ -309,11 +297,8 @@ button.walk-box:hover {
 }
 
 .walk-box[data-tone="lit"]:not([data-look="words"], [data-look="area"]) {
-  background: linear-gradient(#f3da95, #d9b354);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.65),
-    0 2px 3px rgb(0 0 0 / 0.4),
-    0 9px 18px rgb(0 0 0 / 0.28);
+  background: #e6cb83;
+  box-shadow: inset 0 0 0 2px #b88a22;
 }
 
 .walk-box[data-look="area"][data-tone="lit"] {
@@ -326,18 +311,21 @@ button.walk-box:hover {
 }
 
 .walk-box[data-tone="you"]:not([data-look="area"]) {
-  background: linear-gradient(#2d62bd, var(--you));
-  color: #fff;
+  background: color-mix(in srgb, var(--you) 15%, var(--sheet));
+  box-shadow: inset 0 0 0 1.5px var(--you);
+  color: var(--you);
 }
 
 .walk-box[data-tone="agent"]:not([data-look="area"]) {
-  background: linear-gradient(#b8492a, var(--agent));
-  color: #fff;
+  background: color-mix(in srgb, var(--agent) 15%, var(--sheet));
+  box-shadow: inset 0 0 0 1.5px var(--agent);
+  color: var(--agent);
 }
 
 .walk-box[data-tone="new"]:not([data-look="area"]) {
-  background: linear-gradient(#58802a, #41631a);
-  color: #fff;
+  background: color-mix(in srgb, #41631a 15%, var(--sheet));
+  box-shadow: inset 0 0 0 1.5px #41631a;
+  color: #2f4a10;
 }
 
 .walk-box[data-tone="gone"]:not([data-look="area"]) {
@@ -357,6 +345,36 @@ button.walk-box:hover {
 
 .walk-box[data-look="area"][data-tone="agent"] {
   background: rgb(151 48 15 / 0.13);
+}
+
+button.walk-box {
+  padding-right: 34px;
+}
+
+button.walk-box:not([data-look="area"], [data-look="picture"]) {
+  background: linear-gradient(var(--key), var(--key-shade));
+  box-shadow:
+    inset 0 1.5px 0 var(--edge),
+    0 1px 0 rgb(0 0 0 / 0.55),
+    0 3px 6px rgb(0 0 0 / 0.32);
+}
+
+button.walk-box[data-tone="lit"]:not([data-look="area"], [data-look="picture"]) {
+  background: linear-gradient(#efd284, #d0a849);
+}
+
+button.walk-box:hover {
+  filter: brightness(1.07);
+}
+
+button.walk-box:active {
+  filter: brightness(0.94);
+}
+
+button.walk-box .icon {
+  position: absolute;
+  top: calc(50% - 9px);
+  right: 11px;
 }
 
 .walk-link-text {

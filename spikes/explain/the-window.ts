@@ -1,5 +1,5 @@
 import { withTheRealWindow, type PlaceInPicture } from "./pictures.ts";
-import { code, lineWith, link, writeWalk } from "./walk-file.ts";
+import { code, link, writeWalk } from "./walk-file.ts";
 
 const R = "apps/desktop/src/renderer";
 
@@ -84,12 +84,15 @@ const picture = (
 });
 const here = (file: string, name: string) => [picture(file, ["here", places[name]!])];
 
-const parts: readonly (readonly [string, string, string])[] = [
-  ["bar", `${R}/app/TopBar.tsx`, "export function TopBar("],
-  ["files", `${R}/files/FilesPanel.tsx`, "export function FilesPanel("],
-  ["text", `${R}/sheets/TextPane.tsx`, "export function TextPane("],
-  ["page", `${R}/preview/PagePane.tsx`, "export function PagePane("],
+const parts: readonly (readonly [string, string, string, string])[] = [
+  ["bar", "the bar", `${R}/app/TopBar.tsx`, "export function TopBar("],
+  ["files", "the file list", `${R}/files/FilesPanel.tsx`, "export function FilesPanel("],
+  ["text", "the text", `${R}/sheets/TextPane.tsx`, "export function TextPane("],
+  ["page", "the preview", `${R}/preview/PagePane.tsx`, "export function PagePane("],
 ];
+const links = new Intl.ListFormat("en").format(
+  parts.map(([, name, file, line]) => link(name, file, line)),
+);
 
 writeWalk("the-window", {
   title: "The window, part by part",
@@ -97,17 +100,11 @@ writeWalk("the-window", {
     {
       id: "all",
       part: "What you see",
-      title: "Point at something, and see the file that draws it",
-      words: `This is a picture of the real window, taken when this walk was made. **Click a part to open its file.**\n\nThe steps after this go through them one by one: what it is for, and where the surprising things are.`,
+      title: "Four parts, and the file that draws each",
+      words: `This is a picture of the real window, taken when this walk was made. The parts are ${links}.\n\nThe steps after this go through them one by one: what it is for, and where the surprising things are.`,
       code: code(`${R}/app/App.tsx`, "export function App(", 10),
       draw: [
-        picture(
-          main,
-          ...parts.map(
-            ([name, file, line]) =>
-              [name, places[name]!, { file, line: lineWith(file, line), tone: "plain" }] as const,
-          ),
-        ),
+        picture(main, ...parts.map(([name]) => [name, places[name]!, { tone: "plain" }] as const)),
       ],
     },
     {

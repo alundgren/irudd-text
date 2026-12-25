@@ -1,7 +1,7 @@
 import type { Mark, SavedWalk } from "@irudd-text/authority";
 import { uriAfterMove, type DocumentUri, type FileMove, type Text } from "@irudd-text/core";
 import type { DeskWindow } from "../app/desk-window.ts";
-import { fileNameOf, previewKindOf } from "../shared/file-names.ts";
+import { fileNameOf, isWalk } from "../shared/file-names.ts";
 import { Store } from "../shared/store.ts";
 import type { Arrangement } from "../sheets/arrangement.ts";
 import { findCode, type FoundCode } from "./find-code.ts";
@@ -48,10 +48,6 @@ const NOT_STARTED: PlayedWalk = {
   showsSmall: false,
   watched: [],
 };
-
-export function isWalk(uri: DocumentUri): boolean {
-  return previewKindOf(uri) === "walk";
-}
 
 export function walkIn({
   shown,
@@ -165,15 +161,22 @@ export class WalkPlayer {
   lookAt(uri: DocumentUri, lookingAt: PlaceInCode | undefined): void {
     const target = lookingAt && this.codeUriOf(uri, lookingAt.file);
     if (target && isWalk(target)) {
-      const now = this.now(uri);
-      this.change(target, {
-        cameFrom: now && { uri, title: now.walk.title, played: this.playOf(uri) },
-      });
-      void this.desk.openUri(target);
+      this.openWalk(uri, target);
       return;
     }
     this.change(uri, { lookingAt });
+    if (this.codeOf(uri)) {
+      this.desk.stage.leaveCloseUp();
+    }
     void this.showCode(uri);
+  }
+
+  openWalk(from: DocumentUri, target: DocumentUri): void {
+    const now = this.now(from);
+    this.change(target, {
+      cameFrom: now && { uri: from, title: now.walk.title, played: this.playOf(from) },
+    });
+    void this.desk.openUri(target);
   }
 
   goBack(uri: DocumentUri): void {

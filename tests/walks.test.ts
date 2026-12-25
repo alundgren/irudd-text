@@ -24,7 +24,7 @@ let page: Page;
 let mcp: Awaited<ReturnType<typeof createInMemoryStdioMcpClient>>;
 
 const boxes = [
-  { id: "one", x: 0, y: 0, w: 100, h: 50, text: "One", file: "src/one.ts", line: 3 },
+  { id: "one", x: 0, y: 0, w: 100, h: 50, text: "One", walk: "other.walk.json" },
   { id: "two", x: 200, y: 0, w: 100, h: 50, text: "Two" },
 ];
 const START = {
@@ -116,7 +116,7 @@ afterEach(async () => {
 });
 
 describe("a walk", () => {
-  it("shows each step beside its code, and follows links, boxes and the file list", async () => {
+  it("shows each step beside its code, and follows links and the file list", async () => {
     expect(await ask("walk_show", { filePath: walkPath })).toEqual({ uri: walkUri });
     await title("It starts").waitFor();
     expect((await state()).arrangement.shown).toEqual([walkUri]);
@@ -216,8 +216,10 @@ describe("a walk", () => {
       ],
     };
     await fs.writeFile(path.join(root, "other.walk.json"), JSON.stringify(other));
-    START.steps[1]!.words = "Read [another](other.walk.json).";
-    await fs.writeFile(walkPath, JSON.stringify(START));
+    const steps = START.steps.map((step) =>
+      step.id === "first" ? { ...step, words: "Read [another](other.walk.json)." } : step,
+    );
+    await fs.writeFile(walkPath, JSON.stringify({ ...START, steps }));
     await ask("editor_open", { filePath: path.join(root, "src", "notes.md") });
     await act({ kind: "change_view", uri: uriOf("src/notes.md"), view: "preview" });
     await ask("walk_show", { filePath: walkPath, step: "first" });
@@ -234,6 +236,46 @@ describe("a walk", () => {
     await button("Leave one.ts").waitFor();
     await button("Back to “How it goes”").click();
     await title("First this").waitFor();
+  });
+
+  it("opens code beside the walk when a link is clicked in close-up", async () => {
+    await ask("walk_show", { filePath: walkPath, step: "first" });
+    await title("First this").waitFor();
+    const closeUp = page.locator(".sheet[data-close-up]");
+    await sheet("how.walk.json").getByRole("button", { name: "Close-up" }).click();
+    await closeUp.waitFor();
+    await button("Next").click();
+    await button("Back").click();
+    expect(await closeUp.count()).toBe(1);
+    await page.getByRole("link", { name: "the other file" }).click();
+    await closeUp.waitFor({ state: "detached" });
+    await sheet("two.ts").getByText("const line5 = 5;").waitFor();
+  });
+
+  it("only makes buttons of boxes that open another walk", async () => {
+    const other = { title: "Another", steps: [{ id: "a", title: "Elsewhere" }] };
+    await fs.writeFile(path.join(root, "other.walk.json"), JSON.stringify(other));
+    await ask("walk_show", { filePath: walkPath });
+    await title("It starts").waitFor();
+    await sheet("how.walk.json").getByText("Two", { exact: true }).waitFor();
+    expect(await button("Two").count()).toBe(0);
+    await button("One").click();
+    await sheet("other.walk.json").getByRole("heading", { name: "Elsewhere" }).waitFor();
+    await button("Back to “How it goes”").click();
+    await title("It starts").waitFor();
+  });
+
+  it("is always shown as a preview, also when it is asked to be text", async () => {
+    await ask("walk_show", { filePath: walkPath });
+    await title("It starts").waitFor();
+    expect(await sheet("how.walk.json").getByRole("radio", { name: "Text" }).count()).toBe(0);
+    const reply = await callTool(mcp, "window_act", {
+      action: { kind: "change_view", uri: walkUri, view: "text" },
+    });
+    expect(reply.result?.["isError"]).toBe(true);
+    await page.keyboard.press("ControlOrMeta+f");
+    expect(await title("It starts").isVisible()).toBe(true);
+    expect((await state()).arrangement.sheets).toMatchObject([{ uri: walkUri, view: "preview" }]);
   });
 
   it("tells the agent what is wrong with a walk or a step", async () => {

@@ -31,9 +31,7 @@
           "w": 266,
           "h": 54,
           "text": "What you see and do",
-          "sub": "files, stash, glass, previews",
-          "file": "apps/desktop/src/renderer/app/App.tsx",
-          "line": 1
+          "sub": "files, stash, glass, previews"
         },
         {
           "id": "editor",
@@ -42,9 +40,7 @@
           "w": 266,
           "h": 54,
           "text": "Typing and drawing text",
-          "sub": "letters, cursor, colours",
-          "file": "packages/editor-view/src/editor-controller.ts",
-          "line": 1
+          "sub": "letters, cursor, colours"
         },
         {
           "id": "shell",
@@ -53,9 +49,7 @@
           "w": 266,
           "h": 54,
           "text": "The shell",
-          "sub": "menus, dialogs, starts the rest",
-          "file": "apps/desktop/src/main/main.ts",
-          "line": 1
+          "sub": "menus, dialogs, starts the rest"
         },
         {
           "id": "service",
@@ -64,9 +58,7 @@
           "w": 266,
           "h": 54,
           "text": "Open files and every change",
-          "sub": "the text that counts",
-          "file": "packages/authority/src/authority/authority-service.ts",
-          "line": 184
+          "sub": "the text that counts"
         },
         {
           "id": "desk",
@@ -75,9 +67,7 @@
           "w": 126,
           "h": 54,
           "text": "The desk",
-          "sub": "marks, answers",
-          "file": "packages/authority/src/desk/desk.ts",
-          "line": 76
+          "sub": "marks, answers"
         },
         {
           "id": "store",
@@ -86,9 +76,7 @@
           "w": 126,
           "h": 54,
           "text": "Safe copies",
-          "sub": "a small database",
-          "file": "packages/authority/src/persistence/recovery-store.ts",
-          "line": 1
+          "sub": "a small database"
         },
         {
           "id": "disk",
@@ -97,9 +85,7 @@
           "w": 266,
           "h": 54,
           "text": "Your disk",
-          "sub": "read, write, watch, search",
-          "file": "packages/authority/src/fs/file-io.ts",
-          "line": 1
+          "sub": "read, write, watch, search"
         },
         {
           "id": "agent",
@@ -119,9 +105,7 @@
           "w": 266,
           "h": 54,
           "text": "The door for agents",
-          "sub": "packages/mcp-bridge",
-          "file": "packages/mcp-bridge/src/tools.ts",
-          "line": 1
+          "sub": "packages/mcp-bridge"
         },
         {
           "id": "core",
@@ -130,9 +114,7 @@
           "w": 640,
           "h": 56,
           "text": "The core: rules about text",
-          "sub": "used by everything above, and uses nothing itself",
-          "file": "packages/core/src/index.ts",
-          "line": 1
+          "sub": "used by everything above, and uses nothing itself"
         }
       ],
       "links": [
@@ -169,7 +151,7 @@
           "w": 300,
           "text": "The window",
           "h": 58,
-          "sub": "99 files",
+          "sub": "115 files",
           "tone": "plain"
         },
         {
@@ -189,7 +171,7 @@
           "w": 140,
           "text": "The agents’ door",
           "h": 58,
-          "sub": "10 files",
+          "sub": "11 files",
           "tone": "plain"
         },
         {
@@ -227,12 +209,12 @@
         {
           "from": "window",
           "to": "editor",
-          "text": "8"
+          "text": "10"
         },
         {
           "from": "window",
           "to": "authority",
-          "text": "31, types only"
+          "text": "33, types only"
         },
         {
           "from": "shell",
@@ -242,7 +224,7 @@
         {
           "from": "bridge",
           "to": "authority",
-          "text": "8"
+          "text": "9"
         },
         {
           "from": "editor",
@@ -284,7 +266,7 @@
           "w": 76,
           "h": 30,
           "look": "words",
-          "text": "13.8k lines"
+          "text": "16.6k lines"
         },
         {
           "id": "name authority",
@@ -299,13 +281,13 @@
           "id": "bar authority",
           "x": 190,
           "y": 38,
-          "w": 183.76111633287542,
+          "w": 153.27463514654445,
           "h": 30,
           "tone": "plain"
         },
         {
           "id": "size authority",
-          "x": 383.7611163328754,
+          "x": 353.2746351465445,
           "y": 38,
           "w": 76,
           "h": 30,
@@ -325,13 +307,13 @@
           "id": "bar editor",
           "x": 190,
           "y": 76,
-          "w": 71.39613910780132,
+          "w": 59.55132070920275,
           "h": 30,
           "tone": "plain"
         },
         {
           "id": "size editor",
-          "x": 271.39613910780133,
+          "x": 259.55132070920274,
           "y": 76,
           "w": 76,
           "h": 30,
@@ -351,13 +333,13 @@
           "id": "bar core",
           "x": 190,
           "y": 114,
-          "w": 70.19882871809702,
+          "w": 58.55264744904113,
           "h": 30,
           "tone": "plain"
         },
         {
           "id": "size core",
-          "x": 270.19882871809705,
+          "x": 258.55264744904116,
           "y": 114,
           "w": 76,
           "h": 30,
@@ -377,13 +359,13 @@
           "id": "bar shell",
           "x": 190,
           "y": 152,
-          "w": 30.947870725182565,
+          "w": 25.813532746351466,
           "h": 30,
           "tone": "plain"
         },
         {
           "id": "size shell",
-          "x": 230.94787072518255,
+          "x": 225.81353274635146,
           "y": 152,
           "w": 76,
           "h": 30,
@@ -403,13 +385,13 @@
           "id": "bar bridge",
           "x": 190,
           "y": 190,
-          "w": 28.110765671318056,
+          "w": 24.619466891810397,
           "h": 30,
           "tone": "plain"
         },
         {
           "id": "size bridge",
-          "x": 228.11076567131806,
+          "x": 224.6194668918104,
           "y": 190,
           "w": 76,
           "h": 30,
@@ -429,13 +411,13 @@
           "id": "bar simulation",
           "x": 190,
           "y": 228,
-          "w": 79.95951124286024,
+          "w": 66.69400554818478,
           "h": 30,
           "tone": "new"
         },
         {
           "id": "size simulation",
-          "x": 279.95951124286023,
+          "x": 266.6940055481848,
           "y": 228,
           "w": 76,
           "h": 30,
@@ -455,18 +437,18 @@
           "id": "bar tests",
           "x": 190,
           "y": 266,
-          "w": 270.46200563950543,
+          "w": 235.73030997467131,
           "h": 30,
           "tone": "new"
         },
         {
           "id": "size tests",
-          "x": 470.46200563950543,
+          "x": 435.7303099746713,
           "y": 266,
           "w": 76,
           "h": 30,
           "look": "words",
-          "text": "10.4k lines"
+          "text": "10.9k lines"
         }
       ],
       "links": []
@@ -477,7 +459,7 @@
       "id": "map",
       "part": "The idea",
       "title": "One text, and everyone writes in the same one",
-      "words": "This is a text editor where you and your agents work in the same open files, at the same time, with the same rights. Almost every choice in the code follows from that one sentence.\n\nAn agent that edits files on disk behind your back does not need any of this. An agent that writes in the line above yours, while you type, needs all of it.\n\nClick any part to open the file where it starts.",
+      "words": "This is a text editor where you and your agents work in the same open files, at the same time, with the same rights. Almost every choice in the code follows from that one sentence.\n\nAn agent that edits files on disk behind your back does not need any of this. An agent that writes in the line above yours, while you type, needs all of it.",
       "alone": true,
       "draw": [
         {
@@ -664,7 +646,7 @@
       "id": "one-way",
       "part": "Keeping it apart",
       "title": "The arrows only go down",
-      "words": "The numbers are how many files use the part below, counted in the code just now. The top row uses the core directly too: 41 files in the window, 1 in the shell and 2 at the agents’ door. Those arrows are left out to keep the picture readable.\n\nNothing points up: the core uses nothing from the others, and the authority uses nothing from the window.\n\nThis is not a promise in a document. The check that must pass before a push fails if someone breaks it, and says why. Documents get old, a failing check does not.",
+      "words": "The numbers are how many files use the part below, counted in the code just now. The top row uses the core directly too: 49 files in the window, 1 in the shell and 2 at the agents’ door. Those arrows are left out to keep the picture readable.\n\nNothing points up: the core uses nothing from the others, and the authority uses nothing from the window.\n\nThis is not a promise in a document. The check that must pass before a push fails if someone breaks it, and says why. Documents get old, a failing check does not.",
       "code": {
         "file": "vite.config.ts",
         "line": 103,
@@ -1058,7 +1040,7 @@
               "h": 50,
               "text": "What happens when you press a key",
               "sub": "through every part and back again, recorded",
-              "file": "spikes/explain/walks/one-keystroke.walk.json"
+              "walk": "spikes/explain/walks/one-keystroke.walk.json"
             },
             {
               "id": "two-at-once",
@@ -1068,7 +1050,7 @@
               "h": 50,
               "text": "When you and an agent type at the same moment",
               "sub": "the hardest piece of reasoning, letter by letter",
-              "file": "spikes/explain/walks/two-at-once.walk.json"
+              "walk": "spikes/explain/walks/two-at-once.walk.json"
             },
             {
               "id": "text-in-pieces",
@@ -1078,7 +1060,7 @@
               "h": 50,
               "text": "How a large file stays quick to type in",
               "sub": "the tree the text is kept in",
-              "file": "spikes/explain/walks/text-in-pieces.walk.json"
+              "walk": "spikes/explain/walks/text-in-pieces.walk.json"
             },
             {
               "id": "the-window",
@@ -1088,7 +1070,7 @@
               "h": 50,
               "text": "The window, part by part",
               "sub": "what you see, and the file that draws it",
-              "file": "spikes/explain/walks/the-window.walk.json"
+              "walk": "spikes/explain/walks/the-window.walk.json"
             },
             {
               "id": "undo-order",
@@ -1098,7 +1080,7 @@
               "h": 50,
               "text": "A change explained: undo, and then typing on",
               "sub": "the old code and the new code, side by side",
-              "file": "spikes/explain/walks/undo-order.walk.json"
+              "walk": "spikes/explain/walks/undo-order.walk.json"
             },
             {
               "id": "the-stash",
@@ -1108,7 +1090,7 @@
               "h": 50,
               "text": "A change explained: from the strip to the stash",
               "sub": "a large change, by its decisions",
-              "file": "spikes/explain/walks/the-stash.walk.json"
+              "walk": "spikes/explain/walks/the-stash.walk.json"
             }
           ],
           "links": []

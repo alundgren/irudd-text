@@ -1,3 +1,4 @@
+import { WALK_NAME } from "../shared/file-names.ts";
 import { WalkReader, type Read } from "./walk-reader.ts";
 
 export const TONES = ["plain", "lit", "faint", "you", "agent", "new", "gone"] as const;
@@ -35,8 +36,7 @@ export interface BoxInDrawing {
   readonly tone: Tone;
   readonly look: Look;
   readonly picture: string | undefined;
-  readonly file: string | undefined;
-  readonly line: number | undefined;
+  readonly walk: string | undefined;
 }
 
 export interface LinkInDrawing {
@@ -165,21 +165,16 @@ const STEP_KEYS = [
 ];
 const DEEPEST_TREE = 24;
 
+function readWalkToOpen(read: Read): string | undefined {
+  const file = read.maybePath("walk");
+  if (file !== undefined && !WALK_NAME.test(file)) {
+    read.fail("walk has to be a file whose name ends with .walk.json");
+  }
+  return file;
+}
+
 function readBox(read: Read): BoxInDrawing {
-  read.allowOnly([
-    "id",
-    "x",
-    "y",
-    "w",
-    "h",
-    "text",
-    "sub",
-    "tone",
-    "look",
-    "picture",
-    "file",
-    "line",
-  ]);
+  read.allowOnly(["id", "x", "y", "w", "h", "text", "sub", "tone", "look", "picture", "walk"]);
   return {
     id: read.text("id"),
     x: read.number("x"),
@@ -191,8 +186,7 @@ function readBox(read: Read): BoxInDrawing {
     tone: read.oneOf("tone", TONES, "plain"),
     look: read.oneOf("look", LOOKS, "card"),
     picture: read.maybeText("picture"),
-    file: read.maybePath("file"),
-    line: read.maybeLine("line"),
+    walk: readWalkToOpen(read),
   };
 }
 

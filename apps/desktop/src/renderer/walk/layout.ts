@@ -27,8 +27,7 @@ export interface PlacedBox {
   readonly look: Look | "cell" | "name" | "lifeline" | "said";
   readonly letter?: number;
   readonly picture?: string | undefined;
-  readonly file?: string | undefined;
-  readonly line?: number | undefined;
+  readonly walk?: string | undefined;
 }
 
 export interface PlacedLink {

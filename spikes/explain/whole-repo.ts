@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { code, lineWith, link, ROOT, writeWalk } from "./walk-file.ts";
+import { code, link, ROOT, writeWalk } from "./walk-file.ts";
 
 const SERVICE = "packages/authority/src/authority/authority-service.ts";
 const API = "packages/authority/src/ipc/authority-api.ts";
@@ -64,8 +64,6 @@ const map = {
       h: 54,
       text: "What you see and do",
       sub: "files, stash, glass, previews",
-      file: "apps/desktop/src/renderer/app/App.tsx",
-      line: 1,
     },
     {
       id: "editor",
@@ -75,8 +73,6 @@ const map = {
       h: 54,
       text: "Typing and drawing text",
       sub: "letters, cursor, colours",
-      file: "packages/editor-view/src/editor-controller.ts",
-      line: 1,
     },
     {
       id: "shell",
@@ -86,8 +82,6 @@ const map = {
       h: 54,
       text: "The shell",
       sub: "menus, dialogs, starts the rest",
-      file: "apps/desktop/src/main/main.ts",
-      line: 1,
     },
     {
       id: "service",
@@ -97,8 +91,6 @@ const map = {
       h: 54,
       text: "Open files and every change",
       sub: "the text that counts",
-      file: SERVICE,
-      line: lineWith(SERVICE, "export class AuthorityService"),
     },
     {
       id: "desk",
@@ -108,8 +100,6 @@ const map = {
       h: 54,
       text: "The desk",
       sub: "marks, answers",
-      file: DESK,
-      line: lineWith(DESK, "export class Desk"),
     },
     {
       id: "store",
@@ -119,8 +109,6 @@ const map = {
       h: 54,
       text: "Safe copies",
       sub: "a small database",
-      file: "packages/authority/src/persistence/recovery-store.ts",
-      line: 1,
     },
     {
       id: "disk",
@@ -130,8 +118,6 @@ const map = {
       h: 54,
       text: "Your disk",
       sub: "read, write, watch, search",
-      file: "packages/authority/src/fs/file-io.ts",
-      line: 1,
     },
     {
       id: "agent",
@@ -152,8 +138,6 @@ const map = {
       h: 54,
       text: "The door for agents",
       sub: "packages/mcp-bridge",
-      file: "packages/mcp-bridge/src/tools.ts",
-      line: 1,
     },
     {
       id: "core",
@@ -163,8 +147,6 @@ const map = {
       h: 56,
       text: "The core: rules about text",
       sub: "used by everything above, and uses nothing itself",
-      file: "packages/core/src/index.ts",
-      line: 1,
     },
   ],
   links: [
@@ -281,7 +263,7 @@ const tour = (id: string, name: string, words: string, y: number) => ({
   h: 50,
   text: name,
   sub: words,
-  file: `spikes/explain/walks/${id}.walk.json`,
+  walk: `spikes/explain/walks/${id}.walk.json`,
 });
 
 writeWalk("whole-repo", {
@@ -292,7 +274,7 @@ writeWalk("whole-repo", {
       id: "map",
       part: "The idea",
       title: "One text, and everyone writes in the same one",
-      words: `This is a text editor where you and your agents work in the same open files, at the same time, with the same rights. Almost every choice in the code follows from that one sentence.\n\nAn agent that edits files on disk behind your back does not need any of this. An agent that writes in the line above yours, while you type, needs all of it.\n\nClick any part to open the file where it starts.`,
+      words: `This is a text editor where you and your agents work in the same open files, at the same time, with the same rights. Almost every choice in the code follows from that one sentence.\n\nAn agent that edits files on disk behind your back does not need any of this. An agent that writes in the line above yours, while you type, needs all of it.`,
       alone: true,
       draw: [{ of: "map" }],
     },
