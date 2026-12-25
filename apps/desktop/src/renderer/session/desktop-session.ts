@@ -20,6 +20,7 @@ export interface DesktopSessionOptions {
   readonly onFileShown?: ((uri: DocumentUri, target: JumpTarget | undefined) => void) | undefined;
   readonly onFileSaved?: ((uri: DocumentUri, isDirty: boolean) => void) | undefined;
   readonly onFileClosed?: ((uri: DocumentUri) => void) | undefined;
+  readonly canFocusText?: ((uri: DocumentUri) => boolean) | undefined;
   readonly onOtherEvent?: ((event: AuthorityEvent) => void) | undefined;
 }
 
@@ -147,7 +148,9 @@ export class DesktopSession {
     this.moveActiveTo(file.uri);
     this.options.onFileShown?.(file.uri, jumpTarget);
     file.jumpTo(jumpTarget ?? {});
-    file.surface.focus();
+    if (this.options.canFocusText?.(file.uri) ?? true) {
+      file.surface.focus();
+    }
     file.surface.reportViewport();
   }
 

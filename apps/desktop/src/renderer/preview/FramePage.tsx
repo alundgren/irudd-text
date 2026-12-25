@@ -38,7 +38,12 @@ interface Described extends BoxOfElement {
 }
 
 type FrameMessage =
-  | { readonly kind: "place"; readonly scrollLeft: number; readonly scrollTop: number }
+  | {
+      readonly kind: "place";
+      readonly scrollLeft: number;
+      readonly scrollTop: number;
+      readonly restoreId?: string | undefined;
+    }
   | { readonly kind: "zoom"; readonly deltaY: number; readonly x: number; readonly y: number }
   | { readonly kind: "wheel"; readonly deltaX: number; readonly deltaY: number }
   | (Required<WheelStep> & { readonly kind: "pull" })
@@ -70,7 +75,9 @@ function readFrameMessage(data: unknown): FrameMessage | undefined {
   }
   const message = data as Readonly<Record<string, unknown>>;
   const checks: Readonly<Record<FrameMessage["kind"], boolean>> = {
-    place: hasNumbers(message, ["scrollLeft", "scrollTop"]),
+    place:
+      hasNumbers(message, ["scrollLeft", "scrollTop"]) &&
+      (message["restoreId"] === undefined || typeof message["restoreId"] === "string"),
     zoom:
       hasNumbers(message, ["deltaY", "x", "y"]) &&
       Math.abs(Number(message["deltaY"])) <= MOST_ZOOM_PIXELS,
@@ -106,7 +113,8 @@ export function FramePage({ uri }: { readonly uri: DocumentUri }): ReactNode {
   const holder = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const glass = useRef<HTMLDivElement>(null);
-  const scrolled = useRef<Point>({ x: 0, y: 0 });
+  const savedPageScroll = desk.scrollOf(uri, "page");
+  const scrolled = useRef<Point>({ x: savedPageScroll.left, y: savedPageScroll.top });
   const waitingForDescription = useRef(new Map<string, (described: Described) => void>());
   const [boxes, setBoxes] = useState<ReadonlyMap<string, Box>>(new Map());
   const paths = usePathsOfMarks(uri);
@@ -151,6 +159,10 @@ export function FramePage({ uri }: { readonly uri: DocumentUri }): ReactNode {
     if (!element || !surface) {
       return undefined;
     }
+    const saved = desk.scrollOf(uri, "page");
+    scrolled.current = { x: saved.left, y: saved.top };
+    let pendingRestoreId: string | undefined =
+      saved.top > 0 || saved.left > 0 ? crypto.randomUUID() : undefined;
     const post = (message: Readonly<Record<string, unknown>>): void => {
       frame.current?.contentWindow?.postMessage(message, "*");
     };
@@ -188,6 +200,8 @@ export function FramePage({ uri }: { readonly uri: DocumentUri }): ReactNode {
         return { x: left - scrolled.current.x * scale, y: top - scrolled.current.y * scale };
       },
       scrollTop: () => scrolled.current.y,
+      scrollLeft: () => scrolled.current.x,
+      isScrollSettled: () => pendingRestoreId === undefined,
       scrollTo: (top) => post({ kind: "scrollTo", left: scrolled.current.x, top }),
       grid: () => undefined,
       place: (mark) => latestPlace.current(mark),
@@ -220,12 +234,22 @@ export function FramePage({ uri }: { readonly uri: DocumentUri }): ReactNode {
         stepBack(desk);
       }
     };
+    const takePlace = (message: Extract<FrameMessage, { readonly kind: "place" }>): void => {
+      if (pendingRestoreId !== undefined) {
+        if (message.restoreId !== pendingRestoreId) {
+          return;
+        }
+        pendingRestoreId = undefined;
+      }
+      scrolled.current = { x: message.scrollLeft, y: message.scrollTop };
+      desk.rememberScroll(uri, "page", { top: message.scrollTop, left: message.scrollLeft });
+      setShift(scrolled.current);
+      desk.panes.moved();
+    };
     const takeMessage = (message: FrameMessage): void => {
       switch (message.kind) {
         case "place":
-          scrolled.current = { x: message.scrollLeft, y: message.scrollTop };
-          setShift(scrolled.current);
-          desk.panes.moved();
+          takePlace(message);
           return;
         case "zoom":
           if (frame.current?.matches(":hover")) {
@@ -262,7 +286,12 @@ export function FramePage({ uri }: { readonly uri: DocumentUri }): ReactNode {
       }
     };
     const onLoad = (): void => {
-      post({ kind: "scrollTo", left: scrolled.current.x, top: scrolled.current.y });
+      post({
+        kind: "scrollTo",
+        left: scrolled.current.x,
+        top: scrolled.current.y,
+        ...(pendingRestoreId === undefined ? {} : { restoreId: pendingRestoreId }),
+      });
     };
     const onWheel = (event: WheelEvent): void => {
       const isAcross = event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY);
@@ -281,6 +310,9 @@ export function FramePage({ uri }: { readonly uri: DocumentUri }): ReactNode {
     const removePane = desk.panes.add(pane);
     const stopDrawing = bindDrawing({ desk, pane, surface, describe });
     return () => {
+      if (pendingRestoreId === undefined) {
+        desk.rememberScroll(uri, "page", { top: scrolled.current.y, left: scrolled.current.x });
+      }
       observer.disconnect();
       window.removeEventListener("message", onMessage);
       frameElement?.removeEventListener("load", onLoad);

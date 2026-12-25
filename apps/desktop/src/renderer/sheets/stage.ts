@@ -28,7 +28,9 @@ import {
   furthestScroll,
   layOutStash,
   scrollToSee,
+  visibleStashRange,
   type StashLayout,
+  type StashRange,
 } from "./stash-layout.ts";
 import { SwipeUp } from "./swipe-up.ts";
 import { msUntilOver, type WheelStep } from "./wheel-steps.ts";
@@ -66,6 +68,8 @@ const PULL_THAT_SHRINKS_AWAY = 1_300;
 
 export interface StageView {
   readonly isStashOpen: boolean;
+  readonly visibleStashRange: StashRange | undefined;
+  readonly leavingUris: readonly DocumentUri[];
   readonly closeUp: { readonly uri: DocumentUri; readonly zoom: number } | undefined;
   readonly heldUri: DocumentUri | undefined;
   readonly isFromList: boolean;
@@ -114,6 +118,8 @@ interface Frame {
 export class Stage {
   readonly view = new Store<StageView>({
     isStashOpen: false,
+    visibleStashRange: undefined,
+    leavingUris: [],
     closeUp: undefined,
     heldUri: undefined,
     isFromList: false,
@@ -181,11 +187,19 @@ export class Stage {
   attachSheet(uri: DocumentUri, element: HTMLElement): () => void {
     const standing = new StandingSheet(element);
     this.standing.set(uri, standing);
+    if (this.world && this.arrangement === this.options.arrangement.get()) {
+      this.placeFreshSheet(uri, standing, this.frame());
+    }
     return () => {
       if (this.standing.get(uri) === standing) {
         this.standing.delete(uri);
+        this.options.showAsPicture(uri, false);
       }
     };
+  }
+
+  sheetHeight(): number {
+    return heightOfSheet(this.window);
   }
 
   onFrame(listener: () => void): () => void {
@@ -211,11 +225,22 @@ export class Stage {
   relayout(): void {
     this.followArrangement();
     this.scrollTo(this.scrollGoal);
+    this.syncMountedSheets();
+    if (this.world) {
+      const frame = this.frame();
+      for (const [uri, standing] of this.standing) {
+        if (standing.now === undefined) {
+          this.placeFreshSheet(uri, standing, frame);
+        }
+      }
+    }
     this.wake();
   }
 
   startInWindow(): void {
-    this.options.renderNow(() => this.view.patch({ isStashOpen: false }));
+    this.options.renderNow(() =>
+      this.view.patch({ isStashOpen: false, visibleStashRange: undefined, leavingUris: [] }),
+    );
     this.followArrangement();
     this.moveEverything(0, 1);
     this.drawEverything(true);
@@ -504,8 +529,13 @@ export class Stage {
 
   private becomeTextNow(uri: DocumentUri): void {
     const standing = this.standing.get(uri);
-    const goal = this.laidOutGoal(uri, this.frame());
+    const frame = this.frame();
+    const goal = this.laidOutGoal(uri, frame);
     if (standing?.isPicture && goal && !this.isPictureNow(uri)) {
+      const stanceGoal = this.goalFor(uri, frame);
+      if (stanceGoal) {
+        this.syncCompactStance(uri, standing, stanceGoal, frame);
+      }
       standing.laidOut = goal;
       standing.isPicture = false;
       standing.draw();
@@ -518,6 +548,7 @@ export class Stage {
       this.putBack();
       this.measureRoom();
       this.scrollTo(this.scrollGoal);
+      this.syncMountedSheets();
       this.wake();
     }
   }
@@ -568,7 +599,7 @@ export class Stage {
     }
   }
 
-  private followArrangement(): void {
+  followArrangement(): void {
     const arrangement = this.options.arrangement.get();
     const before = this.arrangement;
     if (arrangement === before) {
@@ -584,18 +615,18 @@ export class Stage {
     }
     this.isChanging = true;
     for (const uri of before.shown) {
-      if (!shown.includes(uri) && !this.isStashOpen) {
+      if (!shown.includes(uri) && !this.isStashOpen && sheetAt(arrangement, uri)) {
         this.startLeaving(uri);
       }
     }
     for (const uri of shown) {
       const standing = this.standing.get(uri);
       standing?.element.removeAttribute("data-away");
-      standing?.setAsleep(false);
       this.arrived(uri);
     }
     const isPuttingAway = this.leaving.size > 0 && shown.length < before.shown.length;
     this.view.patch({ isPuttingAway });
+    this.syncMountedSheets();
   }
 
   private startLeaving(uri: DocumentUri): void {
@@ -625,13 +656,18 @@ export class Stage {
     }
     this.isChanging = true;
     if (isStashOpen) {
+      this.arriving = undefined;
       this.scroll = 0;
       this.scrollGoal = 0;
       [...this.leaving.keys()]
         .filter((uri) => !this.isLarge(uri))
         .forEach((uri) => this.arrived(uri));
     }
-    this.options.renderNow(() => this.view.patch({ isStashOpen }));
+    const nextRange = isStashOpen || this.openness > 0 ? this.visibleStashRangeNow() : undefined;
+    const leavingUris = [...this.leaving.keys()];
+    this.options.renderNow(() =>
+      this.view.patch({ isStashOpen, visibleStashRange: nextRange, leavingUris }),
+    );
   }
 
   private isLarge(uri: DocumentUri): boolean {
@@ -753,11 +789,13 @@ export class Stage {
     if (!goal) {
       return false;
     }
-    if (standing.isAsleep && this.maySleep(uri, frame)) {
-      standing.now = goal;
-      return false;
+    const isCompact = this.isCompactCard(uri, frame);
+    if (standing.now === undefined) {
+      standing.setCompact(isCompact);
+      standing.now = this.startOf(uri, goal, frame);
+    } else if (standing.isCompact !== isCompact) {
+      this.syncCompactStance(uri, standing, goal, frame);
     }
-    standing.now ??= this.startOf(uri, goal, frame);
     const followsHand = this.hand?.uri === uri || this.view.get().pulledUri === uri;
     const rate = this.leaving.has(uri) ? LEAVING_RATE : followsHand ? HAND_RATE : undefined;
     const part = this.sharing || seconds === undefined ? 1 : easedPart(seconds, rate);
@@ -804,14 +842,120 @@ export class Stage {
     return inFront.lens.ease(part);
   }
 
-  private startOf(uri: DocumentUri, goal: Stance, { slots }: Frame): Stance {
+  private startOf(uri: DocumentUri, goal: Stance, { slots, order, layout }: Frame): Stance {
     const { arriving } = this;
     if (arriving?.uri === uri) {
       this.arriving = undefined;
       this.standing.get(uri)?.letSpring();
       return arriving.stance;
     }
-    return slots.has(uri) ? { ...goal, top: goal.top + NEW_SHEET_RISE } : goal;
+    if (slots.has(uri)) {
+      return { ...goal, top: goal.top + NEW_SHEET_RISE };
+    }
+    const index = order.indexOf(uri);
+    if (index !== -1) {
+      const box = this.cardBox(layout, index);
+      return { ...goal, left: box.left, top: box.top };
+    }
+    return goal;
+  }
+
+  private placeFreshSheet(uri: DocumentUri, standing: StandingSheet, frame: Frame): void {
+    const goal = this.goalFor(uri, frame);
+    const laidOut = this.laidOutGoal(uri, frame);
+    if (!goal || !laidOut) {
+      return;
+    }
+    standing.setCompact(this.isCompactCard(uri, frame));
+    standing.isPicture = this.isPictureNow(uri);
+    if (!standing.isPicture) {
+      this.options.showAsPicture(uri, false);
+    }
+    standing.laidOut = laidOut;
+    standing.now = this.startOf(uri, goal, frame);
+    standing.draw();
+  }
+
+  private isCompactCard(uri: DocumentUri, { slots }: Frame): boolean {
+    return (
+      !slots.has(uri) && this.hand?.uri !== uri && !this.leaving.has(uri) && this.closeUpUri !== uri
+    );
+  }
+
+  private syncCompactStance(
+    uri: DocumentUri,
+    standing: StandingSheet,
+    goal: Stance,
+    frame: Frame,
+  ): void {
+    const isCompact = this.isCompactCard(uri, frame);
+    if (standing.isCompact === isCompact) {
+      return;
+    }
+    if (standing.now !== undefined) {
+      standing.now = this.convertStance(standing.now, goal, standing.isCompact, isCompact);
+    }
+    standing.setCompact(isCompact);
+    const laidOut = this.laidOutGoal(uri, frame);
+    if (laidOut) {
+      standing.laidOut = laidOut;
+    }
+  }
+
+  private convertStance(
+    now: Stance,
+    goal: Stance,
+    wasCompact: boolean,
+    isCompact: boolean,
+  ): Stance {
+    if (wasCompact && !isCompact) {
+      const targetPaper = goal.paper || PAGE_WIDTH;
+      const zoom = now.paper / targetPaper;
+      return {
+        whole: goal.whole,
+        paper: goal.paper,
+        notes: goal.notes,
+        left: now.left,
+        top: now.top,
+        zoom,
+        tilt: now.tilt,
+      };
+    }
+    const visualWhole = now.whole * now.zoom;
+    const visualPaper = now.paper * now.zoom;
+    return {
+      whole: visualWhole,
+      paper: visualPaper,
+      notes: 0,
+      left: now.left,
+      top: now.top,
+      zoom: 1,
+      tilt: now.tilt,
+    };
+  }
+
+  private visibleStashRangeNow(): StashRange {
+    const order = this.orderNow();
+    return visibleStashRange(this.layOutStashNow(), this.scroll, this.scrollGoal, order.length);
+  }
+
+  private syncMountedSheets(): void {
+    const current = this.view.get();
+    const nextRange =
+      this.isStashOpen || this.openness > 0 ? this.visibleStashRangeNow() : undefined;
+    const nextLeaving = [...this.leaving.keys()];
+    const sameRange =
+      (current.visibleStashRange === undefined && nextRange === undefined) ||
+      (current.visibleStashRange !== undefined &&
+        nextRange !== undefined &&
+        current.visibleStashRange.start === nextRange.start &&
+        current.visibleStashRange.end === nextRange.end);
+    const sameLeaving =
+      current.leavingUris.length === nextLeaving.length &&
+      current.leavingUris.every((uri, index) => uri === nextLeaving[index]);
+    if (!sameRange || !sameLeaving) {
+      this.view.patch({ visibleStashRange: nextRange, leavingUris: nextLeaving });
+    }
   }
 
   private goalFor(uri: DocumentUri, { slots, order, layout }: Frame): Stance | undefined {
@@ -835,10 +979,12 @@ export class Stage {
     const { left, top } = cardBoxAt(layout, index);
     const above = this.isStashOpen ? 0 : this.window.height;
     return {
-      ...withNotes(PAGE_WIDTH, this.options.hasNotes(uri)),
+      whole: layout.card.width,
+      paper: layout.card.width,
+      notes: 0,
       left,
       top: top - this.scrollGoal - above,
-      zoom: layout.zoom,
+      zoom: 1,
       tilt: 0,
     };
   }
@@ -897,12 +1043,11 @@ export class Stage {
     this.world.toggleAttribute("data-lifted", !this.isStashOpen || !isAtRest);
     this.drawSheets(frame, isAtRest);
     if (isAtRest) {
+      this.arriving = undefined;
       [...this.leaving.keys()].forEach((uri) => this.arrived(uri));
       this.view.patch({ isPuttingAway: false });
-      for (const [uri, standing] of this.standing) {
-        standing.setAsleep(standing.isInPlace && this.maySleep(uri, frame));
-      }
     }
+    this.syncMountedSheets();
     this.drawLens(isAtRest);
     for (const uri of becomeText) {
       this.options.showAsPicture(uri, false);
@@ -914,21 +1059,9 @@ export class Stage {
   }
 
   private drawSheets(frame: Frame, isAtRest: boolean): void {
-    const awoken: DocumentUri[] = [];
     for (const [uri, standing] of this.standing) {
-      const wasAsleep = standing.isAsleep;
-      standing.setAsleep(this.maySleep(uri, frame) && (wasAsleep || standing.isInPlace));
       standing.draw();
-      if (standing.isAsleep) {
-        continue;
-      }
       standing.element.toggleAttribute("data-away", this.isAway(uri, frame, isAtRest));
-      if (wasAsleep && standing.isPicture) {
-        awoken.push(uri);
-      }
-    }
-    for (const uri of awoken) {
-      this.options.showAsPicture(uri, true);
     }
   }
 
@@ -946,11 +1079,6 @@ export class Stage {
       return false;
     }
     return !order.includes(uri) || (isAtRest && !this.isStashOpen);
-  }
-
-  private maySleep(uri: DocumentUri, { slots }: Frame): boolean {
-    const isStashShut = !this.isStashOpen && this.openness === 0;
-    return isStashShut && this.hand?.uri !== uri && !slots.has(uri) && !this.leaving.has(uri);
   }
 
   private drawLens(isAtRest: boolean): void {
@@ -1009,9 +1137,7 @@ export class Stage {
     if (slot) {
       return { zoom: 1, height: heightOfSheet(this.window) };
     }
-    return order.includes(uri)
-      ? { zoom: layout.zoom, height: layout.card.height / layout.zoom }
-      : undefined;
+    return order.includes(uri) ? { zoom: 1, height: layout.card.height } : undefined;
   }
 
   private laidOutInHand(uri: DocumentUri): LaidOutAt {

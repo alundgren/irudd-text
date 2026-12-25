@@ -130,6 +130,7 @@ function useScrolledPane(
         return { x: bounds?.left ?? 0, y: bounds?.top ?? 0 };
       },
       scrollTop: () => scroller.current?.scrollTop ?? 0,
+      scrollLeft: () => scroller.current?.scrollLeft ?? 0,
       scrollTo: (top) => {
         scroller.current?.scrollTo({ top });
       },
@@ -160,6 +161,9 @@ function useScrolledPane(
     if (!element) {
       return undefined;
     }
+    const saved = desk.scrollOf(uri, "page");
+    element.scrollTop = saved.top;
+    element.scrollLeft = saved.left;
     const whole: Pane = { ...pane, element };
     const removePane = desk.panes.add(whole);
     const stopDrawing = bindDrawing({
@@ -173,13 +177,23 @@ function useScrolledPane(
         return Promise.resolve(content.current ? describeOnPage(content.current, points) : {});
       },
     });
-    element.addEventListener("scroll", desk.panes.moved, { passive: true });
+    const saveScroll = (): void => {
+      if (element.clientHeight > 0 || element.clientWidth > 0) {
+        desk.rememberScroll(uri, "page", { top: element.scrollTop, left: element.scrollLeft });
+      }
+    };
+    const onScroll = (): void => {
+      saveScroll();
+      desk.panes.moved();
+    };
+    element.addEventListener("scroll", onScroll, { passive: true });
     return () => {
-      element.removeEventListener("scroll", desk.panes.moved);
+      saveScroll();
+      element.removeEventListener("scroll", onScroll);
       stopDrawing();
       removePane();
     };
-  }, [desk, pane, picture]);
+  }, [desk, pane, picture, uri]);
 
   useLayoutEffect(() => {
     const element = content.current;

@@ -280,4 +280,44 @@ describe("EditorController ordered actions", () => {
     expect(controller.hasPendingEdits).toBe(false);
     expect(controller.text.toString()).toBe("server");
   });
+
+  it("ends active composition when EditContextBinding is destroyed", async () => {
+    const { EditContextBinding } =
+      await import("../packages/editor-view/src/surface/edit-context.ts");
+    const controller = new EditorController({
+      uri: "file:///workspace/ime.txt",
+      content: "hello",
+      rev: 0,
+      sessionPrefix: "win-ime",
+      onSendEdit: () => undefined,
+      onRequestResync: () => undefined,
+    });
+    const host = {} as HTMLElement;
+    let cleared = false;
+    const binding = new EditContextBinding({
+      host,
+      controller,
+      renderer: {} as never,
+      defaultLineHeight: 20,
+      onCompositionChange: (range) => {
+        if (range === undefined) {
+          cleared = true;
+        }
+      },
+      onSyncNeeded: () => undefined,
+    });
+    controller.beginComposition();
+    controller.receiveAuthorityCommit({
+      rev: 1,
+      changes: [{ from: 5, to: 5, insert: "!" }],
+    });
+    expect(controller.isComposing).toBe(true);
+    expect(controller.text.toString()).toBe("hello");
+
+    binding.destroy();
+
+    expect(controller.isComposing).toBe(false);
+    expect(cleared).toBe(true);
+    expect(controller.text.toString()).toBe("hello!");
+  });
 });

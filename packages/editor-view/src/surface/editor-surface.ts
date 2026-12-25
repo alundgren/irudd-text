@@ -27,6 +27,7 @@ export interface EditorSurfaceOptions extends TextDescription {
   readonly container: HTMLElement;
   readonly controller: EditorController;
   readonly lineHeight?: number | undefined;
+  readonly deferInitialRender?: boolean | undefined;
   readonly onSelectionChange?: ((selection: SelectionRange) => void) | undefined;
   readonly onViewportChange?: ((snapshot: ViewportSnapshot) => void) | undefined;
 }
@@ -81,7 +82,9 @@ export class EditorSurface {
     });
 
     this.bindHostListeners();
-    this.renderAndSync(false, true);
+    if (!options.deferInitialRender) {
+      this.renderAndSync(false, true);
+    }
   }
 
   get contentElement(): HTMLElement {
@@ -178,6 +181,18 @@ export class EditorSurface {
 
   refresh(): void {
     this.renderAndSync(true, true);
+  }
+
+  restoreScroll(top: number, left: number): void {
+    this.renderer.prepareHeight(this.controller.text);
+    this.host.scrollTop = top;
+    if (left === 0) {
+      this.renderAndSync(true, true);
+      return;
+    }
+    this.renderAndSync(true, false);
+    this.host.scrollLeft = left;
+    this.renderAndSync(false, true);
   }
 
   destroy(): void {

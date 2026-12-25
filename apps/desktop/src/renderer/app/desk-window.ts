@@ -99,6 +99,13 @@ export type WindowRequestRunner = (
   request: WindowRequest,
 ) => Promise<WindowOutcome>;
 
+export interface ScrollPlace {
+  readonly top: number;
+  readonly left: number;
+}
+
+const AT_TOP: ScrollPlace = { top: 0, left: 0 };
+
 export interface Naming {
   readonly kind: "file" | "folder" | "rename";
   readonly path: string;
@@ -189,7 +196,7 @@ export class DeskWindow {
   private previousUri: DocumentUri | undefined;
   private receivedRecoveryEvent = false;
   private readonly pinching = new Pinch();
-  private scrolledTo = new Map<DocumentUri, Map<string, number>>();
+  private savedScroll = new Map<DocumentUri, Map<"text" | "page", ScrollPlace>>();
 
   constructor(bridge: DesktopBridge, runRequest: WindowRequestRunner) {
     this.bridge = bridge;
@@ -238,6 +245,7 @@ export class DeskWindow {
       onFileShown: (uri, target) => this.fileShown(uri, target),
       onFileSaved: (uri, isDirty) => this.fileSaved(uri, isDirty),
       onFileClosed: (uri) => this.fileClosed(uri),
+      canFocusText: (uri) => sheetAt(this.arrangement.get(), uri)?.view !== "preview",
       onOtherEvent: (event) => this.handleEvent(event),
     });
     this.arrangement.subscribe(() => {
@@ -418,6 +426,7 @@ export class DeskWindow {
   }
 
   activateSheet(uri: DocumentUri): void {
+    this.surfaces.clearPendingFocus(uri);
     this.arrangement.set(activate(this.arrangement.get(), uri));
     this.session.makeActive(this.arrangement.get().activeUri);
   }
@@ -438,7 +447,27 @@ export class DeskWindow {
   }
 
   focusText(uri: DocumentUri): void {
-    this.surfaces.at(uri)?.surface.focus();
+    if (sheetAt(this.arrangement.get(), uri)?.view === "preview") {
+      this.surfaces.clearPendingFocus();
+      return;
+    }
+    this.surfaces.at(uri)?.focus();
+  }
+
+  scrollOf(uri: DocumentUri, space: "text" | "page"): ScrollPlace {
+    return this.savedScroll.get(uri)?.get(space) ?? AT_TOP;
+  }
+
+  rememberScroll(uri: DocumentUri, space: "text" | "page", place: ScrollPlace): void {
+    if (!sheetAt(this.arrangement.get(), uri)) {
+      return;
+    }
+    let bySpace = this.savedScroll.get(uri);
+    if (!bySpace) {
+      bySpace = new Map();
+      this.savedScroll.set(uri, bySpace);
+    }
+    bySpace.set(space, place);
   }
 
   putAway(uri: DocumentUri): void {
@@ -754,7 +783,7 @@ export class DeskWindow {
   }
 
   selectedLine(uri = this.arrangement.get().activeUri): string {
-    const text = this.surfaces.at(uri)?.surface.selectedText.text ?? "";
+    const text = this.surfaces.at(uri)?.selectedText.text ?? "";
     return text.includes("\n") ? "" : text;
   }
 
@@ -769,7 +798,7 @@ export class DeskWindow {
       uri: activeUri,
       space: "text",
       tool: "box",
-      points: boxAround(grid, file.surface.selectedText.selection),
+      points: boxAround(grid, file.selectedText.selection),
       grid,
     });
   }
@@ -777,11 +806,15 @@ export class DeskWindow {
   showAnchor(uri: DocumentUri, offset: number): void {
     const pane = this.panes.at(uri, "text");
     const grid = this.surfaces.at(uri)?.grid();
-    if (pane && grid) {
-      const line = grid.text.lineAt(Math.max(0, Math.min(grid.text.length, offset))).number;
-      const top = Math.max(0, (line - 1) * grid.lineHeight - pane.element.clientHeight * 0.28);
+    if (!grid) {
+      return;
+    }
+    const line = grid.text.lineAt(Math.max(0, Math.min(grid.text.length, offset))).number;
+    const height = pane?.element.clientHeight || this.stage.sheetHeight();
+    const top = Math.max(0, (line - 1) * grid.lineHeight - height * 0.28);
+    this.rememberScroll(uri, "text", { top, left: 0 });
+    if (pane) {
       pane.scrollTo(top);
-      this.scrolledTo.get(uri)?.set("text", top);
     }
   }
 
@@ -801,6 +834,7 @@ export class DeskWindow {
   }
 
   private stopTyping(): void {
+    this.surfaces.clearPendingFocus();
     const { activeElement } = document;
     if (activeElement instanceof HTMLElement && activeElement.closest("[data-sheet]")) {
       activeElement.blur();
@@ -809,22 +843,30 @@ export class DeskWindow {
 
   private showAsPicture(uri: DocumentUri, isPicture: boolean): void {
     const panes = (["text", "page"] as const).flatMap((space) => this.panes.at(uri, space) ?? []);
-    if (isPicture && !this.scrolledTo.has(uri)) {
-      this.scrolledTo.set(uri, new Map(panes.map((pane) => [pane.space, pane.scrollTop()])));
-    }
-    if (!isPicture) {
-      this.surfaces.setPictured(uri, false);
-    }
-    for (const pane of panes) {
-      const top = this.scrolledTo.get(uri)?.get(pane.space);
-      if (top !== undefined && top !== pane.scrollTop()) {
-        pane.scrollTo(top);
-      }
-    }
     if (isPicture) {
+      if (!this.surfaces.isPictured(uri)) {
+        for (const pane of panes) {
+          const isSettled = pane.isScrollSettled?.() ?? true;
+          if (isSettled && (pane.element.clientHeight > 0 || pane.element.clientWidth > 0)) {
+            this.rememberScroll(uri, pane.space, {
+              top: pane.scrollTop(),
+              left: pane.scrollLeft(),
+            });
+          }
+        }
+      }
       this.surfaces.setPictured(uri, true);
-    } else {
-      this.scrolledTo.delete(uri);
+      return;
+    }
+    this.surfaces.setPictured(uri, false);
+    for (const pane of panes) {
+      const saved = this.scrollOf(uri, pane.space);
+      if (saved.top !== pane.scrollTop()) {
+        pane.scrollTo(saved.top);
+      }
+      if (pane.space === "text" && saved.left !== pane.element.scrollLeft) {
+        pane.element.scrollLeft = saved.left;
+      }
     }
   }
 
@@ -854,7 +896,10 @@ export class DeskWindow {
   private apply({ arrangement: wanted, closed }: Change): void {
     const arrangement = this.stage.isStashOpen ? wanted : fillWithLone(wanted);
     if (arrangement !== this.arrangement.get()) {
-      flushSync(() => this.arrangement.set(arrangement));
+      flushSync(() => {
+        this.arrangement.set(arrangement);
+        this.stage.followArrangement();
+      });
       this.stage.relayout();
     }
     const { closingUri } = this.state.get();
@@ -1204,7 +1249,7 @@ export class DeskWindow {
   private forget(uri: DocumentUri): void {
     this.find.sheetClosed(uri);
     this.session.forget(uri);
-    this.scrolledTo.delete(uri);
+    this.savedScroll.delete(uri);
     this.forgetStatus(uri);
   }
 
@@ -1309,8 +1354,8 @@ export class DeskWindow {
     this.find.entryMoved(move);
     const follow = (uri: DocumentUri | undefined): DocumentUri | undefined =>
       uri && uriAfterMove(uri, move);
-    this.scrolledTo = new Map(
-      [...this.scrolledTo].map(([uri, tops]) => [uriAfterMove(uri, move), tops]),
+    this.savedScroll = new Map(
+      [...this.savedScroll].map(([uri, places]) => [uriAfterMove(uri, move), places]),
     );
     const movedNotLoaded = [...this.notLoadedYet].map((uri) => uriAfterMove(uri, move));
     this.notLoadedYet.clear();
