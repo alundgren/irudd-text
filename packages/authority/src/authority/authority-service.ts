@@ -32,6 +32,7 @@ import {
   type ViewportSnapshot,
 } from "@irudd-text/core";
 import { AuthorityError, toFileError } from "../authority-error.ts";
+import { readChatTitle, sendToChat } from "../chats/t3-command.ts";
 import { DiskWatcher } from "../fs/disk-watcher.ts";
 import {
   createFileOnDisk,
@@ -245,6 +246,8 @@ export class AuthorityService {
         (await this.openFileAs(actorId, filePath, { activate: false })).uri,
       getText: (uri) => this.buffers.get(uri)?.text,
       listFolders: () => this.folders.all,
+      sendToChat: (chat, message) => this.work.run(sendToChat(chat, message)),
+      readChatTitle: (chat) => this.work.run(readChatTitle(chat)),
     });
     this.onClose(() => this.desk.close());
   }

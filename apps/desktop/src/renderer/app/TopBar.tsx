@@ -14,7 +14,14 @@ import { IconButton } from "../shared/IconButton.tsx";
 import { shortcutText } from "../shared/shortcut-text.ts";
 import { stashOf } from "../sheets/arrangement.ts";
 import { toggleFileList } from "./close-up.ts";
-import { useDesk, useDeskState, useGlass, useStage, useArrangement } from "./desk-context.ts";
+import {
+  useArrangement,
+  useCanMark,
+  useDesk,
+  useDeskState,
+  useGlass,
+  useStage,
+} from "./desk-context.ts";
 
 const FOLDERS_IN_MENU = 8;
 
@@ -67,7 +74,8 @@ function MarkTools(): ReactNode {
   const desk = useDesk();
   const tool = useGlass((state) => state.tool);
   const hasSheets = useArrangement(({ sheets }) => sheets.length > 0);
-  if (!hasSheets) {
+  const canMark = useCanMark();
+  if (!hasSheets || !canMark) {
     return null;
   }
   return (
@@ -114,13 +122,15 @@ function AgentButton(): ReactNode {
   const desk = useDesk();
   const presence = useDeskState((state) => state.presence);
   const questions = useGlass((state) => state.questions);
+  const canMark = useCanMark();
   const unseen = useGlass((state) => state.unseenAnswerIds);
   const status = describeAgents(presence, questions, unseen.size);
+  const writesOnPress = status.mood === "calm" && canMark;
   const press = (): void => {
     const [answerId] = unseen;
     if (answerId !== undefined) {
       desk.goToAnswer(answerId);
-    } else if (status.mood === "calm") {
+    } else if (writesOnPress) {
       desk.leaveStash();
       desk.glass.writeToAgent(true);
     } else {
@@ -131,7 +141,7 @@ function AgentButton(): ReactNode {
     <Button
       className="agent-button"
       data-mood={status.mood}
-      title={status.mood === "calm" ? "Write to the agent" : undefined}
+      title={writesOnPress ? "Write to the agent" : undefined}
       onClick={press}
     >
       <span aria-live="polite">{status.words}</span>

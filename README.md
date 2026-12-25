@@ -11,8 +11,8 @@ Focuses on fast text editing, direct filesystem folder browsing, folder text
 search, syntax highlighting, and Markdown and HTML editing with preview.
 
 One or two files fill the window, and the ones you want at hand wait in a stash
-above it. You draw on them, send the marks, and the agent's answers land beside
-them.
+above it. With an agent in [T3 Code](https://github.com/pingdotgg/t3code) you can
+draw on them and send the marks to its chat, and its answers land beside them.
 
 ## Install on macOS
 
@@ -58,6 +58,10 @@ app's bundled runtime and automatically follows app updates.
 Add it once; agents started after that have the editor's tools whenever
 `irudd-text` is running. An agent that lacks them should say so and offer to add
 the server, not talk to the bridge by hand.
+
+Sending marks needs an agent that runs in T3 Code, because that is where
+`irudd-text` can wake it. The pen and the message box stay hidden otherwise.
+Agents elsewhere can still open, read and edit files.
 
 ## Folders and search
 

@@ -47,7 +47,7 @@ export function bindDrawing(options: DrawingOptions): () => void {
 
   const onPointerDown = (event: PointerEvent): void => {
     const tool = toolFor(desk.glass.state.get().tool, event);
-    if (!tool || startsOnMark(event)) {
+    if (!tool || !desk.canMark || startsOnMark(event)) {
       return;
     }
     event.preventDefault();

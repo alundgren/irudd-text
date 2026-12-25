@@ -2,7 +2,6 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { Tool } from "effect/ai";
 import { WindowActionSchema, type AuthorityIpcClient } from "@irudd-text/authority";
-import { introduceAgent } from "./desk-tools.ts";
 import { McpToolFailureSchema, toToolFailure } from "./tool-failure.ts";
 
 const WindowLookTool = Tool.make("window_look", {
@@ -28,7 +27,7 @@ const WindowActTool = Tool.make("window_act", {
     "move_message_box: move the box that marks and messages are sent from when it covers something. x goes from 0 (left) to 1 (right) and y from 0 (top) to 1 (bottom); it starts at 0.5, 1.",
     "select: select text by 1-based lines and columns, and scroll to it. A line and column alone place the cursor.",
     "find: highlight text in a file; null text closes the search.",
-    "mark: draw a box around lines with words beside it. send_marks sends all unsent marks, with an optional message, to the agent that waits for them. wipe_unsent_marks removes them.",
+    "mark: draw a box around lines with words beside it. send_marks sends all unsent marks, with an optional message, to an agent in a T3 Code chat: the one last chosen in the window, or the one that used irudd-text last. Both fail when no such agent is known. wipe_unsent_marks removes them.",
     "leave_shown_files: go back from what files_show laid out to the user's own files, putting its files in their stash when keepsFiles is true.",
     "change_settings: text size, calm motion, whether the file list is shown and how wide it is, and which quick gesture puts a file in the stash. To open a folder in the list, use file_list_show.",
     "drawer and finder: open one of their pages, or close with null.",
@@ -43,26 +42,18 @@ export const WINDOW_TOOLS = [WindowLookTool, WindowActTool] as const;
 export function createWindowHandlers(client: AuthorityIpcClient) {
   return {
     window_look: () =>
-      introduceAgent(client).pipe(
-        Effect.andThen(
-          Effect.tryPromise({
-            try: async () => ({ picturePath: await client.call("takeWindowPicture", {}) }),
-            catch: toToolFailure,
-          }),
-        ),
-      ),
+      Effect.tryPromise({
+        try: async () => ({ picturePath: await client.call("takeWindowPicture", {}) }),
+        catch: toToolFailure,
+      }),
 
     window_act: ({ action }: { readonly action: typeof WindowActionSchema.Type }) =>
-      introduceAgent(client).pipe(
-        Effect.andThen(
-          Effect.tryPromise({
-            try: async () => {
-              await client.call("actInWindow", action);
-              return { done: true as const };
-            },
-            catch: toToolFailure,
-          }),
-        ),
-      ),
+      Effect.tryPromise({
+        try: async () => {
+          await client.call("actInWindow", action);
+          return { done: true as const };
+        },
+        catch: toToolFailure,
+      }),
   };
 }

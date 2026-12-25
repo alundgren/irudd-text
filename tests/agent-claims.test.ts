@@ -12,6 +12,8 @@ function startDesk() {
     loadSettings: () => undefined,
     loadArrangement: () => undefined,
     saveQuestion: () => undefined,
+    loadChats: () => [],
+    saveChats: () => undefined,
   };
   const desk = new Desk({
     store: store as DeskOptions["store"],
@@ -22,6 +24,8 @@ function startDesk() {
       }),
     getText: () => undefined,
     listFolders: () => [],
+    sendToChat: () => Promise.resolve(),
+    readChatTitle: () => Promise.resolve("A chat"),
   });
   return { desk, finishOpening: () => finishOpening(FILE) };
 }
@@ -29,16 +33,17 @@ function startDesk() {
 describe("who works on a question", () => {
   it("stays with the second agent when the first one's last words arrive late", async () => {
     const { desk, finishOpening } = startDesk();
-    desk.agentConnected("agent:1", "First");
+    desk.agentConnected("agent:1", "First", { threadId: "1", cliPath: "/t3" });
     desk.agentConnected("agent:2", "Second");
-    const { questionId } = desk.askQuestion({
+    await Promise.resolve();
+    const { questionId } = await desk.askQuestion({
+      agentId: "t3:1",
       folderId: null,
       message: "Why?",
       marks: [],
       picturePaths: [],
     });
-    await desk.takeQuestion("agent:1", 0);
-    const secondAgentWaits = desk.takeQuestion("agent:2", 1_000);
+    await desk.readQuestion("agent:1");
     const lastWords = desk.answerQuestion(
       "agent:1",
       questionId,
@@ -46,7 +51,7 @@ describe("who works on a question", () => {
       false,
     );
     desk.agentDisconnected("agent:1");
-    expect((await secondAgentWaits)?.questionId).toBe(questionId);
+    expect((await desk.readQuestion("agent:2", questionId))?.questionId).toBe(questionId);
     finishOpening();
     await lastWords;
 

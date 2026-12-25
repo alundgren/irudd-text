@@ -29,6 +29,7 @@ import {
 const MAX_HELLO_BYTES = 4 * 1024;
 const MAX_FRAME_BYTES = 16 * 1024 * 1024;
 const HANDSHAKE_TIMEOUT_MS = 2_000;
+const INTRODUCTION: AuthorityMethod = "introduceAgent";
 
 interface ConnectionContext {
   readonly actorId: ActorId;
@@ -112,6 +113,10 @@ function handleAuthenticatedLine(
       error: { code: "invalid_request", message: formatErrorMessage(error) },
     });
     return;
+  }
+
+  if (context.role === "agent" && request.method !== INTRODUCTION) {
+    authority.desk.agentActed(context.actorId);
   }
 
   const controller = new AbortController();
@@ -218,7 +223,7 @@ function attachSocketConnection(options: {
       rendererSockets.add(socket);
       authority.window.attach();
     } else {
-      authority.desk.agentConnected(actorId, hello.clientName);
+      authority.desk.agentConnected(actorId, hello.clientName, hello.t3Chat);
     }
     if (hello.subscribeEvents) {
       const unsubscribe = authority.subscribe((event: AuthorityEvent) => {
@@ -231,6 +236,10 @@ function attachSocketConnection(options: {
       protocolVersion: IPC_PROTOCOL_VERSION,
       actorId,
     });
+    if (hello.subscribeEvents) {
+      const event: AuthorityEvent = { kind: "agent_presence", presence: authority.desk.presence };
+      sendJsonLine(socket, { kind: "event", event });
+    }
   };
 
   const handleLine = (line: string): void => {

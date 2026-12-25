@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { Mark, NewQuestion, Question } from "@irudd-text/authority";
+import type { KnownAgent, Mark, NewQuestion, Question } from "@irudd-text/authority";
 import { createChangeSet } from "@irudd-text/core";
 import type { DesktopBridge } from "../apps/desktop/src/ipc.contract.ts";
 import { Glass } from "../apps/desktop/src/renderer/glass/glass.ts";
 
 const FILE = "file:///a.ts";
+const FIRST: KnownAgent = { agentId: "first", name: "First", takesMarks: true };
+const SECOND: KnownAgent = { agentId: "second", name: "Second", takesMarks: true };
 
 function markAt(markId: string, from: number): Mark {
   return {
@@ -34,6 +36,7 @@ function questionWith(...answerIds: readonly string[]): Question {
 
 function startGlass(takePictures: () => Promise<readonly string[]> = () => Promise.resolve([])) {
   const asked: NewQuestion[] = [];
+  let agents: readonly KnownAgent[] = [FIRST, SECOND];
   let changes = 0;
   const bridge: Partial<DesktopBridge> = {
     takePictures,
@@ -45,6 +48,7 @@ function startGlass(takePictures: () => Promise<readonly string[]> = () => Promi
   const glass = new Glass({
     bridge: bridge as DesktopBridge,
     folderId: () => null,
+    agents: () => agents,
     onMarksChanged: () => {
       changes++;
     },
@@ -53,7 +57,11 @@ function startGlass(takePictures: () => Promise<readonly string[]> = () => Promi
       throw new Error(problem);
     },
   });
-  return { glass, asked, changes: () => changes };
+  const setAgents = (next: readonly KnownAgent[]): void => {
+    agents = next;
+    glass.agentsChanged();
+  };
+  return { glass, asked, setAgents, changes: () => changes };
 }
 
 describe("the glass", () => {
@@ -97,5 +105,31 @@ describe("the glass", () => {
 
     expect(asked[0]?.marks).toMatchObject([{ markId: "kept", anchor: { from: 7, to: 8 } }]);
     expect(glass.state.get().drafts).toEqual([]);
+  });
+
+  it("keeps sending to the agent it was written for when another one becomes busier", async () => {
+    const { glass, asked, setAgents } = startGlass();
+    glass.writeToAgent(true);
+    glass.setMessage("Hello");
+    setAgents([SECOND, FIRST]);
+    await glass.send();
+    expect(asked[0]?.agentId).toBe("first");
+
+    glass.writeToAgent(true);
+    glass.chooseAgent("first");
+    glass.setMessage("Hello again");
+    await glass.send();
+    expect(asked[1]?.agentId).toBe("first");
+  });
+
+  it("puts the pen down and keeps the marks when no agent can get them", async () => {
+    const { glass, asked, setAgents } = startGlass();
+    glass.load([markAt("m", 4)], []);
+    glass.choose("box");
+    setAgents([{ ...FIRST, takesMarks: false }]);
+    await glass.send();
+
+    expect(asked).toEqual([]);
+    expect(glass.state.get()).toMatchObject({ tool: "cursor", drafts: [{ markId: "m" }] });
   });
 });

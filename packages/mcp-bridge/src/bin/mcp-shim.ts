@@ -4,6 +4,7 @@ import * as Logger from "effect/Logger";
 import { resolveLocalIpcEndpoint, type AuthorityIpcClient } from "@irudd-text/authority";
 import { NodeStdioLayer } from "../node-stdio.ts";
 import { createMcpStdioServerLayer } from "../server.ts";
+import { findT3Chat } from "../t3-chat.ts";
 
 const RECONNECT_EVERY_MS = 3_000;
 
@@ -25,7 +26,7 @@ async function main(): Promise<void> {
 
   const { client, layer } = createMcpStdioServerLayer({
     endpoint,
-    clientName: process.env["IRUDD_CLIENT_NAME"] ?? "mcp-stdio",
+    t3Chat: findT3Chat(process.env),
   });
 
   const runnable = Layer.launch(

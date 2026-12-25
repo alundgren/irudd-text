@@ -10,7 +10,7 @@ import {
 } from "../ipc.contract.ts";
 import { describeAgentSetup } from "./agent-setup.ts";
 import { showIconInDock } from "./app-icon.ts";
-import { buildApplicationMenuTemplate } from "./application-menu.ts";
+import { buildApplicationMenuTemplate, showMarkItems } from "./application-menu.ts";
 import { startAuthorityHost, type AuthorityHost } from "./authority-host.ts";
 import {
   APP_NAME,
@@ -162,11 +162,17 @@ async function boot(): Promise<void> {
   const sendMenuAction = (action: MenuAction): void => {
     sendToRenderer("menuAction", action);
   };
+  const applicationMenu = Menu.buildFromTemplate(buildApplicationMenuTemplate(sendMenuAction));
+  let canMark = false;
   const host = await startAuthorityHost({
     daemonEntryPath: DAEMON_ENTRY,
     env: RUNTIME_PROFILE.authorityEnv,
     moveToTrash: (entryPath) => shell.trashItem(entryPath),
     onEvent: (event) => {
+      if (event.kind === "agent_presence") {
+        canMark = event.presence.agents.some((agent) => agent.takesMarks);
+        showMarkItems(applicationMenu, canMark);
+      }
       sendToRenderer("authorityEvent", event);
     },
     onUnexpectedExit: (code) => {
@@ -194,8 +200,7 @@ async function boot(): Promise<void> {
       getMainWindow: () => mainWindow,
     }),
   });
-  const menuTemplate = buildApplicationMenuTemplate(sendMenuAction);
-  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate));
+  Menu.setApplicationMenu(applicationMenu);
 
   mainWindow = createLockedMainWindow({
     preloadPath: PRELOAD_PATH,
@@ -209,7 +214,7 @@ async function boot(): Promise<void> {
       mainWindow = undefined;
     },
   });
-  installTextMenu(mainWindow, sendMenuAction);
+  installTextMenu(mainWindow, () => canMark, sendMenuAction);
   runShortcutsPressedInPreviews(mainWindow, sendMenuAction);
   keepCallsOffTheNetwork(mainWindow.webContents);
   await mainWindow.loadURL(SHELL_URL);

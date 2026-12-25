@@ -122,6 +122,10 @@ export interface DeskState {
   readonly authorityLost: boolean;
 }
 
+export function canMark({ presence }: Pick<DeskState, "presence">): boolean {
+  return presence.agents.some((agent) => agent.takesMarks);
+}
+
 export class DeskWindow {
   readonly bridge: DesktopBridge;
   readonly state = new Store<DeskState>({
@@ -203,6 +207,7 @@ export class DeskWindow {
     this.glass = new Glass({
       bridge,
       folderId: () => this.state.get().folder?.folderId ?? null,
+      agents: () => this.state.get().presence.agents,
       onMarksChanged: () => this.saveArrangementSoon(),
       areasToPicture: (uris) => areasOfMarks(this.panes, uris),
       reportProblem: this.reportProblem,
@@ -467,6 +472,10 @@ export class DeskWindow {
   private readonly pathOf = (uri: DocumentUri): string =>
     pathInFolder(uri, this.state.get().folder?.rootUri);
 
+  get canMark(): boolean {
+    return canMark(this.state.get());
+  }
+
   chooseTool(tool: Tool): void {
     if (tool !== "cursor") {
       this.leaveStash();
@@ -723,7 +732,7 @@ export class DeskWindow {
   markSelection(): void {
     const { activeUri } = this.arrangement.get();
     const file = this.surfaces.at(activeUri);
-    if (activeUri === undefined || !file || !this.panes.at(activeUri, "text")) {
+    if (!this.canMark || activeUri === undefined || !file || !this.panes.at(activeUri, "text")) {
       return;
     }
     const grid = file.grid();
@@ -1116,6 +1125,7 @@ export class DeskWindow {
         return;
       case "agent_presence":
         this.state.patch({ presence: event.presence });
+        this.glass.agentsChanged();
         return;
       case "question_changed":
         this.glass.questionChanged(event.question);

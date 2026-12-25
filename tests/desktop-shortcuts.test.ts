@@ -110,6 +110,7 @@ describe("the menu on a right-click", () => {
     isEditable: true,
     selectionText: "",
     isInField: false,
+    canMark: true,
   };
 
   function labelsFor(clicked: Partial<ClickedText>, onAction: (action: MenuAction) => void) {
@@ -128,6 +129,7 @@ describe("the menu on a right-click", () => {
       "Select All",
       "Mark This for the Agent",
     ]);
+    expect(labelsFor({ canMark: false }, ignore)).toEqual(["cut", "copy", "paste", "Select All"]);
   });
 
   it("offers only copying on text that cannot be edited, and nothing on nothing", () => {

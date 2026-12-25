@@ -299,7 +299,7 @@ describe("MCP stdio bridge lifecycle", () => {
         "folder_files",
         "folder_search",
         "marks_answer",
-        "marks_wait",
+        "marks_read",
         "marks_wipe",
         "unsaved_discard",
         "unsaved_list",

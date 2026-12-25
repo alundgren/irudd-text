@@ -93,13 +93,17 @@ always editable. There is no separate mode for viewing.
 - **Answers land beside the mark.** The view never moves by itself. An answer
   is announced, and opens when you ask for it. It takes its room from its own
   sheet, not from the others. In a narrow sheet it lies over the text.
-- **Always at hand.** The marking tools stand in the top bar whenever a file is
-  open, with or without an agent. What you send before one is connected waits
-  for the first that is.
+- **Only when someone gets them.** Marks go straight into the agent's own chat
+  and wake it. The marking tools are there when irudd-text can reach such a
+  chat, and gone when it cannot, so you never send marks to nobody. With several
+  chats you pick which one gets them. If sending fails, the window says so and
+  your marks stay.
+- **Old answers stay readable,** also when no chat can be reached.
 - **Marking happens in the window.** Choosing a marking tool in the stash goes
   back to the file.
 - **Without an agent it is a text editor.** The window says where to connect
-  one, and nothing else asks for it.
+  one, and nothing else asks for it. An agent that cannot be woken still reads
+  and edits files with you.
 - **An agent uses the window as you do.** What it opens, opens. To explain
   something across files it can also lay out files of its own, with
   pointers between them: two in the window and the others in a stash. You can go

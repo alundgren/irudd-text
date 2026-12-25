@@ -236,8 +236,6 @@ export type FolderSearchResult = typeof FolderSearchResultSchema.Type;
 export type FolderSearchMatch = FolderSearchResult["matches"][number];
 export type StructuredBufferEdit = typeof StructuredBufferEditSchema.Type;
 
-export const LONGEST_WAIT_MS = 8_000;
-
 const AUTHORITY_CALLS = {
   openFolder: defineCall({
     params: Schema.Struct({ path: Schema.String }),
@@ -495,9 +493,9 @@ const AUTHORITY_CALLS = {
     run: ({ desk }, question) => desk.askQuestion(question),
   }),
   askAgain: defineCall({
-    params: QuestionParamsSchema,
+    params: Schema.Struct({ questionId: Schema.String, agentId: Schema.String }),
     result: Schema.Void,
-    run: ({ desk }, { questionId }) => desk.askAgain(questionId),
+    run: ({ desk }, { questionId, agentId }) => desk.askAgain(questionId, agentId),
   }),
   wipeQuestion: defineCall({
     params: QuestionParamsSchema,
@@ -524,12 +522,10 @@ const AUTHORITY_CALLS = {
     result: Schema.Void,
     run: ({ desk }, { name }, actorId) => desk.agentIntroduced(actorId, name),
   }),
-  takeQuestion: defineCall({
-    params: Schema.Struct({
-      waitMs: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: LONGEST_WAIT_MS })),
-    }),
+  readQuestion: defineCall({
+    params: Schema.Struct({ questionId: Schema.optional(Schema.String) }),
     result: Schema.NullOr(QuestionForAgentSchema),
-    run: ({ desk }, { waitMs }, actorId) => desk.takeQuestion(actorId, waitMs),
+    run: ({ desk }, { questionId }, actorId) => desk.readQuestion(actorId, questionId),
   }),
   answerQuestion: defineCall({
     params: Schema.Struct({

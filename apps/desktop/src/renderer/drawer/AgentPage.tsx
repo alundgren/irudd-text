@@ -2,7 +2,7 @@ import type { Question } from "@irudd-text/authority";
 import { Button } from "@ui-sdk/react/button";
 import { useEffect, useState, type ReactNode } from "react";
 import type { AgentSetup } from "../../ipc.contract.ts";
-import { useDesk, useDeskState, useGlass } from "../app/desk-context.ts";
+import { useCanMark, useDesk, useDeskState, useGlass } from "../app/desk-context.ts";
 import { fileNameOf } from "../shared/file-names.ts";
 
 const OUTCOME_SHOWS_MS = 1_600;
@@ -47,6 +47,7 @@ function CopyText({ name, text }: { readonly name: string; readonly text: string
 
 function QuestionRow({ question }: { readonly question: Question }): ReactNode {
   const desk = useDesk();
+  const canMark = useCanMark();
   const first = question.marks[0];
   const words =
     question.message ||
@@ -74,7 +75,7 @@ function QuestionRow({ question }: { readonly question: Question }): ReactNode {
         {question.agentName ? `, ${question.agentName}` : ""}
       </span>
       <div className="row-actions">
-        {question.status !== "waiting" && (
+        {canMark && (
           <Button className="quiet" onClick={() => desk.glass.askAgain(question.questionId)}>
             Ask again
           </Button>
@@ -103,8 +104,8 @@ function ConnectAgent(): ReactNode {
       <CopyText name="Codex" text={setup.codexCommand} />
       <CopyText name="Other agents" text={setup.otherClients} />
       <p>
-        To have it answer your marks as you make them, tell it:{" "}
-        <q>Wait for my marks in irudd-text</q>.
+        An agent in a T3 Code chat also gets the marks you draw on your files. Other agents can read
+        and edit your files, but a mark cannot reach them.
       </p>
     </>
   );
@@ -120,18 +121,14 @@ export function AgentPage(): ReactNode {
     <>
       {agents.length > 0 && (
         <ul className="rows">
-          {agents.map((agent, index) => (
-            <li key={`${agent.name}-${index}`}>
+          {agents.map((agent) => (
+            <li key={agent.agentId}>
               <b>{agent.name}</b>
-              <span>{agent.listening ? "Waiting for your marks" : "Connected"}</span>
+              {agent.chatTitle !== undefined && <span>{agent.chatTitle}</span>}
+              <span>{agent.takesMarks ? "Gets your marks" : "Reads and edits files"}</span>
             </li>
           ))}
         </ul>
-      )}
-      {agents.length > 0 && !agents.some((agent) => agent.listening) && (
-        <p>
-          It is not waiting for marks. Tell it: <q>Wait for my marks in irudd-text</q>.
-        </p>
       )}
       {questions.length > 0 && (
         <section aria-label="What you asked">

@@ -4,8 +4,18 @@ import os from "node:os";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { afterAll, describe, expect, it } from "vite-plus/test";
-import { AuthorityIpcClient, resolveLocalIpcEndpoint } from "../packages/authority/src/index.ts";
-import { createInMemoryStdioMcpClient } from "../simulation/fakes/in-memory-mcp-client.ts";
+import {
+  AuthorityIpcClient,
+  resolveLocalIpcEndpoint,
+  type T3Chat,
+} from "../packages/authority/src/index.ts";
+import { connectAgent } from "../simulation/fakes/agent-in-t3-code.ts";
+import {
+  installFakeT3Code,
+  questionIdIn,
+  type FakeT3Code,
+} from "../simulation/fakes/fake-t3-code.ts";
+import { callTool, type InMemoryMcpClient } from "../simulation/fakes/in-memory-mcp-client.ts";
 import { READY_WINDOW_SELECTOR, launchHiddenDesktopApp } from "../tools/hidden-desktop-app.ts";
 
 const tempRoots: string[] = [];
@@ -18,6 +28,7 @@ async function makeTempDir(prefix: string): Promise<string> {
 }
 
 const STEP_TIMEOUT_MS = 8_000;
+const BAR_HEIGHT = 46;
 
 async function waitForCondition(
   predicate: () => Promise<boolean> | boolean,
@@ -60,23 +71,20 @@ async function launchDesktopE2e(
   return { app, agentClient, endpoint };
 }
 
-async function startAgent(endpoint: Parameters<typeof createInMemoryStdioMcpClient>[0]) {
-  const mcp = await createInMemoryStdioMcpClient(endpoint);
-  return {
-    connect: async (): Promise<void> => {
-      await mcp.request("initialize", {
-        protocolVersion: "2025-11-25",
-        capabilities: {},
-        clientInfo: { name: "helper", version: "1" },
-      });
-      await mcp.notify("notifications/initialized");
-    },
-    callTool: async (name: string, args: Readonly<Record<string, unknown>>) => {
-      const reply = await mcp.request("tools/call", { name, arguments: args });
-      return reply.result?.["structuredContent"] as Record<string, unknown>;
-    },
-    close: () => mcp.close(),
-  };
+async function resultOf(
+  agent: InMemoryMcpClient,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  return (await callTool(agent, name, args)).result?.["structuredContent"] as Record<
+    string,
+    unknown
+  >;
+}
+
+async function nextQuestionId(t3: FakeT3Code, count: number): Promise<string> {
+  await waitForCondition(async () => (await t3.messages()).length === count);
+  return questionIdIn((await t3.messages()).at(-1)!);
 }
 
 async function markFirstLine(page: Page, sheet: Locator, words: string): Promise<void> {
@@ -391,20 +399,20 @@ describe("Electron 46 desktop shell E2E", () => {
     const { app, agentClient, endpoint } = await launchDesktopE2e(path.join(root, "state"), {
       openFilePath: filePath,
     });
-    const agent = await startAgent(endpoint);
-    const { callTool } = agent;
+    const t3 = await installFakeT3Code(root);
+    const page = await app.firstWindow();
+    await page.waitForSelector(READY_WINDOW_SELECTOR);
+    const agent = await connectAgent(endpoint, "helper", t3.chat("chat-1"));
     try {
-      const page = await app.firstWindow();
-      await page.waitForSelector(READY_WINDOW_SELECTOR);
-      await agent.connect();
-      const asked = callTool("marks_wait", { waitSeconds: 20 });
       await page.getByRole("button", { name: "helper is ready" }).waitFor();
 
       await markFirstLine(page, sheetOf(page, "sum.ts"), "Why one?");
       await page.getByRole("textbox", { name: "Message to the agent" }).fill("Quick look");
       await page.getByRole("button", { name: "Send" }).click();
 
-      const { question } = (await asked) as {
+      const { question } = (await resultOf(agent, "marks_read", {
+        questionId: await nextQuestionId(t3, 1),
+      })) as {
         question: {
           readonly questionId: string;
           readonly message: string;
@@ -423,7 +431,8 @@ describe("Electron 46 desktop shell E2E", () => {
       ]);
       expect((await fs.stat(question.picturePaths[0]!)).size).toBeGreaterThan(1_000);
 
-      await callTool("marks_answer", {
+      await page.getByRole("button", { name: "helper is looking" }).waitFor();
+      await callTool(agent, "marks_answer", {
         questionId: question.questionId,
         answers: [{ markId: question.marks[0]!.markId, text: "It is only a **placeholder**." }],
       });
@@ -438,13 +447,13 @@ describe("Electron 46 desktop shell E2E", () => {
       await answer.getByRole("button", { name: "Wipe this answer" }).click();
       await answer.waitFor({ state: "detached" });
 
-      const askedAgain = callTool("marks_wait", { waitSeconds: 20 });
       await page.getByRole("button", { name: "helper is ready" }).click();
       await page.getByRole("textbox", { name: "Message to the agent" }).fill("What is this for?");
       await page.getByRole("button", { name: "Send" }).click();
-      const message = (await askedAgain) as { question: { readonly questionId: string } };
-      await callTool("marks_answer", {
-        questionId: message.question.questionId,
+      const questionId = await nextQuestionId(t3, 2);
+      await page.getByRole("button", { name: "Sent to helper" }).waitFor();
+      await callTool(agent, "marks_answer", {
+        questionId,
         answers: [{ text: "It adds **numbers**." }],
       });
       await page.getByRole("button", { name: "1 new answer" }).click();
@@ -476,35 +485,73 @@ describe("Electron 46 desktop shell E2E", () => {
     }
   });
 
-  it.concurrent("marks without an agent, and hands the marks to the one that connects later", async () => {
-    const root = await makeTempDir("irudd-desktop-early-marks-");
+  it.concurrent("offers marks only when an agent can get them, and keeps them when T3 Code is closed", async () => {
+    const root = await makeTempDir("irudd-desktop-no-marks-");
     const filePath = path.join(root, "sum.ts");
     await fs.writeFile(filePath, "export const sum = 1;\nexport const rest = 2;\n");
     const { app, agentClient, endpoint } = await launchDesktopE2e(path.join(root, "state"), {
       openFilePath: filePath,
     });
-    const agent = await startAgent(endpoint);
+    const agents: InMemoryMcpClient[] = [];
+    const connect = async (...agent: [name: string, chat?: T3Chat]): Promise<void> => {
+      agents.push(await connectAgent(endpoint, ...agent));
+    };
     try {
       const page = await app.firstWindow();
       await page.waitForSelector(READY_WINDOW_SELECTOR);
       await sheetOf(page, "sum.ts").waitFor();
+      const box = page.getByRole("radio", { name: "Mark a box" });
+      const composer = page.getByRole("form", { name: "Message to the agent" });
+      const markItems = () =>
+        app.evaluate(({ Menu }) =>
+          ["markSelection", "sendMarks"].map(
+            (id) => Menu.getApplicationMenu()!.getMenuItemById(id)!.visible,
+          ),
+        );
+
+      await page.getByRole("button", { name: "Connect an agent" }).click();
+      const drawer = page.getByRole("dialog", { name: "Drawer" });
+      await drawer.getByRole("button", { name: "Copy for Claude Code" }).waitFor();
+      expect((await drawer.boundingBox())!.y).toBeGreaterThanOrEqual(BAR_HEIGHT);
+      await drawer.getByRole("button", { name: "Close the drawer" }).click();
+      await drawer.waitFor({ state: "hidden" });
+
+      await connect("terminal");
+      await page.getByRole("button", { name: "terminal is connected" }).waitFor();
+      expect(await box.count()).toBe(0);
+      expect(await markItems()).toEqual([false, false]);
+      await sheetOf(page, "sum.ts").locator(".irudd-editor-line-text").first().click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("ControlOrMeta+Shift+M");
+      expect(await composer.count()).toBe(0);
+
+      const t3 = await installFakeT3Code(root);
+      await connect("helper", t3.chat("one"));
+      await box.waitFor();
+      expect(await markItems()).toEqual([true, true]);
       await page.getByRole("button", { name: "Stash 0" }).click();
       await page.waitForSelector("[data-desk][data-stash-open]");
-      await page.getByRole("radio", { name: "Mark a box" }).click();
+      await box.click();
       await page.waitForSelector("[data-desk]:not([data-stash-open])");
       await page.waitForTimeout(600);
-
       await markFirstLine(page, sheetOf(page, "sum.ts"), "Why one?");
-      await page.getByRole("button", { name: "Send" }).click();
-      await page.getByRole("button", { name: "Waiting for an agent" }).waitFor();
+      await composer.getByText("To helper: Chat one").waitFor();
 
-      await agent.connect();
-      expect(await agent.callTool("marks_wait", { waitSeconds: 5 })).toMatchObject({
-        question: { marks: [{ words: "Why one?", markedText: "export const sum = 1;" }] },
-      });
-      await page.getByRole("button", { name: "helper is looking" }).waitFor();
+      await connect("other", t3.chat("two"));
+      await composer.getByRole("button", { name: "To helper: Chat one" }).click();
+      await page.getByRole("menuitem", { name: "other: Chat two" }).click();
+      await t3.failWith("No running T3 Code server.");
+      await page.getByRole("button", { name: "Send" }).click();
+      await page.getByText("No running T3 Code server.").waitFor();
+      await composer.getByRole("button", { name: "To other: Chat two" }).waitFor();
+
+      await t3.failWith(undefined);
+      await page.getByRole("button", { name: "Send" }).click();
+      await page.getByRole("button", { name: "Sent to other" }).waitFor();
+      await composer.waitFor({ state: "detached" });
+      expect(await t3.messages()).toMatchObject([{ threadId: "two" }]);
     } finally {
-      await agent.close();
+      await Promise.all(agents.map((agent) => agent.close()));
       agentClient.close();
       await app.close();
     }

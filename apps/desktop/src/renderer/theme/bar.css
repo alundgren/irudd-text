@@ -102,11 +102,6 @@
   display: none;
 }
 
-.agent-button[data-mood="stuck"]::before {
-  background: none;
-  box-shadow: inset 0 0 0 2px var(--gold);
-}
-
 .agent-button[data-mood="busy"]::before {
   background: var(--gold);
   animation: beat 0.9s infinite alternate ease-in-out;
