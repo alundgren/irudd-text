@@ -81,9 +81,14 @@ import {
   type Sheet,
 } from "../sheets/arrangement.ts";
 import { areasOfMarks } from "./mark-areas.ts";
-import { LazyFileTree, LazyPagePane, LazySheetViewChoice } from "./lazy-views.ts";
+import {
+  LazyFileTree,
+  LazyPagePane,
+  LazySheetViewChoice,
+  LazyStashTextPreview,
+} from "./lazy-views.ts";
 
-const SAVE_AFTER_MS = 400;
+const SAVE_AFTER_MS = 200;
 const MOST_STEPS_BACK = 50;
 const FIRST_SETTINGS: WindowSettings = {
   textSize: 14,
@@ -181,6 +186,7 @@ export class DeskWindow {
   private readonly started = Promise.withResolvers<void>();
   private lastShown: Promise<void> = Promise.resolve();
   private stashLoaded: Promise<void> = Promise.resolve();
+  private wakeDeferredStash: (() => void) | undefined;
   private readonly notLoadedYet = new Set<DocumentUri>();
   private readonly loadingStashed = new Map<DocumentUri, Promise<void>>();
   private ownArrangement: Arrangement | undefined;
@@ -253,7 +259,7 @@ export class DeskWindow {
     });
     this.arrangement.subscribe(() => {
       this.rememberPrevious();
-      queueMicrotask(() => void this.saveArrangementNow());
+      this.saveArrangementSoon();
     });
   }
 
@@ -296,7 +302,7 @@ export class DeskWindow {
       .map((buffer) => buffer.uri)
       .filter((uri) => uri.startsWith("untitled:"));
     await Promise.all([
-      this.restoreArrangement(desk.arrangement, activeUri, unnamed, fontsLoaded),
+      this.restoreArrangement(desk.arrangement, activeUri, unnamed, fontsLoaded, true),
       fileTreeLoaded,
     ]);
     this.state.patch({ isReady: true });
@@ -305,6 +311,10 @@ export class DeskWindow {
   }
 
   openPath(path: string, target: JumpTarget = {}): Promise<void> {
+    if (previewKindOf(path as DocumentUri) !== undefined) {
+      void LazyPagePane.preload().catch(() => undefined);
+      void LazySheetViewChoice.preload().catch(() => undefined);
+    }
     return this.attempt(async () => {
       await this.bridge.openFile({ path, ...target });
     });
@@ -481,6 +491,7 @@ export class DeskWindow {
   }
 
   putAway(uri: DocumentUri): void {
+    void LazyStashTextPreview.preload().catch(() => undefined);
     this.rearrange({ arrangement: putAway(this.arrangement.get(), uri), closed: [] });
     this.followWindow();
   }
@@ -547,6 +558,7 @@ export class DeskWindow {
     if (this.stage.isStashOpen) {
       return;
     }
+    void LazyStashTextPreview.preload().catch(() => undefined);
     this.stopTyping();
     this.glass.choose("cursor");
     this.stashSearch.set(NO_SEARCH);
@@ -991,6 +1003,7 @@ export class DeskWindow {
     askedUri: DocumentUri | undefined,
     unnamed: readonly DocumentUri[],
     readyBeforeMount: Promise<unknown> = Promise.resolve(),
+    deferStashLoad = false,
   ): Promise<void> {
     const known = saved ?? NOTHING_OPEN;
     const missing = new Set<DocumentUri>();
@@ -1018,7 +1031,9 @@ export class DeskWindow {
     this.markUnloadedStash(arrangement);
     flushSync(() => this.arrangement.set(arrangement));
     this.stage.startInWindow();
-    this.stashLoaded = this.loadStashAfterPaint().catch(() => undefined);
+    this.stashLoaded = (deferStashLoad ? this.loadStashAfterPaint() : this.loadStashSoon()).catch(
+      () => undefined,
+    );
     if (askedUri !== undefined && !askedUri.startsWith("untitled:")) {
       await this.showOpened(askedUri, {});
       return;
@@ -1042,10 +1057,33 @@ export class DeskWindow {
       return;
     }
     await new Promise<void>((resolve) => {
+      let done = false;
+      let frameId: number | undefined;
+      let timerId: ReturnType<typeof setTimeout> | undefined;
+      const finish = (): void => {
+        if (done) {
+          return;
+        }
+        done = true;
+        if (frameId !== undefined && typeof cancelAnimationFrame === "function") {
+          cancelAnimationFrame(frameId);
+        }
+        if (timerId !== undefined) {
+          clearTimeout(timerId);
+        }
+        if (this.wakeDeferredStash === finish) {
+          this.wakeDeferredStash = undefined;
+        }
+        resolve();
+      };
+      this.wakeDeferredStash = finish;
       if (typeof requestAnimationFrame === "function") {
-        requestAnimationFrame(() => setTimeout(resolve, 0));
+        frameId = requestAnimationFrame(() => {
+          frameId = undefined;
+          timerId = setTimeout(finish, 0);
+        });
       } else {
-        setTimeout(resolve, 0);
+        timerId = setTimeout(finish, 0);
       }
     });
     await this.loadStashSoon();
@@ -1165,6 +1203,7 @@ export class DeskWindow {
   private async answerRequest(requestId: string, request: WindowRequest): Promise<void> {
     await this.started.promise;
     await this.lastFolderSwitch;
+    this.wakeDeferredStash?.();
     await this.stashLoaded;
     await this.lastShown;
     const outcome = await this.runRequest(this, request).catch((error: unknown) => ({
@@ -1204,6 +1243,7 @@ export class DeskWindow {
     if (before?.folderId === folder.folderId || this.wantedFolderId !== folder.folderId) {
       return;
     }
+    this.wakeDeferredStash?.();
     await this.stashLoaded;
     this.backToOwnFiles();
     await this.saveArrangementNow();

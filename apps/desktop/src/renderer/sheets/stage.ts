@@ -1040,7 +1040,7 @@ export class Stage {
     const frame = this.frame();
     const becomeText = this.chooseHowToDraw(frame, isAtRest);
     this.isChanging &&= !isAtRest;
-    this.world.toggleAttribute("data-lifted", !this.isStashOpen || !isAtRest);
+    this.world.toggleAttribute("data-lifted", !isAtRest);
     this.drawSheets(frame, isAtRest);
     if (isAtRest) {
       this.arriving = undefined;
@@ -1093,7 +1093,7 @@ export class Stage {
   }
 
   private isPictureNow(uri: DocumentUri): boolean {
-    return this.hand?.uri === uri || !this.isReadable(uri);
+    return this.hand?.uri === uri || (!this.isReadable(uri) && !this.leaving.has(uri));
   }
 
   private chooseHowToDraw(frame: Frame, isAtRest: boolean): readonly DocumentUri[] {
