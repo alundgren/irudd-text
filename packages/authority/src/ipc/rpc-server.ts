@@ -39,11 +39,32 @@ interface ConnectionContext {
 }
 
 const isCancelFrame = Schema.is(CancelFrameSchema);
+const pendingSocketWrites = new WeakMap<net.Socket, string[]>();
+
+function flushSocketWrites(socket: net.Socket): void {
+  const queued = pendingSocketWrites.get(socket);
+  if (!queued || queued.length === 0) {
+    return;
+  }
+  pendingSocketWrites.delete(socket);
+  if (!socket.destroyed && socket.writable) {
+    socket.write(queued.length === 1 ? queued[0]! : queued.join(""));
+  }
+}
 
 function sendJsonLine(socket: net.Socket, payload: unknown): void {
-  if (!socket.destroyed && socket.writable) {
-    socket.write(`${JSON.stringify(payload)}\n`);
+  if (socket.destroyed || !socket.writable) {
+    return;
   }
+  const line = `${JSON.stringify(payload)}\n`;
+  let queued = pendingSocketWrites.get(socket);
+  if (queued) {
+    queued.push(line);
+    return;
+  }
+  queued = [line];
+  pendingSocketWrites.set(socket, queued);
+  queueMicrotask(() => flushSocketWrites(socket));
 }
 
 function decodePayload<S extends Schema.Decoder<unknown, never>>(
@@ -198,6 +219,7 @@ function attachSocketConnection(options: {
         code: "invalid_hello",
         message: "Invalid handshake frame.",
       });
+      flushSocketWrites(socket);
       socket.destroy();
       return;
     }
@@ -210,6 +232,7 @@ function attachSocketConnection(options: {
         code: "unauthorized",
         message: "Handshake rejected.",
       });
+      flushSocketWrites(socket);
       socket.destroy();
       return;
     }

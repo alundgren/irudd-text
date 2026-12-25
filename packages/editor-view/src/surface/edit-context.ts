@@ -50,6 +50,7 @@ export interface CompositionRange {
 
 export interface EditContextBindingOptions {
   readonly host: HTMLElement;
+  readonly boundsHost?: HTMLElement | undefined;
   readonly controller: EditorController;
   readonly renderer: PooledLineRenderer;
   readonly defaultLineHeight: number;
@@ -69,6 +70,7 @@ function sameRect(left: DOMRect | undefined, right: DOMRect): boolean {
 
 export class EditContextBinding {
   private readonly host: EditContextHostElement;
+  private readonly boundsHost: HTMLElement;
   private readonly controller: EditorController;
   private readonly renderer: PooledLineRenderer;
   private readonly defaultLineHeight: number;
@@ -85,6 +87,7 @@ export class EditContextBinding {
 
   constructor(options: EditContextBindingOptions) {
     this.host = options.host as EditContextHostElement;
+    this.boundsHost = options.boundsHost ?? options.host;
     this.controller = options.controller;
     this.renderer = options.renderer;
     this.defaultLineHeight = options.defaultLineHeight;
@@ -136,7 +139,7 @@ export class EditContextBinding {
     if (this.editContext.selectionStart !== selStart || this.editContext.selectionEnd !== selEnd) {
       this.editContext.updateSelection(selStart, selEnd);
     }
-    const controlBounds = cachedControlBounds ?? this.host.getBoundingClientRect();
+    const controlBounds = cachedControlBounds ?? this.boundsHost.getBoundingClientRect();
     if (!sameRect(this.lastControlBounds, controlBounds)) {
       this.lastControlBounds = controlBounds;
       this.editContext.updateControlBounds(controlBounds);

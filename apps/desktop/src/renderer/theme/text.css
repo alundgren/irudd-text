@@ -8,6 +8,7 @@
   position: relative;
   height: 100%;
   overflow: auto;
+  will-change: scroll-position;
   cursor: text;
   font: 450 var(--text-size) var(--code-font);
   font-feature-settings: "calt" 0;
