@@ -146,11 +146,9 @@ describe("installation files", () => {
       vp: "C:\\vp\\vp.exe",
       commit: COMMIT_A,
     };
-    expect(installedMcpLauncherPath(mac)).toBe(
-      path.join("/opt/irudd-text", "bin", "irudd-text-mcp"),
-    );
+    expect(installedMcpLauncherPath(mac)).toBe("/opt/irudd-text/bin/irudd-text-mcp");
     expect(installedMcpLauncherPath(win)).toBe(
-      path.join("C:\\Users\\me\\AppData\\Local\\irudd-text", "bin", "irudd-text-mcp.exe"),
+      "C:\\Users\\me\\AppData\\Local\\irudd-text\\bin\\irudd-text-mcp.exe",
     );
   });
 

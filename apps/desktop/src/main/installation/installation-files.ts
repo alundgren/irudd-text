@@ -77,7 +77,8 @@ export function installationAppDirectory(build: string, platform?: "win32"): str
 }
 
 export function installedMcpLauncherPath(installation: Installation): string {
-  return path.join(
+  const pathOps = installation.platform === "win32" ? win32 : path.posix;
+  return pathOps.join(
     installation.root,
     "bin",
     installation.platform === "win32" ? `${MCP_LAUNCHER_NAME}.exe` : MCP_LAUNCHER_NAME,
@@ -100,7 +101,7 @@ export function validateBuild(
   build: string,
   platform: NodeJS.Platform = process.platform,
 ): void {
-  const pathOps = platform === "win32" ? win32 : path;
+  const pathOps = platform === "win32" ? win32 : path.posix;
   if (
     !sameInstallationPath(pathOps.dirname(build), pathOps.join(root, "builds"), platform) ||
     !BUILD_NAME_PATTERN.test(pathOps.basename(build))
