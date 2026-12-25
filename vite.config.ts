@@ -212,7 +212,7 @@ export default defineConfig({
         },
       },
       {
-        files: ["simulation/**/model.ts"],
+        files: ["simulation/**/model.ts", "simulation/**/*-model.ts"],
         rules: {
           "no-restricted-imports": simulationImportRule([
             {
