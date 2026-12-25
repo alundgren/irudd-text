@@ -267,11 +267,13 @@ export class DeskWindow {
 
   async start(fontsLoaded: Promise<unknown> = Promise.resolve()): Promise<void> {
     this.restoresUnderWay++;
-    const [desk, { activeUri, buffers, recovery }] = await Promise.all([
+    const [desk, { activeUri, activeSnapshot, buffers, recovery }] = await Promise.all([
       this.bridge.loadDesk({}),
-      this.bridge.getEditorState({}),
-      fontsLoaded,
+      this.bridge.getEditorState({ includeActiveSnapshot: true }),
     ]);
+    if (activeSnapshot) {
+      this.session.acceptSnapshot(activeSnapshot.summary.uri, activeSnapshot);
+    }
     const folder = desk.folder ?? undefined;
     const settings = { ...FIRST_SETTINGS, ...desk.settings };
     if (!desk.settings) {
@@ -294,7 +296,7 @@ export class DeskWindow {
       .map((buffer) => buffer.uri)
       .filter((uri) => uri.startsWith("untitled:"));
     await Promise.all([
-      this.restoreArrangement(desk.arrangement, activeUri, unnamed),
+      this.restoreArrangement(desk.arrangement, activeUri, unnamed, fontsLoaded),
       fileTreeLoaded,
     ]);
     this.state.patch({ isReady: true });
@@ -988,38 +990,65 @@ export class DeskWindow {
     saved: SavedArrangement | null,
     askedUri: DocumentUri | undefined,
     unnamed: readonly DocumentUri[],
+    readyBeforeMount: Promise<unknown> = Promise.resolve(),
   ): Promise<void> {
     const known = saved ?? NOTHING_OPEN;
     const missing = new Set<DocumentUri>();
-    await Promise.all(
-      known.shown.map(async (uri) => {
+    const initialCandidates = askedUri !== undefined ? [...known.shown, askedUri] : known.shown;
+    const preloadPreviews = initialCandidates.some((uri) => previewKindOf(uri) !== undefined)
+      ? Promise.all([
+          LazyPagePane.preload().catch(() => undefined),
+          LazySheetViewChoice.preload().catch(() => undefined),
+        ])
+      : undefined;
+    await Promise.all([
+      ...known.shown.map(async (uri) => {
         if (!(await this.openAndLoad(uri))) {
           missing.add(uri);
         }
       }),
-    );
+      preloadPreviews,
+      readyBeforeMount,
+    ]);
     const arrangement = restoredFrom(known, (uri) => !missing.has(uri), unnamed);
-    const initialUris =
-      askedUri !== undefined ? [...arrangement.shown, askedUri] : arrangement.shown;
-    if (initialUris.some((uri) => previewKindOf(uri) !== undefined)) {
-      await Promise.all([
-        LazyPagePane.preload().catch(() => undefined),
-        LazySheetViewChoice.preload().catch(() => undefined),
-      ]);
-    }
     this.earlier = [];
     this.currentUri = undefined;
     this.previousUri = undefined;
     this.stashSearch.set(NO_SEARCH);
+    this.markUnloadedStash(arrangement);
     flushSync(() => this.arrangement.set(arrangement));
     this.stage.startInWindow();
-    this.stashLoaded = this.loadStashSoon().catch(() => undefined);
+    this.stashLoaded = this.loadStashAfterPaint().catch(() => undefined);
     if (askedUri !== undefined && !askedUri.startsWith("untitled:")) {
       await this.showOpened(askedUri, {});
       return;
     }
     this.session.makeActive(arrangement.activeUri);
     this.focusActiveText();
+  }
+
+  private markUnloadedStash(arrangement: Arrangement): void {
+    const { shown, sheets } = arrangement;
+    this.notLoadedYet.clear();
+    for (const { uri } of sheets) {
+      if (!shown.includes(uri) && !hasNoText(uri)) {
+        this.notLoadedYet.add(uri);
+      }
+    }
+  }
+
+  private async loadStashAfterPaint(): Promise<void> {
+    if (this.notLoadedYet.size === 0) {
+      return;
+    }
+    await new Promise<void>((resolve) => {
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => setTimeout(resolve, 0));
+      } else {
+        setTimeout(resolve, 0);
+      }
+    });
+    await this.loadStashSoon();
   }
 
   private async openAndLoad(uri: DocumentUri): Promise<boolean> {
@@ -1033,13 +1062,6 @@ export class DeskWindow {
   }
 
   private async loadStashSoon(): Promise<void> {
-    const { shown, sheets } = this.arrangement.get();
-    this.notLoadedYet.clear();
-    for (const { uri } of sheets) {
-      if (!shown.includes(uri) && !hasNoText(uri)) {
-        this.notLoadedYet.add(uri);
-      }
-    }
     while (this.notLoadedYet.size > 0) {
       const next = this.notLoadedYet.values().next().value;
       if (next === undefined) {

@@ -951,11 +951,22 @@ export class AuthorityService {
     return this.database.status;
   }
 
-  getEditorState(): EditorStateSnapshot {
+  getEditorState(options?: {
+    readonly includeActiveSnapshot?: boolean | undefined;
+  }): EditorStateSnapshot {
+    const activeBuffer =
+      options?.includeActiveSnapshot && this.activeUri !== undefined
+        ? this.buffers.get(this.activeUri)
+        : undefined;
+    const activeSnapshot =
+      activeBuffer && !isPictureWithoutText(activeBuffer.uri)
+        ? this.inlineSnapshotOf(activeBuffer)
+        : undefined;
     return {
       folders: this.folders.all,
       buffers: [...this.buffers.values()].map(summarizeBuffer),
       activeUri: this.activeUri,
+      ...(activeSnapshot === undefined ? {} : { activeSnapshot }),
       windowAttached: this.window.isAttached,
       viewport: this.window.viewport,
       arrangement: this.desk.currentArrangement,

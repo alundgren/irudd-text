@@ -12,7 +12,11 @@ const FONTS_FILES_ARE_DRAWN_WITH = ['14px "JetBrains Mono Variable"', '14px "Arc
 
 function nextFrameDrawn(): Promise<void> {
   return new Promise((resolve) => {
-    requestAnimationFrame(() => setTimeout(resolve, 0));
+    requestAnimationFrame(() => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => resolve();
+      channel.port2.postMessage(undefined);
+    });
   });
 }
 

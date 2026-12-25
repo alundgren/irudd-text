@@ -5,6 +5,7 @@ import { protocol, session } from "electron";
 import {
   documentUriToFilePath,
   filePathToDocumentUri,
+  type AuthorityEvent,
   type AuthorityIpcClient,
 } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
@@ -65,6 +66,8 @@ function addPageScript(html: string): string {
 export class PreviewFiles {
   private readonly authorityClient: () => Promise<AuthorityIpcClient>;
   private readonly rootsById = new Map<string, string>();
+  private readonly knownFolders = new Map<string, string>();
+  private foldersHydrated = false;
 
   constructor(authorityClient: () => Promise<AuthorityIpcClient>) {
     this.authorityClient = authorityClient;
@@ -76,20 +79,43 @@ export class PreviewFiles {
     );
   }
 
+  follow(event: AuthorityEvent): void {
+    if (event.kind === "folder_opened") {
+      this.knownFolders.set(event.folder.folderId, event.folder.rootPath);
+    } else if (event.kind === "entry_moved") {
+      for (const folder of event.folders) {
+        this.knownFolders.set(folder.folderId, folder.rootPath);
+      }
+    }
+  }
+
   async urlFor(uri: DocumentUri): Promise<string | null> {
     const filePath = documentUriToFilePath(uri);
     if (filePath === undefined) {
       return null;
     }
-    const client = await this.authorityClient();
-    const { folders } = await client.call("getEditorState", {});
-    const rootPath =
-      folders
-        .map((folder) => folder.rootPath)
-        .filter((candidate) => isInside(candidate, filePath))
-        .sort((left, right) => right.length - left.length)[0] ?? path.dirname(filePath);
-    const relativePath = path.relative(rootPath, filePath).split(path.sep).map(encodeURIComponent);
-    return `${PREVIEW_SCHEME}://${this.idForRoot(rootPath)}/${relativePath.join("/")}`;
+    if (!this.foldersHydrated) {
+      const client = await this.authorityClient();
+      const { folders } = await client.call("getEditorState", {});
+      for (const folder of folders) {
+        if (!this.knownFolders.has(folder.folderId)) {
+          this.knownFolders.set(folder.folderId, folder.rootPath);
+        }
+      }
+      this.foldersHydrated = true;
+    }
+    let rootPath: string | undefined;
+    for (const candidate of this.knownFolders.values()) {
+      if (isInside(candidate, filePath) && (!rootPath || candidate.length > rootPath.length)) {
+        rootPath = candidate;
+      }
+    }
+    const chosenRoot = rootPath ?? path.dirname(filePath);
+    const relativePath = path
+      .relative(chosenRoot, filePath)
+      .split(path.sep)
+      .map(encodeURIComponent);
+    return `${PREVIEW_SCHEME}://${this.idForRoot(chosenRoot)}/${relativePath.join("/")}`;
   }
 
   private idForRoot(rootPath: string): string {

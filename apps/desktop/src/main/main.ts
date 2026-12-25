@@ -71,23 +71,31 @@ async function openFromEnvironment(host: AuthorityHost): Promise<void> {
   const reportFailure = (target: string) => (): void => {
     process.stderr.write(`Could not open: ${target}\n`);
   };
+  const tasks: Promise<unknown>[] = [];
   const folderPath = process.env["IRUDD_OPEN_FOLDER"];
   if (folderPath) {
-    await host.client.call("openFolder", { path: folderPath }).catch(reportFailure(folderPath));
+    tasks.push(
+      host.client.call("openFolder", { path: folderPath }).catch(reportFailure(folderPath)),
+    );
   }
   const filePath = process.env["IRUDD_OPEN_FILE"];
   if (filePath) {
-    await host.client.call("openFile", { path: filePath }).catch(reportFailure(filePath));
+    tasks.push(host.client.call("openFile", { path: filePath }).catch(reportFailure(filePath)));
+  }
+  if (tasks.length > 0) {
+    await Promise.all(tasks);
   }
 }
 
-function startAuthority(markMenus: MarkMenus): Promise<AuthorityHost> {
+function startAuthority(
+  onAuthorityEvent: (event: Parameters<MarkMenus["follow"]>[0]) => void,
+): Promise<AuthorityHost> {
   return startAuthorityHost({
     daemonEntryPath: DAEMON_ENTRY,
     env: RUNTIME_PROFILE.authorityEnv,
     moveToTrash: (entryPath) => shell.trashItem(entryPath),
     onEvent: (event) => {
-      markMenus.follow(event);
+      onAuthorityEvent(event);
       if (isWindowToldOfChanges) {
         sendToRenderer("authorityEvent", event);
       }
@@ -188,21 +196,29 @@ async function boot(): Promise<void> {
   });
 
   await app.whenReady();
+  let markMenus: MarkMenus | undefined;
+  let previews: PreviewFiles | undefined;
+  authorityStarting = startAuthority((event) => {
+    markMenus?.follow(event);
+    previews?.follow(event);
+  });
+  const authority = prepareAuthority(authorityStarting);
+  authority.catch(() => undefined);
+  installDefaultSessionPermissions(SHELL_URL);
+  previews = new PreviewFiles(async () => (await authority).host.client);
+  previews.install();
+
   const sendMenuAction = (action: MenuAction): void => {
     sendToRenderer("menuAction", action);
   };
   const applicationMenu = Menu.buildFromTemplate(buildApplicationMenuTemplate(sendMenuAction));
-  const markMenus = new MarkMenus(applicationMenu);
-  authorityStarting = startAuthority(markMenus);
-  const authority = prepareAuthority(authorityStarting);
-  authority.catch(() => undefined);
-  installDefaultSessionPermissions(SHELL_URL);
-  await sendRequestsNowhere();
-  const previews = new PreviewFiles(async () => (await authority).host.client);
-  previews.install();
+  markMenus = new MarkMenus(applicationMenu);
   showIconInDock();
 
-  const installation = await readManagedInstallation(headlessTest);
+  const [, installation] = await Promise.all([
+    sendRequestsNowhere(),
+    readManagedInstallation(headlessTest),
+  ]);
   const updates = new AppUpdates(
     installation,
     path.join(APP_ROOT, process.platform === "win32" ? "install.ps1" : "install.sh"),
@@ -228,7 +244,6 @@ async function boot(): Promise<void> {
       getMainWindow: () => mainWindow,
     }),
   });
-  Menu.setApplicationMenu(applicationMenu);
 
   mainWindow = createLockedMainWindow({
     preloadPath: PRELOAD_PATH,
@@ -245,19 +260,19 @@ async function boot(): Promise<void> {
   if (!headlessTest) {
     revealWindow = openFilledOnceDrawn(mainWindow);
   }
-  installTextMenu(mainWindow, () => markMenus.areShown, sendMenuAction);
+  const activeMarkMenus = markMenus;
+  installTextMenu(mainWindow, () => activeMarkMenus.areShown, sendMenuAction);
   runShortcutsPressedInPreviews(mainWindow, sendMenuAction);
   keepCallsOffTheNetwork(mainWindow.webContents);
-  await Promise.all([
-    authority,
-    mainWindow.loadURL(SHELL_URL).then(() => {
-      isWindowLoaded = true;
-      if (pendingAuthorityLost !== undefined) {
-        sendToRenderer("authorityLost", pendingAuthorityLost);
-        pendingAuthorityLost = undefined;
-      }
-    }),
-  ]);
+  const windowLoaded = mainWindow.loadURL(SHELL_URL).then(() => {
+    isWindowLoaded = true;
+    if (pendingAuthorityLost !== undefined) {
+      sendToRenderer("authorityLost", pendingAuthorityLost);
+      pendingAuthorityLost = undefined;
+    }
+  });
+  Menu.setApplicationMenu(applicationMenu);
+  await Promise.all([authority, windowLoaded]);
 
   void updates
     .prune()
