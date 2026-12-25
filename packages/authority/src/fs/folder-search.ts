@@ -101,11 +101,13 @@ function toSearchMatch(uri: DocumentUri, match: RipgrepMatch["data"]): FolderSea
 }
 
 const RIPGREP_THREADS = String(Math.max(1, os.availableParallelism()));
+const WINDOWS_SEARCH_ARGS: readonly string[] = process.platform === "win32" ? ["--no-mmap"] : [];
 
 function buildSearchArgs(params: FolderSearchParams): readonly string[] {
   return [
     "-j",
     RIPGREP_THREADS,
+    ...WINDOWS_SEARCH_ARGS,
     "--json",
     "--crlf",
     ...(params.regex ? [] : ["--fixed-strings"]),

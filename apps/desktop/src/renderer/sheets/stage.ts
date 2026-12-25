@@ -1042,9 +1042,9 @@ export class Stage {
     this.isChanging &&= !isAtRest;
     this.world.toggleAttribute("data-lifted", !isAtRest);
     this.drawSheets(frame, isAtRest);
+    this.retireFinishedLeaving(isAtRest);
     if (isAtRest) {
       this.arriving = undefined;
-      [...this.leaving.keys()].forEach((uri) => this.arrived(uri));
       this.view.patch({ isPuttingAway: false });
     }
     this.syncMountedSheets();
@@ -1055,6 +1055,21 @@ export class Stage {
     this.sayWhatIsAimedAt();
     for (const listener of this.frameListeners) {
       listener();
+    }
+  }
+
+  private retireFinishedLeaving(isAtRest: boolean): void {
+    if (this.leaving.size === 0) {
+      return;
+    }
+    for (const uri of this.leaving.keys()) {
+      const standing = this.standing.get(uri);
+      const isOffTop =
+        standing?.now !== undefined &&
+        standing.now.top + standing.laidOut.height * standing.now.zoom <= -CLEAR_OF_WINDOW;
+      if (isAtRest || !standing || standing.isInPlace || isOffTop) {
+        this.arrived(uri);
+      }
     }
   }
 

@@ -214,9 +214,13 @@ function useScrolledPane(
   return { scroller, content, width, place: pane.place };
 }
 
-function usePageLinks(uri: DocumentUri, scroller: React.RefObject<HTMLElement | null>): PageLinks {
+function usePageLinks(
+  uri: DocumentUri,
+  scroller: React.RefObject<HTMLElement | null>,
+  needsPreviewUrl: boolean,
+): PageLinks {
   const desk = useDesk();
-  const previewUrl = usePreviewUrl(uri);
+  const previewUrl = usePreviewUrl(uri, needsPreviewUrl);
   return useMemo(
     () => ({
       pictureUrl: (source) => {
@@ -255,7 +259,8 @@ function MarkdownPane({ uri }: { readonly uri: DocumentUri }): ReactNode {
   const { scroller, content, width, place } = useScrolledPane(uri, hasMarks);
   const text = useTextAfterPaint(uri);
   const markdown = useMemo(() => text?.toString() ?? "", [text]);
-  const links = usePageLinks(uri, scroller);
+  const hasImages = markdown.includes("![");
+  const links = usePageLinks(uri, scroller, hasImages);
   const [, setLayouts] = useState(0);
 
   useEffect(() => {

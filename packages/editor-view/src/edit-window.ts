@@ -1,7 +1,7 @@
 import type { SelectionRange, Text } from "@irudd-text/core";
 
-const DEFAULT_PADDING_LINES = 30;
-const RECENTER_MARGIN_LINES = 8;
+const DEFAULT_PADDING_LINES = 4;
+const RECENTER_MARGIN_LINES = 1;
 
 export interface EditContextWindow {
   readonly startLine: number;

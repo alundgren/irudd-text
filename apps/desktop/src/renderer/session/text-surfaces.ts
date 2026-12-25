@@ -60,12 +60,9 @@ interface SurfaceEntry {
 }
 
 function hasOnlyText(text: Text): boolean {
-  for (let line = 1; line <= Math.min(text.lines, MAX_LINES_CHECKED); line++) {
-    if (text.line(line).text.includes("\0")) {
-      return false;
-    }
-  }
-  return true;
+  const lastCheckedLine = Math.min(text.lines, MAX_LINES_CHECKED);
+  const endOffset = lastCheckedLine > 0 ? text.line(lastCheckedLine).to : 0;
+  return endOffset === 0 || !text.slice(0, endOffset).includes("\0");
 }
 
 function describeFile(uri: DocumentUri): TextDescription {
