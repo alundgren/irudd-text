@@ -3,16 +3,26 @@ import type { Dirent } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { MessageChannel } from "node:worker_threads";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   AuthorityIpcClient,
   AuthorityService,
+  attachRendererPortSession,
+  dispatchAuthorityMethod,
   resolveLocalIpcEndpoint,
   startAuthorityIpcServer,
+  type AuthorityMessagePort,
   type ReadDirectoryResult,
 } from "@irudd-text/authority";
-import { CANCELLED_IPC_RESULT_TAG } from "../apps/desktop/src/ipc.contract.ts";
-import { CancellableCalls } from "../apps/desktop/src/main/cancellable-calls.ts";
+import {
+  CANCELLED_IPC_RESULT_TAG,
+  FORWARDED_AUTHORITY_METHODS,
+} from "../apps/desktop/src/ipc.contract.ts";
+import {
+  AuthorityPortClient,
+  type PreloadMessagePort,
+} from "../apps/desktop/src/preload/authority-port-client.ts";
 import { createDirectoryBridge } from "../apps/desktop/src/renderer/files/directory-bridge.ts";
 import { ExpandedFolders } from "../apps/desktop/src/renderer/files/expanded-folders.ts";
 import { FileTreeModel } from "../apps/desktop/src/renderer/files/file-tree-model.ts";
@@ -189,15 +199,57 @@ describe("cancelling a directory read", () => {
     expect(await other).toBe("disconnected");
   });
 
+  function connectDirectPort(authority: AuthorityService): AuthorityPortClient {
+    const channel = new MessageChannel();
+    const authorityPort: AuthorityMessagePort = {
+      postMessage: (message) => channel.port1.postMessage(message),
+      on(
+        event: "message" | "close",
+        listener: ((event: { readonly data?: unknown }) => void) | (() => void),
+      ) {
+        if (event === "message") {
+          channel.port1.on("message", (data: unknown) =>
+            (listener as (event: { readonly data?: unknown }) => void)({ data }),
+          );
+        } else {
+          channel.port1.on("close", listener as () => void);
+        }
+      },
+      start: () => channel.port1.start(),
+      close: () => channel.port1.close(),
+    };
+    const preloadPort: PreloadMessagePort = {
+      addEventListener(_type, listener) {
+        channel.port2.on("message", (data: unknown) => listener({ data }));
+      },
+      postMessage: (message) => channel.port2.postMessage(message),
+      start: () => channel.port2.start(),
+      close: () => channel.port2.close(),
+    };
+    const session = attachRendererPortSession({
+      authority,
+      port: authorityPort,
+      allowedMethods: new Set<string>(FORWARDED_AUTHORITY_METHODS),
+      dispatch: dispatchAuthorityMethod,
+    });
+    const portClient = new AuthorityPortClient();
+    portClient.attachPort(preloadPort);
+    cleanups.push(() => {
+      session.close();
+      channel.port1.close();
+      channel.port2.close();
+    });
+    return portClient;
+  }
+
   it("carries a cancellation from the file tree through the window bridge", async () => {
     const authority = openAuthority();
     const signals = holdReads(authority);
-    const client = await connect(authority);
-    const cancellableCalls = new CancellableCalls();
+    const portClient = connectDirectPort(authority);
     const bridge = createDirectoryBridge({
       readDirectory: (params, options) =>
-        cancellableCalls.run(options, (signal) => client.call("readDirectory", params, { signal })),
-      cancelAuthorityCall: async (cancellationId) => cancellableCalls.cancel(cancellationId),
+        portClient.call("readDirectory", params, options) as Promise<ReadDirectoryResult>,
+      cancelAuthorityCall: (cancellationId) => portClient.cancel(cancellationId),
       watchDirectory: () => Promise.resolve(),
       unwatchDirectory: () => Promise.resolve(),
     });
@@ -212,16 +264,17 @@ describe("cancelling a directory read", () => {
   it("resolves cancelled IPC calls with a tagged sentinel instead of throwing to Electron", async () => {
     const authority = openAuthority();
     const signals = holdReads(authority);
-    const client = await connect(authority);
-    const cancellableCalls = new CancellableCalls();
-    cancellableCalls.cancel("");
-    cancellableCalls.cancel(123);
+    const portClient = connectDirectPort(authority);
+    await portClient.cancel("");
+    await portClient.cancel(123);
 
-    const pending = cancellableCalls.run({ cancellationId: "silent-1" }, (signal) =>
-      client.call("readDirectory", { path: folder }, { signal }),
+    const pending = portClient.call(
+      "readDirectory",
+      { path: folder },
+      { cancellationId: "silent-1" },
     );
     await vi.waitFor(() => expect(signals.length).toBe(1));
-    cancellableCalls.cancel("silent-1");
+    await portClient.cancel("silent-1");
     expect(await pending).toEqual({ [CANCELLED_IPC_RESULT_TAG]: true });
   });
 });

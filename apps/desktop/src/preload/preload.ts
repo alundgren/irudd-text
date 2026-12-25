@@ -1,10 +1,14 @@
+import type { AuthorityEvent } from "@irudd-text/authority";
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import {
-  FORWARDED_AUTHORITY_CHANNEL_PREFIX,
+  AUTHORITY_PORT_CHANNEL,
+  AUTHORITY_PORT_REQUEST_CHANNEL,
   FORWARDED_AUTHORITY_METHODS,
   SHELL_CALL_CHANNELS,
   SHELL_EVENT_CHANNELS,
+  type ForwardedCallOptions,
 } from "../ipc.contract.ts";
+import { AuthorityPortClient } from "./authority-port-client.ts";
 
 type BridgeMember = (...args: unknown[]) => unknown;
 type EventListener = (payload: unknown) => void;
@@ -42,11 +46,34 @@ function subscriptionMemberName(eventName: string): string {
   return `on${eventName.charAt(0).toUpperCase()}${eventName.slice(1)}`;
 }
 
+const authorityPort = new AuthorityPortClient();
+
+ipcRenderer.on(AUTHORITY_PORT_CHANNEL, (event) => {
+  const port = event.ports[0];
+  if (port) {
+    authorityPort.attachPort(port);
+  }
+});
+
+ipcRenderer.on(SHELL_EVENT_CHANNELS.authorityLost, (_event, payload: unknown) => {
+  authorityPort.markLost(
+    typeof payload === "string" ? payload : "Authority process exited unexpectedly.",
+  );
+});
+
+ipcRenderer.send(AUTHORITY_PORT_REQUEST_CHANNEL);
+
 const desktopBridgeMembers: Record<string, BridgeMember> = {};
 
 for (const method of FORWARDED_AUTHORITY_METHODS) {
-  desktopBridgeMembers[method] = invokeOnChannel(`${FORWARDED_AUTHORITY_CHANNEL_PREFIX}${method}`);
+  desktopBridgeMembers[method] = (params, options) =>
+    authorityPort.call(method, params, options as ForwardedCallOptions | undefined);
 }
+desktopBridgeMembers["cancelAuthorityCall"] = (cancellationId) =>
+  authorityPort.cancel(cancellationId);
+desktopBridgeMembers["onAuthorityEvent"] = (listener) =>
+  authorityPort.onEvent(listener as (event: AuthorityEvent) => void);
+
 for (const [method, channel] of Object.entries(SHELL_CALL_CHANNELS)) {
   desktopBridgeMembers[method] = invokeOnChannel(channel);
 }

@@ -1,7 +1,7 @@
 import { AuthorityService } from "../authority/authority-service.ts";
 import { resolveLocalIpcEndpoint } from "../ipc/endpoint.ts";
 import { HostChannel, type HostPort } from "../ipc/host-channel.ts";
-import { startAuthorityIpcServer } from "../ipc/rpc-server.ts";
+import { startAuthorityIpcServer, type AuthorityIpcServer } from "../ipc/rpc-server.ts";
 
 const parentPort = (process as { readonly parentPort?: HostPort }).parentPort;
 
@@ -13,23 +13,40 @@ async function main(): Promise<void> {
     secretPath: process.env["IRUDD_SECRET_PATH"],
   });
 
-  const host = parentPort && new HostChannel(parentPort, () => void shutdown());
-  const authority = new AuthorityService({
-    stateDir: endpoint.stateDir,
-    moveToTrash: host && ((entryPath) => host.moveToTrash(entryPath)),
-  });
-  const server = await startAuthorityIpcServer(authority, endpoint);
-
+  let server: AuthorityIpcServer | undefined;
+  let unsubscribePresence: (() => void) | undefined;
   let closing = false;
+  let authority: AuthorityService | undefined;
+
   const shutdown = async (): Promise<void> => {
     if (closing) {
       return;
     }
     closing = true;
-    await server.close();
-    await authority.close();
+    unsubscribePresence?.();
+    unsubscribePresence = undefined;
+    await server?.close();
+    await authority?.close();
     process.exit(0);
   };
+
+  const host =
+    parentPort &&
+    new HostChannel(parentPort, {
+      onShutdown: () => void shutdown(),
+      onAttachRendererPort: (port, allowedMethods) => {
+        if (!server || closing) {
+          port.close();
+          return;
+        }
+        server.attachRendererPort(port, allowedMethods);
+      },
+    });
+  authority = new AuthorityService({
+    stateDir: endpoint.stateDir,
+    moveToTrash: host && ((entryPath) => host.moveToTrash(entryPath)),
+  });
+  server = await startAuthorityIpcServer(authority, endpoint);
 
   process.once("SIGINT", () => {
     void shutdown();
@@ -39,7 +56,20 @@ async function main(): Promise<void> {
   });
 
   if (host) {
+    let lastCanSendMarks: boolean | undefined;
+    const announceMarkAvailability = (canSendMarks: boolean): void => {
+      if (lastCanSendMarks !== canSendMarks) {
+        lastCanSendMarks = canSendMarks;
+        host.announceMarkAvailability(canSendMarks);
+      }
+    };
+    unsubscribePresence = authority.subscribe((event) => {
+      if (event.kind === "agent_presence") {
+        announceMarkAvailability(event.presence.canSendMarks);
+      }
+    });
     host.announceReady(endpoint);
+    announceMarkAvailability(authority.desk.presence.canSendMarks);
   } else {
     process.stderr.write(`irudd-text authority listening on ${endpoint.socketPath}\n`);
   }

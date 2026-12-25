@@ -1,17 +1,20 @@
 import * as Schema from "effect/Schema";
+import { DocumentUriSchema, type AuthorityIpcClient } from "@irudd-text/authority";
 import {
-  DocumentUriSchema,
-  type AuthorityIpcClient,
-  type AuthorityParams,
-} from "@irudd-text/authority";
-import { dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
+  MessageChannelMain,
+  dialog,
+  ipcMain,
+  shell,
+  type BrowserWindow,
+  type IpcMainEvent,
+} from "electron";
 import type { AuthorityHost } from "./authority-host.ts";
 import type { AppUpdates } from "./installation/updates.ts";
 import type { MarkPictures } from "./mark-pictures.ts";
 import type { PreviewFiles } from "./preview-protocol.ts";
-import { CancellableCalls } from "./cancellable-calls.ts";
 import {
-  FORWARDED_AUTHORITY_CHANNEL_PREFIX,
+  AUTHORITY_PORT_CHANNEL,
+  AUTHORITY_PORT_REQUEST_CHANNEL,
   FORWARDED_AUTHORITY_METHODS,
   SHELL_CALL_CHANNELS,
   type AgentSetup,
@@ -28,11 +31,13 @@ export interface RegisterIpcHandlersOptions {
   readonly previews: PreviewFiles;
   readonly getMainWindow: () => BrowserWindow | undefined;
   readonly revealWindow: () => void;
-  readonly assertShellSender: (event: IpcMainInvokeEvent) => void;
+  readonly assertShellSender: (event: Pick<IpcMainEvent, "senderFrame">) => void;
   readonly agentSetup: AgentSetup;
   readonly updates: AppUpdates;
   readonly onRestartToUpdate: () => Promise<void>;
 }
+
+type MainShellCalls = Omit<ShellCalls, "cancelAuthorityCall">;
 
 const LINK_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 const decodeUriParams = Schema.decodeUnknownSync(Schema.Struct({ uri: DocumentUriSchema }));
@@ -49,6 +54,18 @@ const decodePictureParams = Schema.decodeUnknownSync(
     ),
   }),
 );
+
+function isAuthorizedFrame(
+  assertShellSender: (event: Pick<IpcMainEvent, "senderFrame">) => void,
+  senderFrame: IpcMainEvent["senderFrame"],
+): boolean {
+  try {
+    assertShellSender({ senderFrame });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
   const {
@@ -76,18 +93,32 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
     });
   };
 
-  const cancellableCalls = new CancellableCalls();
-  for (const method of FORWARDED_AUTHORITY_METHODS) {
-    handleFromShell(`${FORWARDED_AUTHORITY_CHANNEL_PREFIX}${method}`, ([params, callOptions]) =>
-      cancellableCalls.run(callOptions, async (signal) =>
-        (await authorityClient()).call(method, params as AuthorityParams<typeof method>, {
-          signal,
-        }),
-      ),
-    );
-  }
+  ipcMain.on(AUTHORITY_PORT_REQUEST_CHANNEL, (event) => {
+    const { senderFrame } = event;
+    if (!isAuthorizedFrame(assertShellSender, senderFrame)) {
+      return;
+    }
+    void authority
+      .then(({ host }) => {
+        const windowRef = getMainWindow();
+        if (
+          !windowRef ||
+          windowRef.isDestroyed() ||
+          !senderFrame ||
+          senderFrame.isDestroyed() ||
+          windowRef.webContents.mainFrame !== senderFrame ||
+          !isAuthorizedFrame(assertShellSender, senderFrame)
+        ) {
+          return;
+        }
+        const { port1, port2 } = new MessageChannelMain();
+        host.attachRendererPort(port1, FORWARDED_AUTHORITY_METHODS);
+        windowRef.webContents.postMessage(AUTHORITY_PORT_CHANNEL, null, [port2]);
+      })
+      .catch(() => undefined);
+  });
 
-  const shellCalls: ShellCalls = {
+  const shellCalls: MainShellCalls = {
     revealWindow: () => Promise.resolve(revealWindow()),
     openFileDialog: async () => {
       const selected = await choosePath("openFile");
@@ -130,13 +161,10 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
     },
     cancelUpdate: () => updates.cancel(),
     restartToUpdate: () => onRestartToUpdate(),
-    cancelAuthorityCall: async (cancellationId) => {
-      cancellableCalls.cancel(cancellationId);
-    },
   };
   for (const [method, channel] of Object.entries(SHELL_CALL_CHANNELS)) {
     handleFromShell(channel, (args): unknown =>
-      Reflect.apply(shellCalls[method as keyof ShellCalls], shellCalls, args),
+      Reflect.apply(shellCalls[method as keyof MainShellCalls], shellCalls, args),
     );
   }
 }

@@ -8,7 +8,7 @@ export const HelloFrameSchema = Schema.Struct({
   protocolVersion: Schema.Number,
   secret: Schema.String,
   clientName: Schema.String,
-  role: Schema.Literals(["agent", "renderer"]),
+  role: Schema.Literals(["agent", "renderer", "host"]),
   subscribeEvents: Schema.optionalKey(Schema.Boolean),
   t3Chat: Schema.optionalKey(T3ChatSchema),
 });

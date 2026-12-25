@@ -1,9 +1,8 @@
 import path from "node:path";
-import { utilityProcess, type UtilityProcess } from "electron";
+import { utilityProcess, type MessagePortMain, type UtilityProcess } from "electron";
 import {
   AuthorityIpcClient,
   isMessageToHost,
-  type AuthorityEvent,
   type LocalIpcEndpoint,
   type MessageFromHost,
 } from "@irudd-text/authority";
@@ -14,19 +13,32 @@ const SHUTDOWN_TIMEOUT_MS = 3_000;
 export interface AuthorityHost {
   readonly endpoint: LocalIpcEndpoint;
   readonly client: AuthorityIpcClient;
+  readonly attachRendererPort: (port: MessagePortMain, allowedMethods?: readonly string[]) => void;
   readonly shutdown: () => Promise<void>;
 }
 
-function tellAuthority(child: UtilityProcess, message: MessageFromHost): void {
-  child.postMessage(message);
+function tellAuthority(
+  child: UtilityProcess,
+  message: MessageFromHost,
+  transfer?: MessagePortMain[],
+): void {
+  child.postMessage(message, transfer);
 }
 
-function moveToTrashWhenAsked(
+function followHostMessages(
   child: UtilityProcess,
   moveToTrash: (entryPath: string) => Promise<void>,
+  onMarkAvailabilityChange: (canSendMarks: boolean) => void,
 ): void {
   child.on("message", (message: unknown) => {
-    if (isMessageToHost(message) && message.kind === "move_to_trash") {
+    if (!isMessageToHost(message)) {
+      return;
+    }
+    if (message.kind === "mark_availability") {
+      onMarkAvailabilityChange(message.canSendMarks);
+      return;
+    }
+    if (message.kind === "move_to_trash") {
       const { requestId } = message;
       moveToTrash(message.path).then(
         () => tellAuthority(child, { kind: "moved_to_trash", requestId }),
@@ -101,7 +113,7 @@ function withoutUnsetVariables(
 export async function startAuthorityHost(options: {
   readonly daemonEntryPath: string;
   readonly env: Readonly<Record<string, string | undefined>>;
-  readonly onEvent: (event: AuthorityEvent) => void;
+  readonly onMarkAvailabilityChange: (canSendMarks: boolean) => void;
   readonly moveToTrash: (entryPath: string) => Promise<void>;
   readonly onUnexpectedExit?: ((code: number) => void) | undefined;
 }): Promise<AuthorityHost> {
@@ -111,7 +123,7 @@ export async function startAuthorityHost(options: {
     stdio: "pipe",
   });
 
-  moveToTrashWhenAsked(child, options.moveToTrash);
+  followHostMessages(child, options.moveToTrash, options.onMarkAvailabilityChange);
   child.stdout?.resume();
   const startupStderr: string[] = [];
   const onStartupStderr = (chunk: string): void => {
@@ -151,15 +163,32 @@ export async function startAuthorityHost(options: {
   const client = new AuthorityIpcClient({
     endpoint,
     clientName: "desktop-shell",
-    role: "renderer",
-    subscribeEvents: true,
+    role: "host",
+    subscribeEvents: false,
   });
-  client.onEvent(options.onEvent);
   await client.connect();
 
   return {
     endpoint,
     client,
+    attachRendererPort: (port, allowedMethods) => {
+      if (closed) {
+        port.close();
+        return;
+      }
+      try {
+        tellAuthority(
+          child,
+          {
+            kind: "attach_renderer_port",
+            ...(allowedMethods === undefined ? {} : { allowedMethods: [...allowedMethods] }),
+          },
+          [port],
+        );
+      } catch {
+        port.close();
+      }
+    },
     shutdown: async () => {
       if (closed) {
         return;
