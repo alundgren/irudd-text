@@ -55,7 +55,7 @@ export function createLockedMainWindow(options: LockedMainWindowOptions): Browse
       height: TOP_BAR_HEIGHT,
     },
     autoHideMenuBar: true,
-    show: !options.headlessTest,
+    show: false,
     paintWhenInitiallyHidden: options.headlessTest,
     webPreferences: {
       preload: options.preloadPath,
@@ -93,6 +93,11 @@ export function createLockedMainWindow(options: LockedMainWindowOptions): Browse
     }
   });
   win.on("closed", options.onClosed);
+
+  if (!options.headlessTest) {
+    win.maximize();
+    win.show();
+  }
 
   return win;
 }
