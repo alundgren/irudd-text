@@ -34,6 +34,9 @@ tradeoff and confirm first.
   input (IME, AltGr, dead keys).
 - **Look at UI changes in the running app.** `vp run look` saves a picture of
   it; `vp run look --help` lists what it can do and what it cannot see.
+- **Test with hidden windows.** Open a visible one only when the check needs it,
+  such as how the window opens, takes focus or meets the system's own bars. A
+  visible window gets in the way of whoever is using the computer.
 - **Keep experiments in `spikes/`** and delete each once its question is
   answered.
 - **Run `vp run ready` before reporting work complete or pushing.**
