@@ -48,85 +48,98 @@ export class DeskStore {
   }
 
   listArrangements(): readonly SavedArrangement[] {
-    const rows = this.database.sqlite
-      .prepare("SELECT value FROM window_state WHERE key = :key OR key LIKE :key || ':%'")
-      .all({ key: ARRANGEMENT_WITHOUT_FOLDER_KEY }) as unknown as readonly {
-      readonly value: string;
-    }[];
-    return rows
-      .map((row) => parseStored(ArrangementSchema, row.value))
-      .filter((arrangement) => arrangement !== undefined);
+    return this.database.tryRead(() => {
+      const rows = this.database.sqlite
+        .prepare("SELECT value FROM window_state WHERE key = :key OR key LIKE :key || ':%'")
+        .all({ key: ARRANGEMENT_WITHOUT_FOLDER_KEY }) as unknown as readonly {
+        readonly value: string;
+      }[];
+      return rows
+        .map((row) => parseStored(ArrangementSchema, row.value))
+        .filter((arrangement) => arrangement !== undefined);
+    }, []);
   }
 
-  saveArrangement(arrangement: SavedArrangement): void {
-    this.writeValue(arrangementKey(arrangement.folderId), JSON.stringify(arrangement));
+  saveArrangement(arrangement: SavedArrangement): boolean {
+    return this.writeValue(arrangementKey(arrangement.folderId), JSON.stringify(arrangement));
   }
 
   loadSettings(): WindowSettings | undefined {
     return parseStored(WindowSettingsSchema, this.readValue(SETTINGS_KEY));
   }
 
-  saveSettings(settings: WindowSettings): void {
-    this.writeValue(SETTINGS_KEY, JSON.stringify(settings));
+  saveSettings(settings: WindowSettings): boolean {
+    return this.writeValue(SETTINGS_KEY, JSON.stringify(settings));
   }
 
   loadLastFolderId(): string | undefined {
     return this.readValue(LAST_FOLDER_KEY);
   }
 
-  saveLastFolderId(folderId: string): void {
-    this.writeValue(LAST_FOLDER_KEY, folderId);
+  saveLastFolderId(folderId: string): boolean {
+    return this.writeValue(LAST_FOLDER_KEY, folderId);
   }
 
   loadChats(): readonly RememberedChat[] {
     return parseStored(Schema.Array(RememberedChatSchema), this.readValue(CHATS_KEY)) ?? [];
   }
 
-  saveChats(chats: readonly RememberedChat[]): void {
-    this.writeValue(CHATS_KEY, JSON.stringify(chats));
+  saveChats(chats: readonly RememberedChat[]): boolean {
+    return this.writeValue(CHATS_KEY, JSON.stringify(chats));
   }
 
   listQuestions(): readonly Question[] {
-    const rows = this.database.sqlite
-      .prepare("SELECT body FROM questions ORDER BY asked_at_ms ASC")
-      .all() as unknown as readonly { readonly body: string }[];
-    return rows
-      .map((row) => parseStored(QuestionSchema, row.body))
-      .filter((question) => question !== undefined);
+    return this.database.tryRead(() => {
+      const rows = this.database.sqlite
+        .prepare("SELECT body FROM questions ORDER BY asked_at_ms ASC")
+        .all() as unknown as readonly { readonly body: string }[];
+      return rows
+        .map((row) => parseStored(QuestionSchema, row.body))
+        .filter((question) => question !== undefined);
+    }, []);
   }
 
-  saveQuestion(question: Question): void {
-    this.database.sqlite
-      .prepare(
-        `INSERT INTO questions (question_id, asked_at_ms, body) VALUES (:questionId, :askedAtMs, :body)
-         ON CONFLICT(question_id) DO UPDATE SET body = excluded.body`,
-      )
-      .run({
-        questionId: question.questionId,
-        askedAtMs: question.askedAtMs,
-        body: JSON.stringify(question),
-      });
+  saveQuestion(question: Question): boolean {
+    return this.database.tryWrite(() => {
+      this.database.sqlite
+        .prepare(
+          `INSERT INTO questions (question_id, asked_at_ms, body) VALUES (:questionId, :askedAtMs, :body)
+           ON CONFLICT(question_id) DO UPDATE SET body = excluded.body`,
+        )
+        .run({
+          questionId: question.questionId,
+          askedAtMs: question.askedAtMs,
+          body: JSON.stringify(question),
+        });
+    });
   }
 
-  deleteQuestion(questionId: string): void {
-    this.database.sqlite
-      .prepare("DELETE FROM questions WHERE question_id = :questionId")
-      .run({ questionId });
+  deleteQuestion(questionId: string): boolean {
+    return this.database.tryWrite(() => {
+      const result = this.database.sqlite
+        .prepare("DELETE FROM questions WHERE question_id = :questionId")
+        .run({ questionId });
+      return Number(result.changes) > 0;
+    });
   }
 
   private readValue(key: string): string | undefined {
-    const row = this.database.sqlite
-      .prepare("SELECT value FROM window_state WHERE key = :key")
-      .get({ key }) as { readonly value: string } | undefined;
-    return row?.value;
+    return this.database.tryRead(() => {
+      const row = this.database.sqlite
+        .prepare("SELECT value FROM window_state WHERE key = :key")
+        .get({ key }) as { readonly value: string } | undefined;
+      return row?.value;
+    }, undefined);
   }
 
-  private writeValue(key: string, value: string): void {
-    this.database.sqlite
-      .prepare(
-        `INSERT INTO window_state (key, value) VALUES (:key, :value)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-      )
-      .run({ key, value });
+  private writeValue(key: string, value: string): boolean {
+    return this.database.tryWrite(() => {
+      this.database.sqlite
+        .prepare(
+          `INSERT INTO window_state (key, value) VALUES (:key, :value)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+        )
+        .run({ key, value });
+    });
   }
 }

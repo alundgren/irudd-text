@@ -84,7 +84,9 @@ export class Desk {
   private readonly agents: KnownAgents;
   private scenes: readonly Scene[] = [];
   private arrangement: SavedArrangement | undefined;
+  private readonly pendingArrangements = new Map<string | null, SavedArrangement>();
   private readonly movedSinceSaved = new Set<string>();
+  private readonly deletedSinceSaved = new Set<string>();
 
   constructor(options: DeskOptions) {
     this.options = options;
@@ -129,7 +131,8 @@ export class Desk {
   }
 
   loadArrangement(folderId: string | null): SavedArrangement | null {
-    const stored = this.options.store.loadArrangement(folderId);
+    const stored =
+      this.pendingArrangements.get(folderId) ?? this.options.store.loadArrangement(folderId);
     this.arrangement = stored ?? { folderId, sheets: [], shown: [], share: 0.5, drafts: [] };
     return stored ?? null;
   }
@@ -141,7 +144,7 @@ export class Desk {
 
   saveArrangement(arrangement: SavedArrangement): void {
     this.arrangement = arrangement;
-    this.options.store.saveArrangement(arrangement);
+    this.persistArrangement(arrangement);
   }
 
   saveSettings(settings: WindowSettings): void {
@@ -227,7 +230,10 @@ export class Desk {
     this.claims.delete(questionId);
     this.movedSinceSaved.delete(questionId);
     if (this.questions.delete(questionId)) {
-      this.options.store.deleteQuestion(questionId);
+      this.deletedSinceSaved.delete(questionId);
+      if (!this.options.store.deleteQuestion(questionId)) {
+        this.deletedSinceSaved.add(questionId);
+      }
       this.options.emit({ kind: "question_removed", questionId });
     }
   }
@@ -379,17 +385,61 @@ export class Desk {
       }
     }
     this.scenes = this.scenes.map((scene) => moveScene(scene, follow));
+    const moveSavedArrangement = (arrangement: SavedArrangement): SavedArrangement => ({
+      ...arrangementAfterMove(arrangement, move),
+      drafts: arrangement.drafts.map((mark) => moveMark(mark, follow)),
+    });
+    const toUpdate = new Map<string | null, SavedArrangement>();
     for (const arrangement of this.options.store.listArrangements()) {
-      const drafts = arrangement.drafts.map((mark) => moveMark(mark, follow));
-      this.options.store.saveArrangement({ ...arrangementAfterMove(arrangement, move), drafts });
+      toUpdate.set(arrangement.folderId, moveSavedArrangement(arrangement));
     }
-    this.arrangement =
-      this.arrangement &&
-      (this.options.store.loadArrangement(this.arrangement.folderId) ?? this.arrangement);
+    for (const [folderId, arrangement] of this.pendingArrangements) {
+      toUpdate.set(folderId, moveSavedArrangement(arrangement));
+    }
+    if (this.arrangement !== undefined) {
+      this.arrangement = moveSavedArrangement(this.arrangement);
+      if (toUpdate.has(this.arrangement.folderId)) {
+        toUpdate.set(this.arrangement.folderId, this.arrangement);
+      }
+    }
+    for (const [folderId, arrangement] of toUpdate) {
+      if (this.pendingArrangements.has(folderId)) {
+        this.pendingArrangements.set(folderId, arrangement);
+      }
+    }
+    for (const arrangement of toUpdate.values()) {
+      this.persistArrangement(arrangement);
+    }
   }
 
   saveMovedPlaces(uri: DocumentUri): void {
     this.saveMovedQuestions((question) => touches(question, uri));
+  }
+
+  flushUnsaved(): boolean {
+    let allSaved = this.saveMovedQuestions(() => true);
+    for (const questionId of Array.from(this.deletedSinceSaved)) {
+      this.deletedSinceSaved.delete(questionId);
+      if (!this.options.store.deleteQuestion(questionId)) {
+        this.deletedSinceSaved.add(questionId);
+        allSaved = false;
+      }
+    }
+    for (const arrangement of Array.from(this.pendingArrangements.values())) {
+      if (!this.persistArrangement(arrangement)) {
+        allSaved = false;
+      }
+    }
+    return allSaved;
+  }
+
+  private persistArrangement(arrangement: SavedArrangement): boolean {
+    this.pendingArrangements.delete(arrangement.folderId);
+    if (this.options.store.saveArrangement(arrangement)) {
+      return true;
+    }
+    this.pendingArrangements.set(arrangement.folderId, arrangement);
+    return false;
   }
 
   close(): void {
@@ -398,14 +448,19 @@ export class Desk {
     this.agents.close();
   }
 
-  private saveMovedQuestions(isWanted: (question: Question) => boolean): void {
-    for (const questionId of this.movedSinceSaved) {
+  private saveMovedQuestions(isWanted: (question: Question) => boolean): boolean {
+    let allSaved = true;
+    for (const questionId of Array.from(this.movedSinceSaved)) {
       const question = this.questions.get(questionId);
       if (question && isWanted(question)) {
-        this.options.store.saveQuestion(question);
         this.movedSinceSaved.delete(questionId);
+        if (!this.options.store.saveQuestion(question)) {
+          this.movedSinceSaved.add(questionId);
+          allSaved = false;
+        }
       }
     }
+    return allSaved;
   }
 
   private movePlaces(uri: DocumentUri, move: MovePlace): readonly Question[] {
@@ -529,7 +584,11 @@ export class Desk {
 
   private keep(question: Question): void {
     this.questions.set(question.questionId, question);
-    this.options.store.saveQuestion(question);
+    this.deletedSinceSaved.delete(question.questionId);
+    this.movedSinceSaved.delete(question.questionId);
+    if (!this.options.store.saveQuestion(question)) {
+      this.movedSinceSaved.add(question.questionId);
+    }
     this.options.emit({ kind: "question_changed", question });
   }
 }

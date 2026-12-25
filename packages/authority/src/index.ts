@@ -65,6 +65,7 @@ export {
   OpenBufferSummarySchema,
   OpenFileResultSchema,
   ReadDirectoryResultSchema,
+  RecoveryStatusSchema,
   UnsavedWorkSchema,
   ViewportSnapshotSchema,
   type AuthorityCalls,
@@ -76,6 +77,7 @@ export {
   type FolderSearchParams,
   type FolderSearchResult,
   type PersistedFolderRecord,
+  type RecoveryStatus,
   type StructuredBufferEdit,
   type UnsavedWork,
 } from "./ipc/authority-api.ts";
@@ -128,4 +130,4 @@ export {
   type WindowRequest,
 } from "./window/window-actions.ts";
 export { RecoveryStore, type PersistedRecoveryBuffer } from "./persistence/recovery-store.ts";
-export { StateDatabase } from "./persistence/state-database.ts";
+export { NewerDatabaseVersionError, StateDatabase } from "./persistence/state-database.ts";

@@ -240,3 +240,15 @@
   color: var(--agent);
   font-weight: 600;
 }
+
+.notice:has(.notice-body) {
+  align-items: flex-start;
+}
+
+.notice-body {
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
