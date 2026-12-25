@@ -121,7 +121,12 @@ export class EditContextBinding {
     return this.editWindow;
   }
 
-  sync(forceTextSync: boolean, measuredCaretRect?: DOMRect, cachedControlBounds?: DOMRect): void {
+  sync(
+    forceTextSync: boolean,
+    measuredCaretRect?: DOMRect,
+    cachedControlBounds?: DOMRect,
+    skipBoundsUpdate = false,
+  ): void {
     if (!this.editContext || this.controller.isComposing) {
       return;
     }
@@ -138,6 +143,16 @@ export class EditContextBinding {
     const selEnd = toWindowOffset(this.controller.selection.head, this.editWindow);
     if (this.editContext.selectionStart !== selStart || this.editContext.selectionEnd !== selEnd) {
       this.editContext.updateSelection(selStart, selEnd);
+    }
+    if (skipBoundsUpdate) {
+      return;
+    }
+    this.syncBounds(measuredCaretRect, cachedControlBounds);
+  }
+
+  private syncBounds(measuredCaretRect?: DOMRect, cachedControlBounds?: DOMRect): void {
+    if (!this.editContext) {
+      return;
     }
     const controlBounds = cachedControlBounds ?? this.boundsHost.getBoundingClientRect();
     if (!sameRect(this.lastControlBounds, controlBounds)) {
@@ -216,6 +231,7 @@ export class EditContextBinding {
     };
 
     const onCompositionStart = (): void => {
+      this.syncBounds(this.renderer.lastMeasuredCaretRect, this.renderer.cachedControlBounds);
       this.controller.beginComposition();
       const head = this.controller.selection.head;
       this.onCompositionChange({ from: head, to: head });

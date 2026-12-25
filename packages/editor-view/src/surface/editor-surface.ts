@@ -518,6 +518,7 @@ export class EditorSurface {
       forceEditContextSync,
       this.renderer.lastMeasuredCaretRect,
       this.renderer.cachedControlBounds,
+      keepBlink,
     );
     this.emitSelectionIfChanged();
     this.scheduleViewportReport(reportViewportNow);

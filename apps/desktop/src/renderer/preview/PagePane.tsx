@@ -94,6 +94,7 @@ function describeOnPage(content: HTMLElement, points: readonly Point[]): AboutDr
 
 function useScrolledPane(
   uri: DocumentUri,
+  hasMarks: boolean,
   picture?: React.RefObject<HTMLImageElement | null>,
 ): {
   readonly scroller: React.RefObject<HTMLDivElement | null>;
@@ -104,6 +105,8 @@ function useScrolledPane(
   const desk = useDesk();
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const hasMarksRef = useRef(hasMarks);
+  hasMarksRef.current = hasMarks;
   const [width, setWidth] = useState(0);
   const [, setLayouts] = useState(0);
 
@@ -193,8 +196,10 @@ function useScrolledPane(
       return undefined;
     }
     const observer = new ResizeObserver(() => {
-      setWidth(element.offsetWidth);
-      setLayouts((count) => count + 1);
+      if (hasMarksRef.current) {
+        setWidth(element.offsetWidth);
+        setLayouts((count) => count + 1);
+      }
       desk.panes.moved();
     });
     observer.observe(element);
@@ -240,10 +245,6 @@ function usePageLinks(uri: DocumentUri, scroller: React.RefObject<HTMLElement | 
 }
 
 function MarkdownPane({ uri }: { readonly uri: DocumentUri }): ReactNode {
-  const { scroller, content, width, place } = useScrolledPane(uri);
-  const text = useTextAfterPaint(uri);
-  const markdown = useMemo(() => text?.toString() ?? "", [text]);
-  const links = usePageLinks(uri, scroller);
   const hasMarks = useGlass(
     ({ drafts, questions }) =>
       drafts.some((mark) => mark.uri === uri && mark.space === "page") ||
@@ -251,6 +252,10 @@ function MarkdownPane({ uri }: { readonly uri: DocumentUri }): ReactNode {
         question.marks.some((mark) => mark.uri === uri && mark.space === "page"),
       ),
   );
+  const { scroller, content, width, place } = useScrolledPane(uri, hasMarks);
+  const text = useTextAfterPaint(uri);
+  const markdown = useMemo(() => text?.toString() ?? "", [text]);
+  const links = usePageLinks(uri, scroller);
   const [, setLayouts] = useState(0);
 
   useEffect(() => {
@@ -272,7 +277,14 @@ function MarkdownPane({ uri }: { readonly uri: DocumentUri }): ReactNode {
 function PicturePane({ uri }: { readonly uri: DocumentUri }): ReactNode {
   const url = usePreviewUrl(uri);
   const picture = useRef<HTMLImageElement>(null);
-  const { scroller, content, width, place } = useScrolledPane(uri, picture);
+  const hasMarks = useGlass(
+    ({ drafts, questions }) =>
+      drafts.some((mark) => mark.uri === uri && mark.space === "page") ||
+      questions.some((question) =>
+        question.marks.some((mark) => mark.uri === uri && mark.space === "page"),
+      ),
+  );
+  const { scroller, content, width, place } = useScrolledPane(uri, hasMarks, picture);
   const { stage } = useDesk();
   return (
     <div

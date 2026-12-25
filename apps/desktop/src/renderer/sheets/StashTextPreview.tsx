@@ -7,60 +7,6 @@ import { fileNameOf } from "../shared/file-names.ts";
 import { HEADER_HEIGHT, PAGE_WIDTH } from "./window-layout.ts";
 
 const MIN_PREVIEW_RESOLUTION = 0.5;
-const PREVIEWS_DRAWN_PER_FRAME = 2;
-
-const pendingDraws = new Set<() => void>();
-let drawFrame: number | undefined;
-let drawnInCurrentBurst = 0;
-let resetBurstScheduled = false;
-
-function scheduleBurstReset(): void {
-  if (resetBurstScheduled) {
-    return;
-  }
-  resetBurstScheduled = true;
-  queueMicrotask(() => {
-    resetBurstScheduled = false;
-    drawnInCurrentBurst = 0;
-  });
-}
-
-function flushPendingDraws(): void {
-  drawFrame = undefined;
-  let count = 0;
-  for (const run of pendingDraws) {
-    pendingDraws.delete(run);
-    run();
-    if (++count >= PREVIEWS_DRAWN_PER_FRAME) {
-      break;
-    }
-  }
-  if (pendingDraws.size > 0) {
-    drawFrame = requestAnimationFrame(flushPendingDraws);
-  }
-}
-
-function schedulePreviewDraw(draw: () => void): () => void {
-  if (typeof requestAnimationFrame !== "function") {
-    draw();
-    return () => undefined;
-  }
-  if (drawnInCurrentBurst < PREVIEWS_DRAWN_PER_FRAME && pendingDraws.size === 0) {
-    drawnInCurrentBurst++;
-    scheduleBurstReset();
-    draw();
-    return () => undefined;
-  }
-  pendingDraws.add(draw);
-  drawFrame ??= requestAnimationFrame(flushPendingDraws);
-  return () => {
-    pendingDraws.delete(draw);
-    if (pendingDraws.size === 0 && drawFrame !== undefined) {
-      cancelAnimationFrame(drawFrame);
-      drawFrame = undefined;
-    }
-  };
-}
 
 export function StashTextPreview({
   uri,
@@ -91,8 +37,7 @@ export function StashTextPreview({
       return undefined;
     }
     let lastDrawnKey = "";
-    let cancelScheduled: (() => void) | undefined;
-    const drawNow = (): void => {
+    const draw = (): void => {
       const { lineHeight } = text.grid();
       const saved = desk.scrollOf(uri, "text");
       const { layout } = desk.stage.stashFrame();
@@ -121,15 +66,10 @@ export function StashTextPreview({
       canvas.style.width = "100%";
       canvas.style.height = "auto";
     };
-    const requestDraw = (): void => {
-      cancelScheduled?.();
-      cancelScheduled = schedulePreviewDraw(drawNow);
-    };
-    requestDraw();
-    const observer = new ResizeObserver(requestDraw);
+    draw();
+    const observer = new ResizeObserver(draw);
     observer.observe(host);
     return () => {
-      cancelScheduled?.();
       observer.disconnect();
       canvas.width = 0;
       canvas.height = 0;

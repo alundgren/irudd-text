@@ -44,7 +44,7 @@
   visibility: hidden;
 }
 
-.world[data-lifted] .sheet:is([data-shown], [data-held], [data-leaving]):not([data-in-front]) {
+.world[data-lifted] .sheet[data-held]:not([data-in-front]) {
   will-change: transform;
 }
 

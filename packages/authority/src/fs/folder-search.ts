@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import * as Effect from "effect/Effect";
@@ -99,8 +100,12 @@ function toSearchMatch(uri: DocumentUri, match: RipgrepMatch["data"]): FolderSea
   };
 }
 
+const RIPGREP_THREADS = String(Math.max(1, os.availableParallelism()));
+
 function buildSearchArgs(params: FolderSearchParams): readonly string[] {
   return [
+    "-j",
+    RIPGREP_THREADS,
     "--json",
     "--crlf",
     ...(params.regex ? [] : ["--fixed-strings"]),

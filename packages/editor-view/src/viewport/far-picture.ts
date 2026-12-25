@@ -11,9 +11,34 @@ import { gutterColumnsFor } from "./gutter.ts";
 import { highlightNameOf } from "./highlights.ts";
 import type { VisibleLineRange } from "./visible-range.ts";
 
+interface CachedFontMetrics {
+  readonly columnWidth: number;
+  readonly ascent: number;
+  readonly descent: number;
+}
+
 const ONLY_SINGLE_WIDTH = /^[\x20-\x7e]*$/;
 const PREVIEW_STATE_CONTEXT_LINES = 30;
 const cachedHighlightColours = new WeakMap<Document, ReadonlyMap<TokenKind, string>>();
+const cachedFontMetrics = new Map<string, CachedFontMetrics>();
+
+function metricsFor(context: CanvasRenderingContext2D, font: string): CachedFontMetrics {
+  const cached = cachedFontMetrics.get(font);
+  if (cached) {
+    return cached;
+  }
+  const columnWidth = context.measureText("0".repeat(100)).width / 100;
+  const { fontBoundingBoxAscent, fontBoundingBoxDescent } = context.measureText("0");
+  const metrics: CachedFontMetrics = {
+    columnWidth,
+    ascent: fontBoundingBoxAscent,
+    descent: fontBoundingBoxDescent,
+  };
+  if (columnWidth > 0) {
+    cachedFontMetrics.set(font, metrics);
+  }
+  return metrics;
+}
 
 export interface FarPictureOptions {
   readonly text: Text;
@@ -39,6 +64,8 @@ export interface TextPictureOptions {
 interface Pen {
   readonly context: CanvasRenderingContext2D;
   readonly columnWidth: number;
+  readonly ascent: number;
+  readonly descent: number;
   readonly textLeft: number;
   readonly tab: string;
   readonly ink: string;
@@ -76,11 +103,14 @@ function preparePen(
   }
   const style = getComputedStyle(host);
   context.setTransform(resolution, 0, 0, resolution, -scrolledLeft * resolution, 0);
-  context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-  const columnWidth = context.measureText("0".repeat(100)).width / 100;
+  const font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  context.font = font;
+  const { columnWidth, ascent, descent } = metricsFor(context, font);
   return {
     context,
     columnWidth,
+    ascent,
+    descent,
     textLeft: gutterColumnsFor(text.lines) * columnWidth,
     tab: " ".repeat(Number(style.tabSize) || 1),
     ink: style.color,
@@ -126,8 +156,7 @@ export function drawTextPicture(
   if (!pen) {
     return;
   }
-  const { fontBoundingBoxAscent, fontBoundingBoxDescent } = pen.context.measureText("0");
-  const baseline = (lineHeight + fontBoundingBoxAscent - fontBoundingBoxDescent) / 2;
+  const baseline = (lineHeight + pen.ascent - pen.descent) / 2;
   const localTokens =
     !syntax && language ? tokenizeVisibleLines(text, clampedFirst, clampedLast, language) : null;
   for (let line = clampedFirst; line <= clampedLast; line++) {

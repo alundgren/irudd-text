@@ -551,7 +551,13 @@ export class PooledLineRenderer {
     }
     row.lineNumber = lineNumber;
     row.container.style.transform = `translateY(${(lineNumber - 1) * this.lineHeight}px)`;
-    row.gutter.textContent = String(lineNumber);
+    const text = String(lineNumber);
+    const first = row.gutter.firstChild;
+    if (first && first.nodeType === Node.TEXT_NODE) {
+      (first as globalThis.Text).data = text;
+    } else {
+      row.gutter.textContent = text;
+    }
   }
 
   private hideFreeRows(freeRows: readonly PooledRow[], fromIndex: number): void {
