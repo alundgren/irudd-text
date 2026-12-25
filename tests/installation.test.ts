@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { describeAgentSetup } from "../apps/desktop/src/main/agent-setup.ts";
+import { resolveRuntimeProfile } from "../apps/desktop/src/main/runtime-profile.ts";
 import {
   APP_NAME,
   MAC_BUNDLE_NAME,
@@ -231,6 +232,34 @@ describe("installation files", () => {
       expect(await readlink(path.join(root, "current"))).toBe(buildA);
     },
   );
+
+  it("keeps development and test runs isolated from the live installed profile", () => {
+    const live = resolveRuntimeProfile({ isPackaged: true, env: {} });
+    expect(live.appName).toBe(APP_NAME);
+    expect(live.userDataDir).toBeUndefined();
+    expect(live.authorityEnv["IRUDD_PROFILE"]).toBeUndefined();
+
+    const dev = resolveRuntimeProfile({ isPackaged: false, env: {} });
+    expect(dev.appName).toBe(`${APP_NAME}-dev`);
+    expect(dev.userDataDir).toBeUndefined();
+    expect(dev.authorityEnv["IRUDD_PROFILE"]).toBe("dev");
+
+    const testState = path.join(os.tmpdir(), "irudd-text-isolated-state");
+    const testRun = resolveRuntimeProfile({
+      isPackaged: false,
+      env: { IRUDD_PROFILE: "test1", IRUDD_STATE_DIR: testState },
+    });
+    expect(testRun.appName).toBe(`${APP_NAME}-dev`);
+    expect(testRun.userDataDir).toBe(path.join(path.resolve(testState), "electron-user-data"));
+    expect(testRun.authorityEnv["IRUDD_PROFILE"]).toBe("test1");
+
+    const packagedTest = resolveRuntimeProfile({
+      isPackaged: true,
+      env: { IRUDD_PROFILE: "pkg1", IRUDD_STATE_DIR: testState },
+    });
+    expect(packagedTest.appName).toBe(APP_NAME);
+    expect(packagedTest.userDataDir).toBe(path.join(path.resolve(testState), "electron-user-data"));
+  });
 
   it("cancels a running installation command and its child processes", async () => {
     const dir = await makeTempDir("irudd-text-cancel-");
