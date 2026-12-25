@@ -141,6 +141,14 @@ export class PooledLineRenderer {
     return this.lastVisibleRange;
   }
 
+  prepareHeight(text: Text): void {
+    const totalHeight = Math.max(this.lineHeight, text.lines * this.lineHeight);
+    if (totalHeight !== this.lastTotalHeight) {
+      this.spacer.style.height = `${totalHeight}px`;
+      this.lastTotalHeight = totalHeight;
+    }
+  }
+
   render(options: {
     readonly text: Text;
     readonly selection: SelectionRange;
@@ -151,11 +159,7 @@ export class PooledLineRenderer {
     readonly keepBlink?: boolean | undefined;
   }): VisibleLineRange {
     const { text, selection, compositionRange, focused, found, syntax, keepBlink } = options;
-    const totalHeight = Math.max(this.lineHeight, text.lines * this.lineHeight);
-    if (totalHeight !== this.lastTotalHeight) {
-      this.spacer.style.height = `${totalHeight}px`;
-      this.lastTotalHeight = totalHeight;
-    }
+    this.prepareHeight(text);
     const gutterColumns = gutterColumnsFor(text.lines);
     if (gutterColumns !== this.lastGutterColumns) {
       setGutterColumns(this.rowsLayer, gutterColumns);
@@ -326,6 +330,7 @@ export class PooledLineRenderer {
   }
 
   ensureOffsetVisible(text: Text, offset: number, align: RevealAlign = "nearest"): void {
+    this.prepareHeight(text);
     const viewHeight = this.host.clientHeight;
     if (viewHeight === 0) {
       this.revealOnceSized = { offset, align };

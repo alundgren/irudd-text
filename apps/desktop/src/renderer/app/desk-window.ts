@@ -196,7 +196,6 @@ export class DeskWindow {
   private previousUri: DocumentUri | undefined;
   private receivedRecoveryEvent = false;
   private readonly pinching = new Pinch();
-  private scrolledTo = new Map<DocumentUri, Map<string, number>>();
   private savedScroll = new Map<DocumentUri, Map<"text" | "page", ScrollPlace>>();
 
   constructor(bridge: DesktopBridge, runRequest: WindowRequestRunner) {
@@ -426,6 +425,7 @@ export class DeskWindow {
   }
 
   activateSheet(uri: DocumentUri): void {
+    this.surfaces.clearPendingFocus(uri);
     this.arrangement.set(activate(this.arrangement.get(), uri));
     this.session.makeActive(this.arrangement.get().activeUri);
   }
@@ -446,6 +446,10 @@ export class DeskWindow {
   }
 
   focusText(uri: DocumentUri): void {
+    if (sheetAt(this.arrangement.get(), uri)?.view === "preview") {
+      this.surfaces.clearPendingFocus();
+      return;
+    }
     this.surfaces.at(uri)?.focus();
   }
 
@@ -454,6 +458,9 @@ export class DeskWindow {
   }
 
   rememberScroll(uri: DocumentUri, space: "text" | "page", place: ScrollPlace): void {
+    if (!sheetAt(this.arrangement.get(), uri)) {
+      return;
+    }
     let bySpace = this.savedScroll.get(uri);
     if (!bySpace) {
       bySpace = new Map();
@@ -807,7 +814,6 @@ export class DeskWindow {
     this.rememberScroll(uri, "text", { top, left: 0 });
     if (pane) {
       pane.scrollTo(top);
-      this.scrolledTo.get(uri)?.set("text", top);
     }
   }
 
@@ -827,6 +833,7 @@ export class DeskWindow {
   }
 
   private stopTyping(): void {
+    this.surfaces.clearPendingFocus();
     const { activeElement } = document;
     if (activeElement instanceof HTMLElement && activeElement.closest("[data-sheet]")) {
       activeElement.blur();
@@ -835,22 +842,29 @@ export class DeskWindow {
 
   private showAsPicture(uri: DocumentUri, isPicture: boolean): void {
     const panes = (["text", "page"] as const).flatMap((space) => this.panes.at(uri, space) ?? []);
-    if (isPicture && !this.scrolledTo.has(uri)) {
-      this.scrolledTo.set(uri, new Map(panes.map((pane) => [pane.space, pane.scrollTop()])));
-    }
-    if (!isPicture) {
-      this.surfaces.setPictured(uri, false);
-    }
-    for (const pane of panes) {
-      const top = this.scrolledTo.get(uri)?.get(pane.space);
-      if (top !== undefined && top !== pane.scrollTop()) {
-        pane.scrollTo(top);
-      }
-    }
     if (isPicture) {
+      if (!this.surfaces.isPictured(uri)) {
+        for (const pane of panes) {
+          if (pane.element.clientHeight > 0 || pane.element.clientWidth > 0) {
+            this.rememberScroll(uri, pane.space, {
+              top: pane.scrollTop(),
+              left: pane.element.scrollLeft,
+            });
+          }
+        }
+      }
       this.surfaces.setPictured(uri, true);
-    } else {
-      this.scrolledTo.delete(uri);
+      return;
+    }
+    this.surfaces.setPictured(uri, false);
+    for (const pane of panes) {
+      const saved = this.scrollOf(uri, pane.space);
+      if (saved.top !== pane.scrollTop()) {
+        pane.scrollTo(saved.top);
+      }
+      if (pane.space === "text" && saved.left !== pane.element.scrollLeft) {
+        pane.element.scrollLeft = saved.left;
+      }
     }
   }
 
@@ -880,7 +894,10 @@ export class DeskWindow {
   private apply({ arrangement: wanted, closed }: Change): void {
     const arrangement = this.stage.isStashOpen ? wanted : fillWithLone(wanted);
     if (arrangement !== this.arrangement.get()) {
-      flushSync(() => this.arrangement.set(arrangement));
+      flushSync(() => {
+        this.arrangement.set(arrangement);
+        this.stage.followArrangement();
+      });
       this.stage.relayout();
     }
     const { closingUri } = this.state.get();
@@ -1230,7 +1247,6 @@ export class DeskWindow {
   private forget(uri: DocumentUri): void {
     this.find.sheetClosed(uri);
     this.session.forget(uri);
-    this.scrolledTo.delete(uri);
     this.savedScroll.delete(uri);
     this.forgetStatus(uri);
   }
@@ -1336,9 +1352,6 @@ export class DeskWindow {
     this.find.entryMoved(move);
     const follow = (uri: DocumentUri | undefined): DocumentUri | undefined =>
       uri && uriAfterMove(uri, move);
-    this.scrolledTo = new Map(
-      [...this.scrolledTo].map(([uri, tops]) => [uriAfterMove(uri, move), tops]),
-    );
     this.savedScroll = new Map(
       [...this.savedScroll].map(([uri, places]) => [uriAfterMove(uri, move), places]),
     );

@@ -36,29 +36,41 @@ export function StashTextPreview({
     if (!host || !canvas) {
       return undefined;
     }
-    const { lineHeight } = text.grid();
-    const saved = desk.scrollOf(uri, "text");
-    const { layout } = desk.stage.stashFrame();
-    const bodyHeight = Math.max(lineHeight, (layout.card.height - HEADER_HEIGHT) / layout.zoom);
-    const firstLine = Math.max(1, Math.floor(saved.top / lineHeight) + 1);
-    const visibleLines = Math.max(1, Math.ceil(bodyHeight / lineHeight) + 1);
-    const lastLine = Math.min(content.lines, firstLine + visibleLines - 1);
-    const dpr = typeof devicePixelRatio === "number" ? devicePixelRatio : 1;
-    const resolution = Math.max(MIN_PREVIEW_RESOLUTION, layout.zoom * dpr);
-    drawTextPicture(canvas, host, {
-      text: content,
-      firstLine,
-      lastLine,
-      language: languageForName(fileNameOf(uri)),
-      lineHeight,
-      resolution,
-      width: PAGE_WIDTH,
-      scrollLeft: saved.left,
-      cssScale: layout.zoom,
-    });
-    canvas.style.width = "100%";
-    canvas.style.height = "auto";
+    let lastDrawnKey = "";
+    const draw = (): void => {
+      const { lineHeight } = text.grid();
+      const saved = desk.scrollOf(uri, "text");
+      const { layout } = desk.stage.stashFrame();
+      const bodyHeight = Math.max(lineHeight, (layout.card.height - HEADER_HEIGHT) / layout.zoom);
+      const firstLine = Math.max(1, Math.floor(saved.top / lineHeight) + 1);
+      const visibleLines = Math.max(1, Math.ceil(bodyHeight / lineHeight) + 1);
+      const lastLine = Math.min(content.lines, firstLine + visibleLines - 1);
+      const dpr = typeof devicePixelRatio === "number" ? devicePixelRatio : 1;
+      const resolution = Math.max(MIN_PREVIEW_RESOLUTION, layout.zoom * dpr);
+      const key = `${firstLine}:${lastLine}:${lineHeight}:${resolution}:${saved.left}:${layout.card.width}:${layout.card.height}`;
+      if (key === lastDrawnKey) {
+        return;
+      }
+      lastDrawnKey = key;
+      drawTextPicture(canvas, host, {
+        text: content,
+        firstLine,
+        lastLine,
+        language: languageForName(fileNameOf(uri)),
+        lineHeight,
+        resolution,
+        width: PAGE_WIDTH,
+        scrollLeft: saved.left,
+        cssScale: layout.zoom,
+      });
+      canvas.style.width = "100%";
+      canvas.style.height = "auto";
+    };
+    draw();
+    const observer = new ResizeObserver(draw);
+    observer.observe(host);
     return () => {
+      observer.disconnect();
       canvas.width = 0;
       canvas.height = 0;
     };

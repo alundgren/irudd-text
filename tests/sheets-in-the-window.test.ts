@@ -662,9 +662,17 @@ it.concurrent("unmounts offscreen stashed sheets and mounts lightweight preview 
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "irudd-stash-virt-"));
   const folder = path.join(root, "folder");
   await fs.mkdir(folder);
-  const longText = Array.from({ length: 120 }, (_, i) => `line ${i + 1} content here`).join("\n");
+  const longPadding = "x".repeat(220);
+  const longText = Array.from(
+    { length: 120 },
+    (_, i) => `line ${i + 1} content ${longPadding}`,
+  ).join("\n");
   await fs.writeFile(path.join(folder, "long.txt"), `${longText}\n`);
   await fs.writeFile(path.join(folder, "notes.md"), "# Heading\n\nSome **markdown** prose.\n");
+  await fs.writeFile(
+    path.join(folder, "page.html"),
+    `<!doctype html><html><body style="margin:0"><div style="height:2600px">top</div><p id="end">bottom</p></body></html>`,
+  );
   await fs.writeFile(path.join(folder, "stay.txt"), "stay here\n");
   const app = await launchHiddenDesktopApp({
     profile: `virt${crypto.randomBytes(4).toString("hex")}`,
@@ -681,24 +689,48 @@ it.concurrent("unmounts offscreen stashed sheets and mounts lightweight preview 
     await longSheet.locator(".irudd-editor-line-text").first().waitFor();
     await host.evaluate((el) => {
       el.scrollTop = 900;
+      el.scrollLeft = 260;
     });
     await expect.poll(() => host.evaluate((el) => el.scrollTop)).toBeGreaterThan(800);
+    await expect.poll(() => host.evaluate((el) => el.scrollLeft)).toBeGreaterThan(200);
     const scrolledLine = longSheet.locator(".irudd-editor-line-text").nth(2);
     await scrolledLine.click();
     await page.keyboard.press("End");
     await page.keyboard.type(" EDITED");
     await longSheet.getByText("Unsaved").waitFor();
-    const expectedScrollTop = await host.evaluate((el) => el.scrollTop);
+    const expectedScroll = await host.evaluate((el) => ({
+      top: el.scrollTop,
+      left: el.scrollLeft,
+    }));
     const expectedLineText = await longSheet
       .locator(".irudd-editor-row[data-current-line] .irudd-editor-line-text")
       .textContent();
     await longSheet.getByRole("button", { name: "Put in the stash" }).click();
+    await page.locator(".stash-edge[data-hit]").waitFor();
 
     const mdSheet = await openFromList(page, "notes.md");
     await mdSheet.getByRole("radio", { name: "Both" }).click();
     await mdSheet.locator(".irudd-editor-line-text").first().waitFor();
     await mdSheet.locator(".page-text").waitFor();
     await mdSheet.getByRole("button", { name: "Put in the stash" }).click();
+
+    const htmlSheet = await openFromList(page, "page.html");
+    const frame = htmlSheet.locator("iframe");
+    await frame.waitFor();
+    await htmlSheet.frameLocator("iframe").locator("#end").waitFor();
+    await page.waitForTimeout(150);
+    await frame.evaluate((el: HTMLIFrameElement) => {
+      el.contentWindow?.postMessage({ kind: "scrollTo", left: 0, top: 700 }, "*");
+    });
+    await expect
+      .poll(() =>
+        htmlSheet
+          .frameLocator("iframe")
+          .locator("body")
+          .evaluate(() => window.scrollY),
+      )
+      .toBeGreaterThan(600);
+    await htmlSheet.getByRole("button", { name: "Put in the stash" }).click();
 
     await openFromList(page, "stay.txt");
     await expectStash(page, false);
@@ -730,7 +762,11 @@ it.concurrent("unmounts offscreen stashed sheets and mounts lightweight preview 
     await sheetIn(page, "long.txt").locator(".irudd-editor-row").first().waitFor();
     await expect
       .poll(() =>
-        restoredHost.evaluate((el, target) => Math.abs(el.scrollTop - target), expectedScrollTop),
+        restoredHost.evaluate(
+          (el, target) =>
+            Math.max(Math.abs(el.scrollTop - target.top), Math.abs(el.scrollLeft - target.left)),
+          expectedScroll,
+        ),
       )
       .toBeLessThan(20);
     await sheetIn(page, "long.txt").getByText("Unsaved").waitFor();
@@ -748,6 +784,20 @@ it.concurrent("unmounts offscreen stashed sheets and mounts lightweight preview 
     await expectStash(page, false);
     await sheetIn(page, "notes.md").locator(".irudd-editor-line-text").first().waitFor();
     await sheetIn(page, "notes.md").locator(".page-text").waitFor();
+
+    await openStash(page);
+    await sheetIn(page, "page.html").click();
+    await expectStash(page, false);
+    const restoredHtml = sheetIn(page, "page.html");
+    await restoredHtml.frameLocator("iframe").locator("#end").waitFor();
+    await expect
+      .poll(() =>
+        restoredHtml
+          .frameLocator("iframe")
+          .locator("body")
+          .evaluate(() => window.scrollY),
+      )
+      .toBeGreaterThan(600);
   } finally {
     await app.close();
     await fs.rm(root, { recursive: true, force: true });

@@ -27,6 +27,11 @@ export interface AttachedTextSurface {
   readonly surface: EditorSurface;
 }
 
+export interface InitialScroll {
+  readonly top: number;
+  readonly left: number;
+}
+
 export interface TextSurface {
   readonly isText: boolean;
   readonly textElement: HTMLElement | undefined;
@@ -35,9 +40,8 @@ export interface TextSurface {
   focus(): void;
   select(span: TextSpan): void;
   reveal(offset: number): void;
-  attach(): AttachedTextSurface;
-  afterAttach(): void;
-  detach(): void;
+  attach(parent: HTMLElement, initialScroll: InitialScroll): AttachedTextSurface;
+  detach(uri?: DocumentUri, expected?: AttachedTextSurface): void;
 }
 
 export interface TextSurfacesOptions {
@@ -104,6 +108,10 @@ export class TextSurfaces {
     }
   }
 
+  isPictured(uri: DocumentUri): boolean {
+    return this.pictured.has(uri);
+  }
+
   setPictured(uri: DocumentUri, isPictured: boolean): void {
     if (isPictured) {
       this.pictured.add(uri);
@@ -111,6 +119,14 @@ export class TextSurfaces {
       this.pictured.delete(uri);
     }
     this.entries.get(uri)?.attached?.surface.setPictured(this.resolutionFor(uri));
+  }
+
+  clearPendingFocus(exceptUri?: DocumentUri): void {
+    for (const [uri, entry] of this.entries) {
+      if (uri !== exceptUri) {
+        entry.pendingFocus = false;
+      }
+    }
   }
 
   setFoundText(uri: DocumentUri, found: FoundText | undefined): void {
@@ -150,6 +166,7 @@ export class TextSurfaces {
           textLeft: gutterColumnsFor(controller.text.lines) * this.columnWidth,
         }),
         focus: () => {
+          this.clearPendingFocus(controller.uri);
           if (entry.attached) {
             entry.attached.surface.focus();
           } else {
@@ -171,9 +188,8 @@ export class TextSurfaces {
             entry.pendingRevealOffset = offset;
           }
         },
-        attach: () => this.attachEntry(entry),
-        afterAttach: () => this.finishAttach(entry),
-        detach: () => this.detachEntry(entry),
+        attach: (parent, initialScroll) => this.attachEntry(entry, parent, initialScroll),
+        detach: (uri, expected) => this.detachEntry(entry, uri, expected),
       },
     };
     this.entries.set(controller.uri, entry);
@@ -228,34 +244,46 @@ export class TextSurfaces {
     };
   };
 
-  private attachEntry(entry: SurfaceEntry): AttachedTextSurface {
+  private attachEntry(
+    entry: SurfaceEntry,
+    parent: HTMLElement,
+    initialScroll: InitialScroll,
+  ): AttachedTextSurface {
     if (entry.attached) {
+      if (entry.attached.host.parentElement !== parent) {
+        parent.append(entry.attached.host);
+      }
       return entry.attached;
     }
     const { controller } = entry.options;
     const host = document.createElement("div");
     host.className = "text-host";
+    host.dataset["scrolls"] = "";
+    host.dataset["pane"] = "text";
+    parent.append(host);
     const surface = new EditorSurface({
       ...entry.options,
       container: host,
       lineHeight: lineHeightFor(this.textSize),
+      deferInitialRender: true,
       ...describeFile(controller.uri),
     });
     surface.setSpaceBelow(SPACE_BELOW_TEXT);
     if (entry.found !== undefined) {
       surface.setFoundText(entry.found);
     }
-    surface.setPictured(this.resolutionFor(controller.uri));
     entry.attached = { host, surface };
+    this.finishAttach(entry, initialScroll);
     return entry.attached;
   }
 
-  private finishAttach(entry: SurfaceEntry): void {
+  private finishAttach(entry: SurfaceEntry, initialScroll: InitialScroll): void {
     const { attached } = entry;
     if (!attached) {
       return;
     }
     const { surface } = attached;
+    const { uri } = entry.options.controller;
     if (entry.pendingRevealOffset !== undefined) {
       const offset = entry.pendingRevealOffset;
       entry.pendingRevealOffset = undefined;
@@ -266,7 +294,10 @@ export class TextSurfaces {
       entry.pendingReveal = undefined;
       surface.revealSelection(align);
     } else {
-      surface.refresh();
+      surface.restoreScroll(initialScroll.top, initialScroll.left);
+    }
+    if (this.pictured.has(uri)) {
+      surface.setPictured(this.resolutionFor(uri));
     }
     if (entry.pendingFocus) {
       entry.pendingFocus = false;
@@ -274,16 +305,26 @@ export class TextSurfaces {
     }
   }
 
-  private detachEntry(entry: SurfaceEntry): void {
+  private detachEntry(
+    entry: SurfaceEntry,
+    forUri?: DocumentUri,
+    expected?: AttachedTextSurface,
+  ): void {
     const { attached } = entry;
-    if (!attached) {
+    if (!attached || (expected !== undefined && attached !== expected)) {
       return;
     }
     entry.attached = undefined;
     entry.pendingFocus = false;
+    const { controller } = entry.options;
+    if (controller.isComposing) {
+      controller.endComposition();
+    }
     attached.surface.destroy();
     attached.host.remove();
-    this.pictured.delete(entry.options.controller.uri);
+    if (forUri === undefined || forUri === controller.uri) {
+      this.pictured.delete(controller.uri);
+    }
   }
 
   private resolutionFor(uri: DocumentUri): number | undefined {

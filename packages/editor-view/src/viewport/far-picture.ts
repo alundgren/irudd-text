@@ -57,7 +57,9 @@ function coloursFor(host: HTMLElement): ReadonlyMap<TokenKind, string> {
       getComputedStyle(host, `::highlight(${highlightNameOf(kind)})`).color,
     ]),
   );
-  cachedHighlightColours.set(doc, colours);
+  if (host.isConnected && [...colours.values()].some((colour) => colour !== "")) {
+    cachedHighlightColours.set(doc, colours);
+  }
   return colours;
 }
 

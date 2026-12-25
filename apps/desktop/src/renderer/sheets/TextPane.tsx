@@ -47,34 +47,37 @@ export function TextPane({
   const [contentElement, setContentElement] = useState<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
-    const attached = text.attach();
-    const { host, surface } = attached;
+    const parent = holder.current;
+    if (!parent) {
+      return undefined;
+    }
     const saved = desk.scrollOf(uri, "text");
-    host.dataset["scrolls"] = "";
-    host.dataset["pane"] = "text";
-    holder.current?.append(host);
-    host.scrollTop = saved.top;
-    host.scrollLeft = saved.left;
-    text.afterAttach();
+    const attached = text.attach(parent, saved);
+    const { host, surface } = attached;
     setContentElement(surface.contentElement);
     const pane = paneOfText(uri, text, attached);
     const removePane = desk.panes.add(pane);
     const stopDrawing = bindDrawing({ desk, pane, surface: host });
+    const saveScroll = (): void => {
+      if (!desk.surfaces.isPictured(uri) && (host.clientHeight > 0 || host.clientWidth > 0)) {
+        desk.rememberScroll(uri, "text", { top: host.scrollTop, left: host.scrollLeft });
+      }
+    };
     const onScroll = (): void => {
-      desk.rememberScroll(uri, "text", { top: host.scrollTop, left: host.scrollLeft });
+      saveScroll();
       desk.panes.moved();
     };
     host.addEventListener("scroll", onScroll, { passive: true });
     const observer = new ResizeObserver(() => setWidth(host.clientWidth));
     observer.observe(host);
     return () => {
-      desk.rememberScroll(uri, "text", { top: host.scrollTop, left: host.scrollLeft });
+      saveScroll();
       observer.disconnect();
       host.removeEventListener("scroll", onScroll);
       stopDrawing();
       removePane();
       setContentElement(null);
-      text.detach();
+      text.detach(uri, attached);
     };
   }, [desk, text, uri]);
 

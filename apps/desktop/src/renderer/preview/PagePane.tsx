@@ -176,13 +176,18 @@ function useScrolledPane(
         return Promise.resolve(content.current ? describeOnPage(content.current, points) : {});
       },
     });
+    const saveScroll = (): void => {
+      if (element.clientHeight > 0 || element.clientWidth > 0) {
+        desk.rememberScroll(uri, "page", { top: element.scrollTop, left: element.scrollLeft });
+      }
+    };
     const onScroll = (): void => {
-      desk.rememberScroll(uri, "page", { top: element.scrollTop, left: element.scrollLeft });
+      saveScroll();
       desk.panes.moved();
     };
     element.addEventListener("scroll", onScroll, { passive: true });
     return () => {
-      desk.rememberScroll(uri, "page", { top: element.scrollTop, left: element.scrollLeft });
+      saveScroll();
       element.removeEventListener("scroll", onScroll);
       stopDrawing();
       removePane();

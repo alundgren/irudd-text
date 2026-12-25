@@ -528,8 +528,13 @@ export class Stage {
 
   private becomeTextNow(uri: DocumentUri): void {
     const standing = this.standing.get(uri);
-    const goal = this.laidOutGoal(uri, this.frame());
+    const frame = this.frame();
+    const goal = this.laidOutGoal(uri, frame);
     if (standing?.isPicture && goal && !this.isPictureNow(uri)) {
+      const stanceGoal = this.goalFor(uri, frame);
+      if (stanceGoal) {
+        this.syncCompactStance(uri, standing, stanceGoal, frame);
+      }
       standing.laidOut = goal;
       standing.isPicture = false;
       standing.draw();
@@ -593,7 +598,7 @@ export class Stage {
     }
   }
 
-  private followArrangement(): void {
+  followArrangement(): void {
     const arrangement = this.options.arrangement.get();
     const before = this.arrangement;
     if (arrangement === before) {
@@ -609,7 +614,7 @@ export class Stage {
     }
     this.isChanging = true;
     for (const uri of before.shown) {
-      if (!shown.includes(uri) && !this.isStashOpen) {
+      if (!shown.includes(uri) && !this.isStashOpen && sheetAt(arrangement, uri)) {
         this.startLeaving(uri);
       }
     }
@@ -794,8 +799,7 @@ export class Stage {
       standing.setCompact(isCompact);
       standing.now = this.startOf(uri, goal, frame);
     } else if (standing.isCompact !== isCompact) {
-      standing.now = this.convertStance(standing.now, goal, standing.isCompact, isCompact);
-      standing.setCompact(isCompact);
+      this.syncCompactStance(uri, standing, goal, frame);
     }
     const followsHand = this.hand?.uri === uri || this.view.get().pulledUri === uri;
     const rate = this.leaving.has(uri) ? LEAVING_RATE : followsHand ? HAND_RATE : undefined;
@@ -878,6 +882,26 @@ export class Stage {
     return (
       !slots.has(uri) && this.hand?.uri !== uri && !this.leaving.has(uri) && this.closeUpUri !== uri
     );
+  }
+
+  private syncCompactStance(
+    uri: DocumentUri,
+    standing: StandingSheet,
+    goal: Stance,
+    frame: Frame,
+  ): void {
+    const isCompact = this.isCompactCard(uri, frame);
+    if (standing.isCompact === isCompact) {
+      return;
+    }
+    if (standing.now !== undefined) {
+      standing.now = this.convertStance(standing.now, goal, standing.isCompact, isCompact);
+    }
+    standing.setCompact(isCompact);
+    const laidOut = this.laidOutGoal(uri, frame);
+    if (laidOut) {
+      standing.laidOut = laidOut;
+    }
   }
 
   private convertStance(
@@ -1024,9 +1048,6 @@ export class Stage {
       this.arriving = undefined;
       [...this.leaving.keys()].forEach((uri) => this.arrived(uri));
       this.view.patch({ isPuttingAway: false });
-      for (const [uri, standing] of this.standing) {
-        standing.setAsleep(standing.isInPlace && this.maySleep(uri, frame));
-      }
     }
     this.syncMountedSheets();
     this.drawLens(isAtRest);
@@ -1040,21 +1061,9 @@ export class Stage {
   }
 
   private drawSheets(frame: Frame, isAtRest: boolean): void {
-    const awoken: DocumentUri[] = [];
     for (const [uri, standing] of this.standing) {
-      const wasAsleep = standing.isAsleep;
-      standing.setAsleep(this.maySleep(uri, frame) && (wasAsleep || standing.isInPlace));
       standing.draw();
-      if (standing.isAsleep) {
-        continue;
-      }
       standing.element.toggleAttribute("data-away", this.isAway(uri, frame, isAtRest));
-      if (wasAsleep && standing.isPicture) {
-        awoken.push(uri);
-      }
-    }
-    for (const uri of awoken) {
-      this.options.showAsPicture(uri, true);
     }
   }
 

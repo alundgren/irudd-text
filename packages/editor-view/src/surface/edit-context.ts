@@ -153,6 +153,10 @@ export class EditContextBinding {
   destroy(): void {
     this.cleanupListeners?.();
     this.cleanupListeners = undefined;
+    if (this.controller.isComposing) {
+      this.onCompositionChange(undefined);
+      this.controller.endComposition();
+    }
     if (this.editContext) {
       this.host.editContext = null;
     }

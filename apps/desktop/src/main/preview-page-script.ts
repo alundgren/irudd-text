@@ -4,12 +4,14 @@ export const PREVIEW_PAGE_SCRIPT = `(() => {
   const closeUp = { isOn: false, isZoomed: false };
   let turnedOver;
   let takesPulls = false;
-  const tellPlace = () => tell({
+  const tellPlace = (restoreId) => tell({
     kind: "place",
     scrollLeft: root().scrollLeft,
     scrollTop: root().scrollTop,
     height: root().scrollHeight,
+    ...(restoreId === undefined ? {} : { restoreId }),
   });
+  const tellPlaceNow = () => tellPlace();
   const describe = (element) => {
     if (!element || element === document.documentElement || element === document.body) {
       return undefined;
@@ -68,9 +70,9 @@ export const PREVIEW_PAGE_SCRIPT = `(() => {
   addEventListener("scroll", (event) => {
     if (event.target !== document) tellBoxes();
   }, { passive: true, capture: true });
-  addEventListener("scroll", tellPlace, { passive: true, capture: true });
-  addEventListener("resize", tellPlace);
-  addEventListener("load", tellPlace);
+  addEventListener("scroll", tellPlaceNow, { passive: true, capture: true });
+  addEventListener("resize", tellPlaceNow);
+  addEventListener("load", tellPlaceNow);
   addEventListener("wheel", (event) => {
     if (event.ctrlKey || event.metaKey) {
       if (closeUp.isOn && event.defaultPrevented) return;
@@ -105,7 +107,7 @@ export const PREVIEW_PAGE_SCRIPT = `(() => {
     if (event.source !== parent || !event.data) return;
     if (event.data.kind === "scrollTo") {
       root().scrollTo(event.data.left, event.data.top);
-      tellPlace();
+      tellPlace(event.data.restoreId);
     }
     if (event.data.kind === "pulls") {
       takesPulls = event.data.isTaken === true;
@@ -133,5 +135,5 @@ export const PREVIEW_PAGE_SCRIPT = `(() => {
       });
     }
   });
-  document.addEventListener("DOMContentLoaded", tellPlace);
+  document.addEventListener("DOMContentLoaded", tellPlaceNow);
 })();`;
