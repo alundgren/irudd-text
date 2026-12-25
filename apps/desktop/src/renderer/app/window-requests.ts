@@ -189,8 +189,8 @@ const RUNNERS: ActionRunners = {
   select: (desk, { uri, ...range }) => {
     const span = spanOf(requireText(desk, uri), range);
     desk.goTo(uri);
-    desk.surfaces.at(uri)?.surface.select(span);
-    desk.surfaces.at(uri)?.surface.reveal(span.from);
+    desk.surfaces.at(uri)?.select(span);
+    desk.surfaces.at(uri)?.reveal(span.from);
   },
   find: (desk, { uri, text }) => {
     if (text === null) {

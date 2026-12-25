@@ -1,11 +1,19 @@
 import type { Text } from "@irudd-text/core";
 import type { SyntaxLines } from "../syntax/line-states.ts";
-import { TOKEN_KINDS, type Token, type TokenKind } from "../syntax/tokens.ts";
+import {
+  START_STATE,
+  TOKEN_KINDS,
+  type Language,
+  type Token,
+  type TokenKind,
+} from "../syntax/tokens.ts";
 import { gutterColumnsFor } from "./gutter.ts";
 import { highlightNameOf } from "./highlights.ts";
 import type { VisibleLineRange } from "./visible-range.ts";
 
 const ONLY_SINGLE_WIDTH = /^[\x20-\x7e]*$/;
+const PREVIEW_STATE_CONTEXT_LINES = 30;
+const cachedHighlightColours = new WeakMap<Document, ReadonlyMap<TokenKind, string>>();
 
 export interface FarPictureOptions {
   readonly text: Text;
@@ -15,6 +23,19 @@ export interface FarPictureOptions {
   readonly resolution: number;
 }
 
+export interface TextPictureOptions {
+  readonly text: Text;
+  readonly firstLine: number;
+  readonly lastLine: number;
+  readonly syntax?: SyntaxLines | undefined;
+  readonly language?: Language | undefined;
+  readonly lineHeight: number;
+  readonly resolution: number;
+  readonly width: number;
+  readonly scrollLeft?: number | undefined;
+  readonly cssScale?: number | undefined;
+}
+
 interface Pen {
   readonly context: CanvasRenderingContext2D;
   readonly columnWidth: number;
@@ -22,6 +43,97 @@ interface Pen {
   readonly tab: string;
   readonly ink: string;
   readonly colours: ReadonlyMap<TokenKind, string>;
+}
+
+function coloursFor(host: HTMLElement): ReadonlyMap<TokenKind, string> {
+  const doc = host.ownerDocument;
+  const cached = cachedHighlightColours.get(doc);
+  if (cached) {
+    return cached;
+  }
+  const colours = new Map(
+    TOKEN_KINDS.map((kind) => [
+      kind,
+      getComputedStyle(host, `::highlight(${highlightNameOf(kind)})`).color,
+    ]),
+  );
+  cachedHighlightColours.set(doc, colours);
+  return colours;
+}
+
+function preparePen(
+  canvas: HTMLCanvasElement,
+  host: HTMLElement,
+  text: Text,
+  resolution: number,
+  scrolledLeft: number,
+): Pen | undefined {
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) {
+    return undefined;
+  }
+  const style = getComputedStyle(host);
+  context.setTransform(resolution, 0, 0, resolution, -scrolledLeft * resolution, 0);
+  context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const columnWidth = context.measureText("0".repeat(100)).width / 100;
+  return {
+    context,
+    columnWidth,
+    textLeft: gutterColumnsFor(text.lines) * columnWidth,
+    tab: " ".repeat(Number(style.tabSize) || 1),
+    ink: style.color,
+    colours: coloursFor(host),
+  };
+}
+
+function tokenizeVisibleLines(
+  text: Text,
+  firstLine: number,
+  lastLine: number,
+  language: Language,
+): ReadonlyMap<number, readonly Token[]> {
+  const tokensByLine = new Map<number, readonly Token[]>();
+  const start = Math.max(1, firstLine - PREVIEW_STATE_CONTEXT_LINES);
+  let state = START_STATE;
+  for (let line = start; line <= lastLine; line++) {
+    const result = language.tokenizeLine(text.line(line).text, state);
+    state = result.stateAfter;
+    if (line >= firstLine) {
+      tokensByLine.set(line, result.tokens);
+    }
+  }
+  return tokensByLine;
+}
+
+export function drawTextPicture(
+  canvas: HTMLCanvasElement,
+  host: HTMLElement,
+  options: TextPictureOptions,
+): void {
+  const { text, firstLine, lastLine, syntax, language, lineHeight, resolution, width } = options;
+  const scrollLeft = options.scrollLeft ?? 0;
+  const clampedFirst = Math.max(1, Math.min(text.lines, firstLine));
+  const clampedLast = Math.max(clampedFirst, Math.min(text.lines, lastLine));
+  const height = (clampedLast - clampedFirst + 1) * lineHeight;
+  const cssScale = options.cssScale ?? 1;
+  canvas.width = Math.max(1, Math.ceil(width * resolution));
+  canvas.height = Math.max(1, Math.ceil(height * resolution));
+  canvas.style.width = `${width * cssScale}px`;
+  canvas.style.height = `${height * cssScale}px`;
+  const pen = preparePen(canvas, host, text, resolution, scrollLeft);
+  if (!pen) {
+    return;
+  }
+  const { fontBoundingBoxAscent, fontBoundingBoxDescent } = pen.context.measureText("0");
+  const baseline = (lineHeight + fontBoundingBoxAscent - fontBoundingBoxDescent) / 2;
+  const localTokens =
+    !syntax && language ? tokenizeVisibleLines(text, clampedFirst, clampedLast, language) : null;
+  for (let line = clampedFirst; line <= clampedLast; line++) {
+    const y = (line - clampedFirst) * lineHeight + baseline;
+    const tokens = syntax?.tokensOfLine(text, line) ?? localTokens?.get(line) ?? [];
+    drawNumber(pen, line, y);
+    drawLine(pen, text.line(line).text, tokens, y);
+  }
 }
 
 export class FarPicture {
@@ -39,7 +151,7 @@ export class FarPicture {
   }
 
   hide(): void {
-    if (this.drawn.length > 0) {
+    if (this.drawn.length > 0 || this.canvas.width > 0 || this.canvas.height > 0) {
       this.drawn = [];
       this.canvas.style.display = "none";
       this.canvas.width = 0;
@@ -48,7 +160,7 @@ export class FarPicture {
   }
 
   show(options: FarPictureOptions): void {
-    const { text, range, lineHeight, resolution } = options;
+    const { text, range, syntax, lineHeight, resolution } = options;
     const { clientWidth: width, scrollLeft } = this.host;
     const first = range.firstVisibleLine;
     const last = range.lastVisibleLine;
@@ -57,55 +169,19 @@ export class FarPicture {
       return;
     }
     this.drawn = next;
-    const height = (last - first + 1) * lineHeight;
-    this.canvas.width = Math.ceil(width * resolution);
-    this.canvas.height = Math.ceil(height * resolution);
     this.canvas.style.display = "block";
-    this.canvas.style.width = `${width}px`;
-    this.canvas.style.height = `${height}px`;
     this.canvas.style.left = `${scrollLeft}px`;
     this.canvas.style.top = `${(first - 1) * lineHeight}px`;
-    this.draw(options, scrollLeft);
-  }
-
-  private draw({ text, range, syntax, lineHeight, resolution }: FarPictureOptions, left: number) {
-    const pen = this.preparePen(text, resolution, left);
-    if (!pen) {
-      return;
-    }
-    const { fontBoundingBoxAscent, fontBoundingBoxDescent } = pen.context.measureText("0");
-    const baseline = (lineHeight + fontBoundingBoxAscent - fontBoundingBoxDescent) / 2;
-    for (let line = range.firstVisibleLine; line <= range.lastVisibleLine; line++) {
-      const y = (line - range.firstVisibleLine) * lineHeight + baseline;
-      const tokens = syntax?.tokensOfLine(text, line) ?? [];
-      drawNumber(pen, line, y);
-      drawLine(pen, text.line(line).text, tokens, y);
-    }
-  }
-
-  private preparePen(text: Text, resolution: number, scrolledLeft: number): Pen | undefined {
-    const context = this.canvas.getContext("2d");
-    if (!context) {
-      return undefined;
-    }
-    const style = getComputedStyle(this.host);
-    context.setTransform(resolution, 0, 0, resolution, -scrolledLeft * resolution, 0);
-    context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-    const columnWidth = context.measureText("0".repeat(100)).width / 100;
-    const colours = new Map(
-      TOKEN_KINDS.map((kind) => [
-        kind,
-        getComputedStyle(this.host, `::highlight(${highlightNameOf(kind)})`).color,
-      ]),
-    );
-    return {
-      context,
-      columnWidth,
-      textLeft: gutterColumnsFor(text.lines) * columnWidth,
-      tab: " ".repeat(Number(style.tabSize) || 1),
-      ink: style.color,
-      colours,
-    };
+    drawTextPicture(this.canvas, this.host, {
+      text,
+      firstLine: first,
+      lastLine: last,
+      syntax,
+      lineHeight,
+      resolution,
+      width,
+      scrollLeft,
+    });
   }
 }
 

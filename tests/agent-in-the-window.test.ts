@@ -168,6 +168,14 @@ describe("an agent using the window", () => {
     const marked = await ask("editor_state");
     expect(marked["unsentMarks"]).toMatchObject([{ uri: first.uri, words: "Why beta?" }]);
     expect(marked["folder"]).toMatchObject({ rootPath: path.dirname(one) });
+
+    await act({ kind: "put_away", uri: first.uri });
+    expect((await ask("editor_state"))["unsentMarks"]).toMatchObject([
+      { uri: first.uri, words: "Why beta?" },
+    ]);
+    await act({ kind: "show", uri: first.uri });
+    await sheet("first.txt").getByRole("button", { name: "Why beta?" }).waitFor();
+
     await act({ kind: "send_marks", message: "Look here" });
     const [message] = await t3.messages();
     const { question } = (await ask("marks_read", { questionId: questionIdIn(message!) })) as {

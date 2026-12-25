@@ -34,6 +34,7 @@ export class StandingSheet {
   isPicture = false;
   isInPlace = false;
   private asleep = false;
+  private compact = false;
   private drawn: { readonly now: Stance; readonly laidOut: LaidOutAt } | undefined;
   private headerParts: HeaderParts | undefined;
   private readonly speed = { left: 0, top: 0 };
@@ -56,6 +57,17 @@ export class StandingSheet {
     if (this.asleep !== isAsleep) {
       this.asleep = isAsleep;
       this.element.toggleAttribute("data-asleep", isAsleep);
+    }
+  }
+
+  get isCompact(): boolean {
+    return this.compact;
+  }
+
+  setCompact(isCompact: boolean): void {
+    if (this.compact !== isCompact) {
+      this.compact = isCompact;
+      this.element.toggleAttribute("data-compact", isCompact);
     }
   }
 
@@ -115,7 +127,8 @@ export class StandingSheet {
     const y = zoom === 1 ? Math.round(top) : top;
     const middle = (now.whole * zoom) / 2;
     const turn = `translateX(${middle}px) rotate(${now.tilt}deg) translateX(${-middle}px)`;
-    style.transform = `translate(${x}px, ${y}px) ${now.tilt === 0 ? "" : turn} scale(${zoom})`;
+    const scale = zoom === 1 ? "" : ` scale(${zoom})`;
+    style.transform = `translate(${x}px, ${y}px)${now.tilt === 0 ? "" : ` ${turn}`}${scale}`;
     const isSameSize =
       isLaidOutAsBefore &&
       (["zoom", "whole", "paper", "notes"] as const).every((key) => drawn.now[key] === now[key]);
@@ -148,11 +161,11 @@ export class StandingSheet {
     below.style.minHeight = isChangingSize ? `${laidOut.height}px` : "";
     below.style.transform = isChangingSize ? `translateY(${HEADER_HEIGHT / zoom - room}px)` : "";
     header.style.width = `${paper * zoom}px`;
-    header.style.transform = `scale(${1 / zoom})`;
+    header.style.transform = zoom === 1 ? "" : `scale(${1 / zoom})`;
   }
 
   private findHeaderParts(): HeaderParts | undefined {
-    if (!this.headerParts) {
+    if (!this.headerParts || !this.headerParts.header.isConnected) {
       const top = this.element.querySelector<HTMLElement>("[data-sheet-top]");
       const header = top?.querySelector<HTMLElement>("header");
       const below = this.element.querySelector<HTMLElement>("[data-sheet-below]");

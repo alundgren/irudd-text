@@ -166,14 +166,17 @@ it.concurrent("shows the file you click in place of the last, unless the last is
     await putInStash(page, "other.txt");
     await page.getByRole("button", { name: "Stash 1" }).waitFor();
     const third = await openFromList(page, "third.txt");
-    await expect.poll(() => inStash(page)).toBe("other");
+    await expectStash(page, false);
 
     await third.locator(".irudd-editor-row").first().click();
     await page.keyboard.type(" words");
     await third.getByText("Unsaved").waitFor();
     await openFromList(page, "looking.txt");
     await page.getByRole("button", { name: "Stash 2" }).waitFor();
+    await openStash(page);
     await expect.poll(() => inStash(page)).toBe("other third");
+    await page.keyboard.press("Escape");
+    await expectStash(page, false);
 
     await page.keyboard.press("ControlOrMeta+j");
     await expect.poll(() => inWindow(page)).toBe("third");
@@ -324,7 +327,11 @@ it.concurrent("leaves the window empty when the last file in it is closed", asyn
     await looking.getByRole("button", { name: "Close looking.txt" }).click();
     await expectStash(page, false);
     expect(await inWindow(page)).toBe("");
+    await page.getByRole("button", { name: "Stash 1" }).waitFor();
+    await openStash(page);
     expect(await inStash(page)).toBe("other");
+    await page.keyboard.press("Escape");
+    await expectStash(page, false);
     await openFromList(page, "third.txt");
     expect(await inWindow(page)).toBe("third");
   });
@@ -353,6 +360,7 @@ it.concurrent("puts a file away when you pull its top edge up, and lets go of it
     await page.mouse.up();
     await expectStash(page, false);
     await expect.poll(() => inWindow(page)).toBe("");
+    await openStash(page);
     await expect.poll(() => inStash(page)).toBe("other looking");
   });
 });
@@ -560,7 +568,6 @@ it.concurrent("puts a file dragged from the list in the stash, open or not, and 
     await page.locator(".stash-edge[data-hit]").waitFor();
     await page.mouse.up();
     await page.getByRole("button", { name: "Stash 1" }).waitFor();
-    await expect.poll(() => inStash(page)).toBe("other");
     expect(await inWindow(page)).toBe("looking");
     expect(await stashIsOpen(page)).toBe(false);
 
@@ -571,6 +578,7 @@ it.concurrent("puts a file dragged from the list in the stash, open or not, and 
     expect(await inWindow(page)).toBe("looking");
 
     await openStash(page);
+    await expect.poll(() => inStash(page)).toBe("other");
     const other = (await sheetIn(page, "other.txt").boundingBox())!;
     await pickUp(page, inList("third.txt"));
     await page.mouse.move(other.x + other.width + 80, other.y + 60, { steps: 6 });
@@ -646,4 +654,102 @@ it.concurrent("lets the mouse reach the folder menu, which hangs from the window
     expect(await item.evaluate(appRegionOf)).toBe("no-drag");
     expect(await page.getByRole("banner").evaluate(appRegionOf)).toBe("drag");
   });
+});
+
+it.concurrent("unmounts offscreen stashed sheets and mounts lightweight preview cards without live editors", async ({
+  expect,
+}) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "irudd-stash-virt-"));
+  const folder = path.join(root, "folder");
+  await fs.mkdir(folder);
+  const longText = Array.from({ length: 120 }, (_, i) => `line ${i + 1} content here`).join("\n");
+  await fs.writeFile(path.join(folder, "long.txt"), `${longText}\n`);
+  await fs.writeFile(path.join(folder, "notes.md"), "# Heading\n\nSome **markdown** prose.\n");
+  await fs.writeFile(path.join(folder, "stay.txt"), "stay here\n");
+  const app = await launchHiddenDesktopApp({
+    profile: `virt${crypto.randomBytes(4).toString("hex")}`,
+    stateDir: path.join(root, "state"),
+    openFolderPath: folder,
+  });
+  try {
+    app.context().setDefaultTimeout(STEP_TIMEOUT_MS);
+    const page = await app.firstWindow();
+    await page.waitForSelector(READY_WINDOW_SELECTOR);
+
+    const longSheet = await openFromList(page, "long.txt");
+    const host = longSheet.locator(".text-host");
+    await longSheet.locator(".irudd-editor-line-text").first().waitFor();
+    await host.evaluate((el) => {
+      el.scrollTop = 900;
+    });
+    await expect.poll(() => host.evaluate((el) => el.scrollTop)).toBeGreaterThan(800);
+    const scrolledLine = longSheet.locator(".irudd-editor-line-text").nth(2);
+    await scrolledLine.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" EDITED");
+    await longSheet.getByText("Unsaved").waitFor();
+    const expectedScrollTop = await host.evaluate((el) => el.scrollTop);
+    const expectedLineText = await longSheet
+      .locator(".irudd-editor-row[data-current-line] .irudd-editor-line-text")
+      .textContent();
+    await longSheet.getByRole("button", { name: "Put in the stash" }).click();
+
+    const mdSheet = await openFromList(page, "notes.md");
+    await mdSheet.getByRole("radio", { name: "Both" }).click();
+    await mdSheet.locator(".irudd-editor-line-text").first().waitFor();
+    await mdSheet.locator(".page-text").waitFor();
+    await mdSheet.getByRole("button", { name: "Put in the stash" }).click();
+
+    await openFromList(page, "stay.txt");
+    await expectStash(page, false);
+
+    await expect.poll(() => page.locator("[data-sheet]:not([data-shown])").count()).toBe(0);
+    expect(await page.locator("[data-sheet]").count()).toBe(1);
+    expect(await page.locator(".text-host").count()).toBe(1);
+
+    await openStash(page);
+    const stashedLong = sheetIn(page, "long.txt");
+    const stashedMd = sheetIn(page, "notes.md");
+    await stashedLong.locator("canvas").waitFor();
+    await stashedMd.locator("canvas").waitFor();
+    await stashedLong.getByText("Unsaved").waitFor();
+    expect(await stashedLong.getAttribute("data-compact")).toBe("");
+    expect(await stashedLong.locator(".text-host").count()).toBe(0);
+    expect(await stashedLong.locator(".irudd-editor-row").count()).toBe(0);
+    expect(await stashedMd.locator(".text-host").count()).toBe(0);
+    expect(await stashedMd.locator(".page-text").count()).toBe(0);
+
+    await page.keyboard.press("Escape");
+    await expectStash(page, false);
+    await expect.poll(() => page.locator("[data-sheet]:not([data-shown])").count()).toBe(0);
+
+    await openStash(page);
+    await stashedLong.click();
+    await expectStash(page, false);
+    const restoredHost = sheetIn(page, "long.txt").locator(".text-host");
+    await sheetIn(page, "long.txt").locator(".irudd-editor-row").first().waitFor();
+    await expect
+      .poll(() =>
+        restoredHost.evaluate((el, target) => Math.abs(el.scrollTop - target), expectedScrollTop),
+      )
+      .toBeLessThan(20);
+    await sheetIn(page, "long.txt").getByText("Unsaved").waitFor();
+    await page.keyboard.type("!");
+    await expect
+      .poll(() =>
+        sheetIn(page, "long.txt")
+          .locator(".irudd-editor-row[data-current-line] .irudd-editor-line-text")
+          .textContent(),
+      )
+      .toBe(`${expectedLineText}!`);
+
+    await openStash(page);
+    await sheetIn(page, "notes.md").click();
+    await expectStash(page, false);
+    await sheetIn(page, "notes.md").locator(".irudd-editor-line-text").first().waitFor();
+    await sheetIn(page, "notes.md").locator(".page-text").waitFor();
+  } finally {
+    await app.close();
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });

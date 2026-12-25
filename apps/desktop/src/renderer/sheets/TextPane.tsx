@@ -6,10 +6,11 @@ import { bindDrawing } from "../glass/drawing.ts";
 import { MarkLayer } from "../glass/MarkLayer.tsx";
 import { placeShape, pointsToDraw } from "../glass/mark-geometry.ts";
 import type { Pane } from "../glass/panes.ts";
-import type { TextSurface } from "../session/text-surfaces.ts";
+import type { AttachedTextSurface, TextSurface } from "../session/text-surfaces.ts";
 
-function paneOfText(uri: DocumentUri, text: TextSurface): Pane {
-  const { host, surface, grid } = text;
+function paneOfText(uri: DocumentUri, text: TextSurface, attached: AttachedTextSurface): Pane {
+  const { host, surface } = attached;
+  const { grid } = text;
   return {
     uri,
     space: "text",
@@ -43,43 +44,52 @@ export function TextPane({
   const desk = useDesk();
   const holder = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
+  const [contentElement, setContentElement] = useState<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
-    const { host } = text;
-    const scrollTop = Number(host.dataset["scrollTop"] ?? 0);
+    const attached = text.attach();
+    const { host, surface } = attached;
+    const saved = desk.scrollOf(uri, "text");
     host.dataset["scrolls"] = "";
     host.dataset["pane"] = "text";
     holder.current?.append(host);
-    host.scrollTop = scrollTop;
-    const pane = paneOfText(uri, text);
+    host.scrollTop = saved.top;
+    host.scrollLeft = saved.left;
+    text.afterAttach();
+    setContentElement(surface.contentElement);
+    const pane = paneOfText(uri, text, attached);
     const removePane = desk.panes.add(pane);
     const stopDrawing = bindDrawing({ desk, pane, surface: host });
     const onScroll = (): void => {
-      host.dataset["scrollTop"] = String(host.scrollTop);
+      desk.rememberScroll(uri, "text", { top: host.scrollTop, left: host.scrollLeft });
       desk.panes.moved();
     };
     host.addEventListener("scroll", onScroll, { passive: true });
     const observer = new ResizeObserver(() => setWidth(host.clientWidth));
     observer.observe(host);
     return () => {
+      desk.rememberScroll(uri, "text", { top: host.scrollTop, left: host.scrollLeft });
       observer.disconnect();
       host.removeEventListener("scroll", onScroll);
       stopDrawing();
       removePane();
+      setContentElement(null);
+      text.detach();
     };
   }, [desk, text, uri]);
 
   return (
     <div ref={holder} className="text-pane">
-      {createPortal(
-        <MarkLayer
-          uri={uri}
-          space="text"
-          width={width}
-          place={(mark) => placeShape(mark.kind, pointsToDraw(mark, text.grid()))}
-        />,
-        text.surface.contentElement,
-      )}
+      {contentElement &&
+        createPortal(
+          <MarkLayer
+            uri={uri}
+            space="text"
+            width={width}
+            place={(mark) => placeShape(mark.kind, pointsToDraw(mark, text.grid()))}
+          />,
+          contentElement,
+        )}
     </div>
   );
 }

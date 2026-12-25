@@ -106,7 +106,8 @@ export function FramePage({ uri }: { readonly uri: DocumentUri }): ReactNode {
   const holder = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const glass = useRef<HTMLDivElement>(null);
-  const scrolled = useRef<Point>({ x: 0, y: 0 });
+  const savedPageScroll = desk.scrollOf(uri, "page");
+  const scrolled = useRef<Point>({ x: savedPageScroll.left, y: savedPageScroll.top });
   const waitingForDescription = useRef(new Map<string, (described: Described) => void>());
   const [boxes, setBoxes] = useState<ReadonlyMap<string, Box>>(new Map());
   const paths = usePathsOfMarks(uri);
@@ -224,6 +225,7 @@ export function FramePage({ uri }: { readonly uri: DocumentUri }): ReactNode {
       switch (message.kind) {
         case "place":
           scrolled.current = { x: message.scrollLeft, y: message.scrollTop };
+          desk.rememberScroll(uri, "page", { top: message.scrollTop, left: message.scrollLeft });
           setShift(scrolled.current);
           desk.panes.moved();
           return;
@@ -281,6 +283,7 @@ export function FramePage({ uri }: { readonly uri: DocumentUri }): ReactNode {
     const removePane = desk.panes.add(pane);
     const stopDrawing = bindDrawing({ desk, pane, surface, describe });
     return () => {
+      desk.rememberScroll(uri, "page", { top: scrolled.current.y, left: scrolled.current.x });
       observer.disconnect();
       window.removeEventListener("message", onMessage);
       frameElement?.removeEventListener("load", onLoad);

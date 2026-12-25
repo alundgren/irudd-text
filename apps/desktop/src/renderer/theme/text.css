@@ -16,6 +16,23 @@
   user-select: text;
 }
 
+.stash-text-preview {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow: clip;
+  font: 450 var(--text-size) var(--code-font);
+  font-feature-settings: "calt" 0;
+  font-variant-ligatures: none;
+  tab-size: 2;
+}
+
+.stash-text-preview canvas {
+  display: block;
+  pointer-events: none;
+}
+
 .text-host :focus-visible {
   outline: none;
 }

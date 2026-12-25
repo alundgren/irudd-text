@@ -1,7 +1,9 @@
+import type { DocumentUri } from "@irudd-text/core";
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useArrangement, useDesk, useGlass, useStage } from "../app/desk-context.ts";
 import { Pointers } from "../glass/Pointers.tsx";
 import { fileNameOf } from "../shared/file-names.ts";
+import { useStore } from "../shared/store.ts";
 import { bindDeskGestures } from "./desk-gestures.ts";
 import { SheetCard } from "./SheetCard.tsx";
 import { StashBack, StashEdge, StashFront } from "./Stash.tsx";
@@ -13,16 +15,46 @@ export function DeskView({ children }: { readonly children?: ReactNode }): React
   const viewport = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const sheets = useArrangement((arrangement) => arrangement.sheets);
+  const shown = useArrangement((arrangement) => arrangement.shown);
   const isStashOpen = useStage((stage) => stage.isStashOpen);
-  const isCloseUp = useStage((stage) => stage.closeUp !== undefined);
+  const visibleStashRange = useStage((stage) => stage.visibleStashRange);
+  const leavingUris = useStage((stage) => stage.leavingUris);
+  const heldUri = useStage((stage) => stage.heldUri);
+  const closeUpUri = useStage((stage) => stage.closeUp?.uri);
+  const isCloseUp = closeUpUri !== undefined;
   const isShareCaught = useStage((stage) => stage.isShareCaught);
   const dropping = useStage((stage) => stage.dropping);
   const isFromList = useStage((stage) => stage.isFromList);
+  const stashSearch = useStore(desk.stashSearch, (search) => search);
   const tool = useGlass((glass) => glass.tool);
-  const inStableOrder = useMemo(
-    () => sheets.toSorted((left, right) => (left.uri < right.uri ? -1 : 1)),
-    [sheets],
-  );
+  const inStableOrder = useMemo(() => {
+    const mountedUris = new Set<DocumentUri>(shown);
+    for (const uri of leavingUris) {
+      mountedUris.add(uri);
+    }
+    if (heldUri !== undefined) {
+      mountedUris.add(heldUri);
+    }
+    if (closeUpUri !== undefined) {
+      mountedUris.add(closeUpUri);
+    }
+    if (visibleStashRange !== undefined) {
+      const order = desk.stashOrder();
+      const end = Math.min(order.length, visibleStashRange.end);
+      for (let index = visibleStashRange.start; index < end; index++) {
+        const uri = order[index];
+        if (uri !== undefined) {
+          mountedUris.add(uri);
+        }
+      }
+      if (stashSearch.pickedUri !== undefined && order.includes(stashSearch.pickedUri)) {
+        mountedUris.add(stashSearch.pickedUri);
+      }
+    }
+    return sheets
+      .filter((sheet) => mountedUris.has(sheet.uri))
+      .toSorted((left, right) => (left.uri < right.uri ? -1 : 1));
+  }, [closeUpUri, desk, heldUri, leavingUris, sheets, shown, stashSearch, visibleStashRange]);
 
   useLayoutEffect(() => {
     if (!viewport.current || !world.current) {

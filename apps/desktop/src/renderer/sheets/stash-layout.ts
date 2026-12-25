@@ -113,6 +113,33 @@ export function furthestScroll({ grid, height }: StashLayout): number {
   return Math.max(0, height - grid.height);
 }
 
+const STASH_OVERSCAN_ROWS = 1;
+
+export interface StashRange {
+  readonly start: number;
+  readonly end: number;
+}
+
+export function visibleStashRange(
+  layout: StashLayout,
+  scroll: number,
+  scrollGoal: number,
+  count: number,
+): StashRange {
+  if (count === 0) {
+    return { start: 0, end: 0 };
+  }
+  const rowStep = layout.card.height + GAP;
+  const minTop = Math.min(scroll, scrollGoal) - STASH_OVERSCAN_ROWS * rowStep;
+  const maxBottom =
+    Math.max(scroll, scrollGoal) + layout.grid.height + STASH_OVERSCAN_ROWS * rowStep;
+  const firstRow = Math.max(0, Math.floor(minTop / rowStep));
+  const lastRow = Math.max(firstRow, Math.floor(maxBottom / rowStep));
+  const start = Math.min(count, firstRow * layout.columns);
+  const end = Math.min(count, (lastRow + 1) * layout.columns);
+  return { start, end };
+}
+
 export function scrollToSee(layout: StashLayout, index: number, scroll: number): number {
   const box = cardBoxAt(layout, index);
   const top = box.top - layout.grid.top;

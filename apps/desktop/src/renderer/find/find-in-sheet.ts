@@ -26,7 +26,7 @@ export class FindInSheet {
     if (before !== undefined && before !== uri) {
       this.surfaces.setFoundText(before, undefined);
     }
-    const { selection, text } = this.surfaces.at(uri)?.surface.selectedText ?? {
+    const { selection, text } = this.surfaces.at(uri)?.selectedText ?? {
       selection: undefined,
       text: "",
     };
@@ -42,7 +42,7 @@ export class FindInSheet {
       return;
     }
     this.surfaces.setFoundText(uri, undefined);
-    const surface = this.surfaces.at(uri)?.surface;
+    const surface = this.surfaces.at(uri);
     const current = spans[currentIndex];
     if (current) {
       surface?.select(current);
@@ -101,7 +101,7 @@ export class FindInSheet {
     this.surfaces.setFoundText(uri, found);
     const current = found.spans[found.currentIndex];
     if (current && reveals) {
-      this.surfaces.at(uri)?.surface.reveal(current.from);
+      this.surfaces.at(uri)?.reveal(current.from);
     }
   }
 }

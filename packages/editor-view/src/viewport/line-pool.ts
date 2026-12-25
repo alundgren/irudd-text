@@ -356,6 +356,7 @@ export class PooledLineRenderer {
       clearTimeout(this.rowReorderTimer);
       this.rowReorderTimer = undefined;
     }
+    this.picture.hide();
     this.painter.clear();
     this.spacer.remove();
   }

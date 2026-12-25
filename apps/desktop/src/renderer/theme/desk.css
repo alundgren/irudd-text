@@ -48,8 +48,8 @@
   display: none;
 }
 
-.world[data-lifted] .sheet:not([data-in-front], [data-asleep]),
-.world[data-lifted] .sheet:not([data-in-front], [data-asleep]) :is(header, .sheet-below) {
+.world[data-lifted]
+  .sheet:is([data-shown], [data-held], [data-leaving]):not([data-in-front], [data-asleep]) {
   will-change: transform;
 }
 
@@ -83,6 +83,13 @@
     0 1px 2px rgb(0 0 0 / 0.42),
     0 7px 14px rgb(0 0 0 / 0.26),
     0 24px 42px rgb(0 0 0 / 0.3);
+}
+
+.sheet[data-compact] .paper {
+  box-shadow:
+    inset 0 1px 0 var(--edge),
+    0 1px 2px rgb(0 0 0 / 0.4),
+    0 6px 14px rgb(0 0 0 / 0.28);
 }
 
 .sheet[data-held] .paper {

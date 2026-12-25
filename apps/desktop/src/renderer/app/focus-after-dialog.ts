@@ -12,8 +12,6 @@ export function useFocusAfterDialog(isOpen: boolean): () => HTMLElement | undefi
   }, [desk, isOpen]);
   return () => {
     const { activeUri } = desk.arrangement.get();
-    return activeUri === openedOver.current
-      ? undefined
-      : desk.surfaces.at(activeUri)?.surface.textElement;
+    return activeUri === openedOver.current ? undefined : desk.surfaces.at(activeUri)?.textElement;
   };
 }

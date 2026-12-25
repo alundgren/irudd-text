@@ -14,6 +14,7 @@ import { fileNameOf, folderPathOf, hasNoText, previewKindOf } from "../shared/fi
 import { FindBar } from "../find/FindBar.tsx";
 import { Notes, SceneNote } from "../glass/Notes.tsx";
 import { PagePane } from "../preview/PagePane.tsx";
+import { usePreviewUrl } from "../preview/use-preview-url.ts";
 import { Icon } from "../shared/Icon.tsx";
 import { IconButton } from "../shared/IconButton.tsx";
 import { shortcutText } from "../shared/shortcut-text.ts";
@@ -21,6 +22,7 @@ import { useStore } from "../shared/store.ts";
 import { scrollTogether } from "./scroll-together.ts";
 import { CloseUpControls } from "./CloseUpControls.tsx";
 import type { Sheet } from "./arrangement.ts";
+import { StashTextPreview } from "./StashTextPreview.tsx";
 import { TextPane } from "./TextPane.tsx";
 import { SheetEdge } from "./SheetEdge.tsx";
 import { PartsOnCard } from "./WindowParts.tsx";
@@ -39,13 +41,19 @@ function useFileStatus(uri: DocumentUri): {
   };
 }
 
-function SheetHeader({ sheet }: { readonly sheet: Sheet }): ReactNode {
+function SheetHeader({
+  sheet,
+  isLive,
+}: {
+  readonly sheet: Sheet;
+  readonly isLive: boolean;
+}): ReactNode {
   const desk = useDesk();
   const { uri, view } = sheet;
   const name = fileNameOf(uri);
   const rootUri = useDeskState((state) => state.folder?.rootUri);
   const { isUnsaved, isReadOnly } = useFileStatus(uri);
-  const canPreview = previewKindOf(uri) !== undefined && !hasNoText(uri);
+  const canPreview = isLive && previewKindOf(uri) !== undefined && !hasNoText(uri);
   return (
     <header data-sheet-handle>
       <h2 title={name}>{name}</h2>
@@ -68,16 +76,18 @@ function SheetHeader({ sheet }: { readonly sheet: Sheet }): ReactNode {
             <SegmentedControlItem value="preview">Preview</SegmentedControlItem>
           </SegmentedControl>
         )}
-        {hasCloseUp(uri) && <CloseUpControls uri={uri} />}
-        <Button
-          className="key stash-key"
-          aria-label="Put in the stash"
-          title={`Put in the stash  ${shortcutText("putAway")}`}
-          onClick={() => desk.putAway(uri)}
-        >
-          <Icon name="stash" />
-          <span>Stash</span>
-        </Button>
+        {isLive && hasCloseUp(uri) && <CloseUpControls uri={uri} />}
+        {isLive && (
+          <Button
+            className="key stash-key"
+            aria-label="Put in the stash"
+            title={`Put in the stash  ${shortcutText("putAway")}`}
+            onClick={() => desk.putAway(uri)}
+          >
+            <Icon name="stash" />
+            <span>Stash</span>
+          </Button>
+        )}
         <IconButton
           icon="close"
           name={`Close ${name}`}
@@ -211,17 +221,47 @@ function SheetBody({ sheet }: { readonly sheet: Sheet }): ReactNode {
   );
 }
 
+function StashedPicture({ uri }: { readonly uri: DocumentUri }): ReactNode {
+  const url = usePreviewUrl(uri);
+  return (
+    <div className="page-pane picture-pane">
+      <div className="page-content">
+        {url && <img className="picture" src={url} alt={fileNameOf(uri)} draggable={false} />}
+      </div>
+    </div>
+  );
+}
+
+function StashedSheetBody({ sheet }: { readonly sheet: Sheet }): ReactNode {
+  const { surfaces, fileStatus } = useDesk();
+  useStore(fileStatus, (statuses) => statuses.has(sheet.uri));
+  const isPicture = hasNoText(sheet.uri);
+  if (isPicture) {
+    return <StashedPicture uri={sheet.uri} />;
+  }
+  const text = surfaces.at(sheet.uri);
+  if (!text) {
+    return null;
+  }
+  if (!text.isText) {
+    return <p className="not-text">This is not a text file, so there is nothing to show here.</p>;
+  }
+  return <StashTextPreview uri={sheet.uri} text={text} />;
+}
+
 export function SheetCard({ sheet }: { readonly sheet: Sheet }): ReactNode {
   const desk = useDesk();
   const element = useRef<HTMLElement>(null);
   const { uri, view } = sheet;
   const isActive = useArrangement(({ activeUri }) => activeUri === uri);
   const isShown = useArrangement(({ shown }) => shown.includes(uri));
+  const isLeaving = useStage((stage) => stage.leavingUris.includes(uri));
   const isStashOpen = useStage((stage) => stage.isStashOpen);
   const isReadable = !isStashOpen && isShown;
   const isPicked = useStore(desk.stashSearch, ({ pickedUri }) => pickedUri === uri);
   const isCloseUp = useStage((stage) => stage.closeUp?.uri === uri);
   const isHeld = useStage((stage) => stage.heldUri === uri);
+  const isLive = isShown || isLeaving || isCloseUp;
 
   useLayoutEffect(
     () => (element.current ? desk.stage.attachSheet(uri, element.current) : undefined),
@@ -248,20 +288,24 @@ export function SheetCard({ sheet }: { readonly sheet: Sheet }): ReactNode {
     >
       <div className="paper">
         <SheetMenu sheet={sheet}>
-          <SheetHeader sheet={sheet} />
+          <SheetHeader sheet={sheet} isLive={isLive} />
         </SheetMenu>
         <div className="sheet-below" data-sheet-below inert={!isReadable}>
-          <SheetQuestions uri={uri} />
-          <SceneNote uri={uri} />
-          <FindBar uri={uri} />
+          {isLive && (
+            <>
+              <SheetQuestions uri={uri} />
+              <SceneNote uri={uri} />
+              <FindBar uri={uri} />
+            </>
+          )}
           <div className="sheet-body">
-            <SheetBody sheet={sheet} />
+            {isLive ? <SheetBody sheet={sheet} /> : <StashedSheetBody sheet={sheet} />}
           </div>
         </div>
         {isStashOpen && !isShown && <PartsOnCard uri={uri} />}
       </div>
-      <Notes uri={uri} />
-      <SheetEdge uri={uri} />
+      {isLive && <Notes uri={uri} />}
+      {isLive && <SheetEdge uri={uri} />}
     </section>
   );
 }

@@ -1,10 +1,17 @@
-import type { ChangeSet, DocumentUri, Text } from "@irudd-text/core";
+import {
+  createSelection,
+  normalizeSelection,
+  type ChangeSet,
+  type DocumentUri,
+  type Text,
+} from "@irudd-text/core";
 import {
   EditorSurface,
   gutterColumnsFor,
   languageForName,
   type FoundText,
   type TextDescription,
+  type TextSpan,
 } from "@irudd-text/editor-view";
 import { fileNameOf } from "../shared/file-names.ts";
 import type { TextGrid } from "../glass/mark-geometry.ts";
@@ -15,16 +22,37 @@ const SPACE_BELOW_TEXT = 160;
 const MAX_LINES_CHECKED = 4_000;
 const PICTURE_RESOLUTION = 0.5;
 
-export interface TextSurface {
+export interface AttachedTextSurface {
   readonly host: HTMLElement;
   readonly surface: EditorSurface;
+}
+
+export interface TextSurface {
   readonly isText: boolean;
+  readonly textElement: HTMLElement | undefined;
+  readonly selectedText: { readonly selection: TextSpan; readonly text: string };
   readonly grid: () => TextGrid;
+  focus(): void;
+  select(span: TextSpan): void;
+  reveal(offset: number): void;
+  attach(): AttachedTextSurface;
+  afterAttach(): void;
+  detach(): void;
 }
 
 export interface TextSurfacesOptions {
   readonly textSize: number;
   readonly onTextChange: (uri: DocumentUri, change: ChangeSet | undefined) => void;
+}
+
+interface SurfaceEntry {
+  readonly options: MountSurfaceOptions;
+  readonly publicSurface: TextSurface;
+  found: FoundText | undefined;
+  attached: AttachedTextSurface | undefined;
+  pendingFocus: boolean;
+  pendingReveal: "nearest" | "center" | undefined;
+  pendingRevealOffset: number | undefined;
 }
 
 function hasOnlyText(text: Text): boolean {
@@ -47,7 +75,7 @@ function lineHeightFor(textSize: number): number {
 
 export class TextSurfaces {
   private readonly options: TextSurfacesOptions;
-  private readonly surfaces = new Map<DocumentUri, TextSurface>();
+  private readonly entries = new Map<DocumentUri, SurfaceEntry>();
   private readonly pictured = new Set<DocumentUri>();
   private textSize: number;
   private measuredColumnWidth: number | undefined;
@@ -63,15 +91,16 @@ export class TextSurfaces {
   }
 
   at(uri: DocumentUri | undefined): TextSurface | undefined {
-    return uri === undefined ? undefined : this.surfaces.get(uri);
+    return uri === undefined ? undefined : this.entries.get(uri)?.publicSurface;
   }
 
   setTextSize(textSize: number): void {
     this.textSize = textSize;
     this.measuredColumnWidth = undefined;
     document.documentElement.style.setProperty("--text-size", `${textSize}px`);
-    for (const { surface } of this.surfaces.values()) {
-      surface.setLineHeight(lineHeightFor(textSize));
+    const height = lineHeightFor(textSize);
+    for (const { attached } of this.entries.values()) {
+      attached?.surface.setLineHeight(height);
     }
   }
 
@@ -81,62 +110,181 @@ export class TextSurfaces {
     } else {
       this.pictured.delete(uri);
     }
-    this.surfaces.get(uri)?.surface.setPictured(this.resolutionFor(uri));
+    this.entries.get(uri)?.attached?.surface.setPictured(this.resolutionFor(uri));
   }
 
   setFoundText(uri: DocumentUri, found: FoundText | undefined): void {
-    this.surfaces.get(uri)?.surface.setFoundText(found);
+    const entry = this.entries.get(uri);
+    if (!entry) {
+      return;
+    }
+    entry.found = found;
+    entry.attached?.surface.setFoundText(found);
   }
 
   readonly mount = (options: MountSurfaceOptions): MountedEditorSurface => {
     const { controller } = options;
-    const { text } = controller;
+    const isText = hasOnlyText(controller.text);
+    const entry: SurfaceEntry = {
+      options,
+      found: undefined,
+      attached: undefined,
+      pendingFocus: false,
+      pendingReveal: undefined,
+      pendingRevealOffset: undefined,
+      publicSurface: {
+        isText,
+        get textElement() {
+          return entry.attached?.surface.textElement;
+        },
+        get selectedText() {
+          return {
+            selection: normalizeSelection(controller.selection),
+            text: controller.getSelectedText(),
+          };
+        },
+        grid: () => ({
+          text: controller.text,
+          lineHeight: lineHeightFor(this.textSize),
+          columnWidth: this.columnWidth,
+          textLeft: gutterColumnsFor(controller.text.lines) * this.columnWidth,
+        }),
+        focus: () => {
+          if (entry.attached) {
+            entry.attached.surface.focus();
+          } else {
+            entry.pendingFocus = true;
+          }
+        },
+        select: (span) => {
+          if (entry.attached) {
+            entry.attached.surface.select(span);
+          } else {
+            controller.setSelection(createSelection(span.from, span.to));
+            entry.pendingReveal = "nearest";
+          }
+        },
+        reveal: (offset) => {
+          if (entry.attached) {
+            entry.attached.surface.reveal(offset);
+          } else {
+            entry.pendingRevealOffset = offset;
+          }
+        },
+        attach: () => this.attachEntry(entry),
+        afterAttach: () => this.finishAttach(entry),
+        detach: () => this.detachEntry(entry),
+      },
+    };
+    this.entries.set(controller.uri, entry);
+    return {
+      focus: () => entry.publicSurface.focus(),
+      receiveCommit: (commit) => {
+        if (entry.attached) {
+          entry.attached.surface.receiveCommit(commit);
+        } else {
+          controller.receiveAuthorityCommit(commit);
+        }
+      },
+      resync: (content, rev, selection) => {
+        if (entry.attached) {
+          entry.attached.surface.resync(content, rev, selection);
+        } else {
+          controller.resync(content, rev, selection);
+        }
+      },
+      revealSelection: (align) => {
+        if (entry.attached) {
+          entry.attached.surface.revealSelection(align);
+        } else {
+          entry.pendingReveal = align ?? "nearest";
+        }
+      },
+      refresh: () => {
+        entry.attached?.surface.refresh();
+      },
+      reportViewport: () => {
+        entry.attached?.surface.reportViewport();
+      },
+      moveTo: (uri) => {
+        const previousUri = controller.uri;
+        this.entries.delete(previousUri);
+        if (this.pictured.delete(previousUri)) {
+          this.pictured.add(uri);
+        }
+        controller.moveTo(uri);
+        this.entries.set(uri, entry);
+        entry.attached?.surface.describeAs(describeFile(uri));
+      },
+      textChanged: (change) => {
+        entry.attached?.surface.textChanged(change);
+        this.options.onTextChange(controller.uri, change);
+      },
+      destroy: () => {
+        this.detachEntry(entry);
+        this.entries.delete(controller.uri);
+        this.pictured.delete(controller.uri);
+      },
+    };
+  };
+
+  private attachEntry(entry: SurfaceEntry): AttachedTextSurface {
+    if (entry.attached) {
+      return entry.attached;
+    }
+    const { controller } = entry.options;
     const host = document.createElement("div");
     host.className = "text-host";
     const surface = new EditorSurface({
-      ...options,
+      ...entry.options,
       container: host,
       lineHeight: lineHeightFor(this.textSize),
       ...describeFile(controller.uri),
     });
     surface.setSpaceBelow(SPACE_BELOW_TEXT);
-    const mounted: TextSurface = {
-      host,
-      surface,
-      isText: hasOnlyText(text),
-      grid: () => ({
-        text: controller.text,
-        lineHeight: lineHeightFor(this.textSize),
-        columnWidth: this.columnWidth,
-        textLeft: gutterColumnsFor(controller.text.lines) * this.columnWidth,
-      }),
-    };
-    this.surfaces.set(controller.uri, mounted);
+    if (entry.found !== undefined) {
+      surface.setFoundText(entry.found);
+    }
     surface.setPictured(this.resolutionFor(controller.uri));
-    return {
-      focus: () => surface.focus(),
-      receiveCommit: (commit) => surface.receiveCommit(commit),
-      resync: (content, rev, selection) => surface.resync(content, rev, selection),
-      revealSelection: (align) => surface.revealSelection(align),
-      refresh: () => surface.refresh(),
-      reportViewport: () => surface.reportViewport(),
-      moveTo: (uri) => {
-        this.surfaces.delete(controller.uri);
-        controller.moveTo(uri);
-        this.surfaces.set(uri, mounted);
-        surface.describeAs(describeFile(uri));
-      },
-      textChanged: (change) => {
-        surface.textChanged(change);
-        this.options.onTextChange(controller.uri, change);
-      },
-      destroy: () => {
-        surface.destroy();
-        host.remove();
-        this.surfaces.delete(controller.uri);
-      },
-    };
-  };
+    entry.attached = { host, surface };
+    return entry.attached;
+  }
+
+  private finishAttach(entry: SurfaceEntry): void {
+    const { attached } = entry;
+    if (!attached) {
+      return;
+    }
+    const { surface } = attached;
+    if (entry.pendingRevealOffset !== undefined) {
+      const offset = entry.pendingRevealOffset;
+      entry.pendingRevealOffset = undefined;
+      entry.pendingReveal = undefined;
+      surface.reveal(offset);
+    } else if (entry.pendingReveal !== undefined) {
+      const align = entry.pendingReveal;
+      entry.pendingReveal = undefined;
+      surface.revealSelection(align);
+    } else {
+      surface.refresh();
+    }
+    if (entry.pendingFocus) {
+      entry.pendingFocus = false;
+      surface.focus();
+    }
+  }
+
+  private detachEntry(entry: SurfaceEntry): void {
+    const { attached } = entry;
+    if (!attached) {
+      return;
+    }
+    entry.attached = undefined;
+    entry.pendingFocus = false;
+    attached.surface.destroy();
+    attached.host.remove();
+    this.pictured.delete(entry.options.controller.uri);
+  }
 
   private resolutionFor(uri: DocumentUri): number | undefined {
     return this.pictured.has(uri) ? PICTURE_RESOLUTION * devicePixelRatio : undefined;

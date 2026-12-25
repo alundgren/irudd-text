@@ -7,6 +7,7 @@ import {
   furthestScroll,
   layOutStash,
   scrollToSee,
+  visibleStashRange,
 } from "../apps/desktop/src/renderer/sheets/stash-layout.ts";
 import { foundInStash, searchFor } from "../apps/desktop/src/renderer/sheets/stash-search.ts";
 import {
@@ -102,6 +103,24 @@ describe("the stash", () => {
     expect(scrollToSee(layout, 0, 0)).toBe(0);
     expect(scrollToSee(layout, 39, 0)).toBeCloseTo(furthestScroll(layout));
     expect(scrollToSee(layout, 0, 500)).toBe(0);
+  });
+
+  it("slices only the visible rows and a one-row buffer when the stash scrolls", () => {
+    const empty = layOutStash(0, SIZE);
+    expect(visibleStashRange(empty, 0, 0, 0)).toEqual({ start: 0, end: 0 });
+
+    const few = layOutStash(4, SIZE);
+    expect(visibleStashRange(few, 0, 0, 4)).toEqual({ start: 0, end: 4 });
+
+    const many = layOutStash(60, SIZE);
+    const top = visibleStashRange(many, 0, 0, 60);
+    expect(top.start).toBe(0);
+    expect(top.end).toBeLessThan(60);
+
+    const maxScroll = furthestScroll(many);
+    const bottom = visibleStashRange(many, maxScroll, maxScroll, 60);
+    expect(bottom.start).toBeGreaterThan(0);
+    expect(bottom.end).toBe(60);
   });
 
   it("has three equal places beside each other along the bottom", () => {
