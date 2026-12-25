@@ -370,6 +370,8 @@ export class StateDatabase {
   private writeProblem: string | undefined;
   private isSyncingRecovery = false;
   private wroteDuringSync = false;
+  private recoverySyncDepth = 0;
+  private deferredRecoveryWrite = false;
 
   constructor(databasePath: string) {
     const opened = openWithRecovery(databasePath);
@@ -414,6 +416,19 @@ export class StateDatabase {
     }
   }
 
+  deferRecoverySync<Result>(work: () => Result): Result {
+    this.recoverySyncDepth++;
+    try {
+      return work();
+    } finally {
+      this.recoverySyncDepth--;
+      if (this.recoverySyncDepth === 0 && this.deferredRecoveryWrite) {
+        this.deferredRecoveryWrite = false;
+        this.recordWriteSuccess();
+      }
+    }
+  }
+
   recordWriteSuccess(): void {
     if (this.isEphemeral || !this.writesFailing) {
       return;
@@ -422,11 +437,20 @@ export class StateDatabase {
       this.wroteDuringSync = true;
       return;
     }
+    if (this.recoverySyncDepth > 0) {
+      this.deferredRecoveryWrite = true;
+      return;
+    }
     this.completeRecoverySync(true);
   }
 
   tryRecoverWrites(): void {
-    if (this.isEphemeral || !this.writesFailing || this.isSyncingRecovery) {
+    if (
+      this.isEphemeral ||
+      !this.writesFailing ||
+      this.isSyncingRecovery ||
+      this.recoverySyncDepth > 0
+    ) {
       return;
     }
     this.completeRecoverySync(false);

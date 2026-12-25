@@ -1241,4 +1241,123 @@ describe("when the recovery database cannot be written", () => {
       expect(deskState.questions[0]?.marks[0]?.uri).toBe(newUri);
     });
   });
+
+  it("defers recovery sync during followMove so renaming right as writes recover never writes back under the old URI", async () => {
+    const oldPath = path.join(root, "reenter-a.txt");
+    const newPath = path.join(root, "reenter-b.txt");
+    await leaveUnsavedWork(oldPath);
+
+    await withAuthority(async (authority) => {
+      const opened = await authority.openFile(oldPath);
+      installDiskFullTriggers(databasePath());
+      const edited = authority.applyRawChanges({
+        uri: opened.uri,
+        actorId: HUMAN_ACTOR_ID,
+        baseRev: opened.rev,
+        changes: [{ from: 0, to: 0, insert: "!" }],
+      });
+      expect(edited.applied).toBe(true);
+      await expect.poll(() => authority.getEditorState().recovery?.isProtected).toBe(false);
+
+      removeDiskFullTriggers(databasePath());
+      const moved = await authority.renameEntry(oldPath, "reenter-b.txt");
+      expect(moved.uri).toBe(filePathToDocumentUri(newPath));
+      expect(authority.getEditorState().recovery?.isProtected).toBe(true);
+    });
+
+    await withAuthority(async (reopened) => {
+      expect(reopened.listUnsavedWork().map((work) => work.uri)).toEqual([
+        filePathToDocumentUri(newPath),
+      ]);
+      const opened = await reopened.openFile(newPath);
+      expect(opened.recoveredFromStore).toBe(true);
+      expect(reopened.getBufferSnapshot(opened.uri)?.content).toBe("!abcon disk\n");
+    });
+  });
+
+  it("keeps renamed closed unsaved work separate when the old path is reused while DB writes fail", async () => {
+    const oldPath = path.join(root, "reused-a.txt");
+    const newPath = path.join(root, "reused-b.txt");
+    await leaveUnsavedWork(oldPath);
+
+    await withAuthority(async (authority) => {
+      installDiskFullTriggers(databasePath());
+
+      await authority.renameEntry(oldPath, "reused-b.txt");
+
+      await fs.writeFile(oldPath, "brand new a\n", "utf8");
+      const openedNewA = await authority.openFile(oldPath);
+      expect(openedNewA.recoveredFromStore).toBe(false);
+      expect(authority.getBufferSnapshot(openedNewA.uri)?.content).toBe("brand new a\n");
+
+      const editedA = authority.applyRawChanges({
+        uri: openedNewA.uri,
+        actorId: HUMAN_ACTOR_ID,
+        baseRev: openedNewA.rev,
+        changes: [{ from: 0, to: 0, insert: "FRESH " }],
+      });
+      expect(editedA.applied).toBe(true);
+      expect(await authority.saveBuffer(openedNewA.uri)).toMatchObject({ saved: true });
+      authority.closeBuffer(openedNewA.uri);
+
+      expect(authority.listUnsavedWork().map((work) => work.uri)).toEqual([
+        filePathToDocumentUri(newPath),
+      ]);
+
+      removeDiskFullTriggers(databasePath());
+      authority.desk.saveSettings({
+        textSize: 15,
+        calmMotion: false,
+        filesOpen: true,
+        stashGesture: "swipe_top_edge",
+      });
+      expect(authority.getEditorState().recovery?.isProtected).toBe(true);
+    });
+
+    await withAuthority(async (reopened) => {
+      expect(reopened.listUnsavedWork().map((work) => work.uri)).toEqual([
+        filePathToDocumentUri(newPath),
+      ]);
+      const openedA = await reopened.openFile(oldPath);
+      expect(openedA.recoveredFromStore).toBe(false);
+      expect(reopened.getBufferSnapshot(openedA.uri)?.content).toBe("FRESH brand new a\n");
+
+      const openedB = await reopened.openFile(newPath);
+      expect(openedB.recoveredFromStore).toBe(true);
+      expect(reopened.getBufferSnapshot(openedB.uri)?.content).toBe("abcon disk\n");
+    });
+  });
+
+  it("does not overwrite a newer arrangement with a stale pending arrangement on synchronous recovery", async () => {
+    const uriOld = filePathToDocumentUri(path.join(root, "old-sheet.txt"));
+    const uriNew = filePathToDocumentUri(path.join(root, "new-sheet.txt"));
+
+    await withAuthority(async (authority) => {
+      installDiskFullTriggers(databasePath());
+      authority.desk.saveArrangement({
+        folderId: null,
+        sheets: [{ uri: uriOld, view: "text", stashed: false }],
+        shown: [uriOld],
+        share: 0.5,
+        activeUri: uriOld,
+        drafts: [],
+      });
+      expect(authority.getEditorState().recovery?.isProtected).toBe(false);
+
+      removeDiskFullTriggers(databasePath());
+      authority.desk.saveArrangement({
+        folderId: null,
+        sheets: [{ uri: uriNew, view: "text", stashed: false }],
+        shown: [uriNew],
+        share: 0.5,
+        activeUri: uriNew,
+        drafts: [],
+      });
+      expect(authority.getEditorState().recovery?.isProtected).toBe(true);
+    });
+
+    await withAuthority(async (reopened) => {
+      expect(reopened.desk.load().arrangement?.shown).toEqual([uriNew]);
+    });
+  });
 });

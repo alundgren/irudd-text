@@ -20,7 +20,7 @@ import {
   type DiskFileRead,
   type DiskFiles,
 } from "../fs/file-io.ts";
-import type { RecoveryStore } from "../persistence/recovery-store.ts";
+import type { PersistedRecoveryBuffer, RecoveryStore } from "../persistence/recovery-store.ts";
 import type { SaveBufferResult } from "./authority-types.ts";
 
 export interface LoadedFile {
@@ -33,10 +33,10 @@ export const loadInitialFileState = Effect.fnUntraced(function* (
   diskFiles: DiskFiles,
   uri: DocumentUri,
   filePath: string,
-  recoveryUri: DocumentUri = uri,
+  movedRecovery?: PersistedRecoveryBuffer,
 ): Effect.fn.Return<LoadedFile, AuthorityError> {
   const diskRead = yield* Effect.result(readDiskFile(filePath, diskFiles));
-  const recovered = store.getRecoveryBuffer(recoveryUri);
+  const recovered = movedRecovery ?? store.getRecoveryBuffer(uri);
   const loadId = crypto.randomUUID();
 
   if (

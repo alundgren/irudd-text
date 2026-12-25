@@ -230,9 +230,8 @@ export class Desk {
     this.claims.delete(questionId);
     this.movedSinceSaved.delete(questionId);
     if (this.questions.delete(questionId)) {
-      if (this.options.store.deleteQuestion(questionId)) {
-        this.deletedSinceSaved.delete(questionId);
-      } else {
+      this.deletedSinceSaved.delete(questionId);
+      if (!this.options.store.deleteQuestion(questionId)) {
         this.deletedSinceSaved.add(questionId);
       }
       this.options.emit({ kind: "question_removed", questionId });
@@ -403,6 +402,11 @@ export class Desk {
         toUpdate.set(this.arrangement.folderId, this.arrangement);
       }
     }
+    for (const [folderId, arrangement] of toUpdate) {
+      if (this.pendingArrangements.has(folderId)) {
+        this.pendingArrangements.set(folderId, arrangement);
+      }
+    }
     for (const arrangement of toUpdate.values()) {
       this.persistArrangement(arrangement);
     }
@@ -415,9 +419,9 @@ export class Desk {
   flushUnsaved(): boolean {
     let allSaved = this.saveMovedQuestions(() => true);
     for (const questionId of Array.from(this.deletedSinceSaved)) {
-      if (this.options.store.deleteQuestion(questionId)) {
-        this.deletedSinceSaved.delete(questionId);
-      } else {
+      this.deletedSinceSaved.delete(questionId);
+      if (!this.options.store.deleteQuestion(questionId)) {
+        this.deletedSinceSaved.add(questionId);
         allSaved = false;
       }
     }
@@ -430,8 +434,8 @@ export class Desk {
   }
 
   private persistArrangement(arrangement: SavedArrangement): boolean {
+    this.pendingArrangements.delete(arrangement.folderId);
     if (this.options.store.saveArrangement(arrangement)) {
-      this.pendingArrangements.delete(arrangement.folderId);
       return true;
     }
     this.pendingArrangements.set(arrangement.folderId, arrangement);
@@ -446,12 +450,12 @@ export class Desk {
 
   private saveMovedQuestions(isWanted: (question: Question) => boolean): boolean {
     let allSaved = true;
-    for (const questionId of this.movedSinceSaved) {
+    for (const questionId of Array.from(this.movedSinceSaved)) {
       const question = this.questions.get(questionId);
       if (question && isWanted(question)) {
-        if (this.options.store.saveQuestion(question)) {
-          this.movedSinceSaved.delete(questionId);
-        } else {
+        this.movedSinceSaved.delete(questionId);
+        if (!this.options.store.saveQuestion(question)) {
+          this.movedSinceSaved.add(questionId);
           allSaved = false;
         }
       }
@@ -581,9 +585,8 @@ export class Desk {
   private keep(question: Question): void {
     this.questions.set(question.questionId, question);
     this.deletedSinceSaved.delete(question.questionId);
-    if (this.options.store.saveQuestion(question)) {
-      this.movedSinceSaved.delete(question.questionId);
-    } else {
+    this.movedSinceSaved.delete(question.questionId);
+    if (!this.options.store.saveQuestion(question)) {
       this.movedSinceSaved.add(question.questionId);
     }
     this.options.emit({ kind: "question_changed", question });
