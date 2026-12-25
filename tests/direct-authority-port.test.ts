@@ -11,13 +11,17 @@ import {
   createRendererAttachments,
   dispatchAuthorityMethod,
   resolveLocalIpcEndpoint,
+  startAuthorityIpcServer,
   type AuthorityEvent,
   type AuthorityMessagePort,
 } from "@irudd-text/authority";
 import {
+  AUTHORITY_PORT_CHANNEL,
   CANCELLED_IPC_RESULT_TAG,
   FORWARDED_AUTHORITY_METHODS,
+  SHELL_EVENT_CHANNELS,
 } from "../apps/desktop/src/ipc.contract.ts";
+import { createAuthorityPortRequestHandler } from "../apps/desktop/src/main/authority-port-broker.ts";
 import {
   AuthorityPortClient,
   type PreloadMessagePort,
@@ -250,8 +254,14 @@ describe("direct authority MessagePort transport", () => {
       params: { questionId: "q1", answers: [], isDone: true },
     });
     preloadPort.postMessage({ kind: "not-a-valid-frame" });
+    preloadPort.postMessage({
+      kind: "request",
+      id: "",
+      method: "getEditorState",
+      params: {},
+    });
 
-    await waitForCondition(() => replies.length === 3);
+    await waitForCondition(() => replies.length === 4);
     expect(replies[0]).toMatchObject({
       kind: "response",
       id: "disallowed-1",
@@ -270,6 +280,334 @@ describe("direct authority MessagePort transport", () => {
       ok: false,
       error: { code: "invalid_request" },
     });
+    expect(replies[3]).toMatchObject({
+      kind: "response",
+      id: "",
+      ok: false,
+      error: { code: "invalid_request" },
+    });
+  });
+
+  it("rejects duplicate active request ids without overwriting the running request's AbortController", async () => {
+    const root = await makeTempDir("irudd-direct-dup-id-");
+    const folder = path.join(root, "folder");
+    await fs.mkdir(folder);
+    const authority = new AuthorityService({
+      stateDir: path.join(root, "state"),
+      enableDiskWatcher: false,
+    });
+    cleanups.push(() => authority.close());
+
+    const signals: AbortSignal[] = [];
+    vi.spyOn(authority.folders, "readDirectory").mockImplementation((_dir, _options, signal) => {
+      signals.push(signal!);
+      return new Promise((_resolve, reject) => {
+        signal!.addEventListener("abort", () => reject(new Error("aborted")));
+      });
+    });
+
+    const { authorityPort, preloadPort } = createDirectPortPair();
+    const session = attachRendererPortSession({
+      authority,
+      port: authorityPort,
+      allowedMethods: new Set<string>(FORWARDED_AUTHORITY_METHODS),
+      dispatch: dispatchAuthorityMethod,
+    });
+    cleanups.push(() => session.close());
+
+    const replies: Array<Record<string, unknown>> = [];
+    preloadPort.addEventListener("message", ({ data }) => {
+      if (typeof data === "object" && data !== null) {
+        const message = data as Record<string, unknown>;
+        if (message["kind"] === "response") {
+          replies.push(message);
+        }
+      }
+    });
+    preloadPort.start();
+
+    preloadPort.postMessage({
+      kind: "request",
+      id: "dup-1",
+      method: "readDirectory",
+      params: { path: folder },
+    });
+    await waitForCondition(() => signals.length === 1);
+
+    preloadPort.postMessage({
+      kind: "request",
+      id: "dup-1",
+      method: "readDirectory",
+      params: { path: folder },
+    });
+    await waitForCondition(() => replies.length === 1);
+    expect(replies[0]).toMatchObject({
+      kind: "response",
+      id: "dup-1",
+      ok: false,
+      error: { code: "invalid_request" },
+    });
+    expect(signals).toHaveLength(1);
+    expect(signals[0]!.aborted).toBe(false);
+
+    preloadPort.postMessage({ kind: "cancel", id: "dup-1" });
+    await waitForCondition(() => signals[0]!.aborted);
+  });
+
+  it("handles a dead port whose postMessage throws immediately on attach without TDZ or session leak", async () => {
+    const root = await makeTempDir("irudd-direct-dead-port-");
+    const stateDir = path.join(root, "state");
+    const authority = new AuthorityService({
+      stateDir,
+      enableDiskWatcher: false,
+    });
+    cleanups.push(() => authority.close());
+
+    const endpoint = resolveLocalIpcEndpoint({
+      profile: `dp${crypto.randomBytes(4).toString("hex")}`,
+      stateDir,
+    });
+    const server = await startAuthorityIpcServer(authority, endpoint);
+    cleanups.push(() => server.close());
+
+    const closeSpy = vi.fn();
+    const startSpy = vi.fn();
+    const deadPort: AuthorityMessagePort = {
+      postMessage: () => {
+        throw new Error("port is already closed");
+      },
+      on: () => undefined,
+      start: startSpy,
+      close: closeSpy,
+    };
+
+    expect(() =>
+      server.attachRendererPort(deadPort, new Set(FORWARDED_AUTHORITY_METHODS)),
+    ).not.toThrow();
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(startSpy).not.toHaveBeenCalled();
+    expect(authority.window.isAttached).toBe(false);
+
+    await server.close();
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("guards throwing postMessage during direct call, attachPort flush, cancel, and timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const client = new AuthorityPortClient();
+      const listeners: Array<(event: { readonly data: unknown }) => void> = [];
+      let failCancel = false;
+      const posted: Array<Record<string, unknown>> = [];
+      const mockPort: PreloadMessagePort = {
+        addEventListener(_type, listener) {
+          listeners.push(listener);
+        },
+        postMessage(message: unknown) {
+          const frame = message as Record<string, unknown>;
+          if (frame["kind"] === "cancel" && failCancel) {
+            throw new Error("cancel postMessage failed");
+          }
+          if (
+            frame["kind"] === "request" &&
+            typeof frame["params"] === "object" &&
+            frame["params"] !== null &&
+            "unclonable" in (frame["params"] as Record<string, unknown>)
+          ) {
+            throw new Error("DataCloneError: function could not be cloned");
+          }
+          posted.push(frame);
+        },
+        start: () => undefined,
+        close: () => undefined,
+      };
+
+      const queuedBad = client.call("getEditorState", { unclonable: () => undefined } as unknown, {
+        cancellationId: "bad-queued",
+      });
+      const queuedGood = client.call("getEditorState", {});
+
+      client.attachPort(mockPort);
+
+      await expect(queuedBad).rejects.toThrow("DataCloneError");
+      expect(posted).toHaveLength(1);
+      expect(posted[0]).toMatchObject({ kind: "request", method: "getEditorState" });
+      for (const listener of listeners) {
+        listener({ data: { kind: "response", id: posted[0]!["id"], ok: true, result: { ok: 1 } } });
+      }
+      expect(await queuedGood).toEqual({ ok: 1 });
+      expect(vi.getTimerCount()).toBe(0);
+
+      const directBad = client.call("getEditorState", { unclonable: () => undefined } as unknown, {
+        cancellationId: "bad-direct",
+      });
+      await expect(directBad).rejects.toThrow("DataCloneError");
+      expect(vi.getTimerCount()).toBe(0);
+
+      failCancel = true;
+      const cancelledCall = client.call("getEditorState", {}, { cancellationId: "cancel-throw" });
+      await client.cancel("cancel-throw");
+      expect(await cancelledCall).toEqual({ [CANCELLED_IPC_RESULT_TAG]: true });
+      expect(vi.getTimerCount()).toBe(0);
+
+      const timedOutCall = client.call("getEditorState", {});
+      const timedOutExpectation = expect(timedOutCall).rejects.toThrow(
+        "Authority RPC request timed out: getEditorState",
+      );
+      await vi.advanceTimersByTimeAsync(10_000);
+      await timedOutExpectation;
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects existing pending calls when attachPort replaces an active port and preserves newer cancellationIds", async () => {
+    const client = new AuthorityPortClient();
+    const firstClose = vi.fn();
+    const firstListeners: Array<(event: { readonly data: unknown }) => void> = [];
+    const firstPosted: Array<Record<string, unknown>> = [];
+    const firstPort: PreloadMessagePort = {
+      addEventListener: (_type, listener) => {
+        firstListeners.push(listener);
+      },
+      postMessage: (message) => {
+        firstPosted.push(message as Record<string, unknown>);
+      },
+      start: () => undefined,
+      close: firstClose,
+    };
+
+    const secondListeners: Array<(event: { readonly data: unknown }) => void> = [];
+    const secondPosted: Array<Record<string, unknown>> = [];
+    const secondPort: PreloadMessagePort = {
+      addEventListener: (_type, listener) => {
+        secondListeners.push(listener);
+      },
+      postMessage: (message) => {
+        secondPosted.push(message as Record<string, unknown>);
+      },
+      start: () => undefined,
+      close: () => undefined,
+    };
+
+    client.attachPort(firstPort);
+    const firstShared = client.call("getEditorState", {}, { cancellationId: "shared" });
+    const secondShared = client.call("getEditorState", {}, { cancellationId: "shared" });
+    for (const listener of firstListeners) {
+      listener({
+        data: { kind: "response", id: firstPosted[0]!["id"], ok: true, result: "first-done" },
+      });
+    }
+    expect(await firstShared).toBe("first-done");
+    await client.cancel("shared");
+    expect(await secondShared).toEqual({ [CANCELLED_IPC_RESULT_TAG]: true });
+
+    const stranded = client.call("getEditorState", {});
+    client.attachPort(secondPort);
+    await expect(stranded).rejects.toThrow("Authority MessagePort was replaced.");
+    expect(firstClose).toHaveBeenCalledTimes(1);
+
+    const afterReplace = client.call("getEditorState", {});
+    expect(secondPosted).toHaveLength(1);
+    for (const listener of secondListeners) {
+      listener({
+        data: { kind: "response", id: secondPosted[0]!["id"], ok: true, result: "second-ok" },
+      });
+    }
+    expect(await afterReplace).toBe("second-ok");
+  });
+
+  it("deduplicates overlapping startup port requests, cleans up failed transfers, and sends authorityLost on post-crash requests", async () => {
+    const authorityDeferred = Promise.withResolvers<{
+      readonly host: { readonly attachRendererPort: (port: { close(): void }) => boolean };
+    }>();
+    const frame = { isDestroyed: () => false };
+    const sentEvents: Array<{ readonly channel: string; readonly args: unknown[] }> = [];
+    const postedPorts: Array<{
+      readonly channel: string;
+      readonly ports: Array<{ close(): void }>;
+    }> = [];
+    let postShouldThrow = false;
+    let lostReason: string | undefined;
+
+    const mainWindow = {
+      isDestroyed: () => false,
+      webContents: {
+        mainFrame: frame,
+        postMessage: (
+          channel: string,
+          _message: unknown,
+          transfer: Array<{ close(): void }> = [],
+        ) => {
+          if (postShouldThrow) {
+            throw new Error("webContents postMessage failed");
+          }
+          postedPorts.push({ channel, ports: transfer });
+        },
+        send: (channel: string, ...args: unknown[]) => {
+          sentEvents.push({ channel, args });
+        },
+      },
+    };
+
+    const createdChannels: Array<{
+      readonly port1: { readonly close: ReturnType<typeof vi.fn> };
+      readonly port2: { readonly close: ReturnType<typeof vi.fn> };
+    }> = [];
+    let attachResult = true;
+    const attachRendererPort = vi.fn(() => attachResult);
+
+    const handlePortRequest = createAuthorityPortRequestHandler({
+      authority: authorityDeferred.promise,
+      getMainWindow: () => mainWindow,
+      assertShellSender: () => undefined,
+      getAuthorityLostReason: () => lostReason,
+      createMessageChannel: () => {
+        const pair = { port1: { close: vi.fn() }, port2: { close: vi.fn() } };
+        createdChannels.push(pair);
+        return pair;
+      },
+    });
+
+    handlePortRequest({ senderFrame: frame });
+    handlePortRequest({ senderFrame: frame });
+    authorityDeferred.resolve({ host: { attachRendererPort } });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(createdChannels).toHaveLength(1);
+    expect(attachRendererPort).toHaveBeenCalledTimes(1);
+    expect(postedPorts).toHaveLength(1);
+    expect(postedPorts[0]!.channel).toBe(AUTHORITY_PORT_CHANNEL);
+
+    attachResult = false;
+    handlePortRequest({ senderFrame: frame });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(createdChannels).toHaveLength(2);
+    expect(createdChannels[1]!.port1.close).toHaveBeenCalledTimes(1);
+    expect(createdChannels[1]!.port2.close).toHaveBeenCalledTimes(1);
+    expect(postedPorts).toHaveLength(1);
+
+    attachResult = true;
+    postShouldThrow = true;
+    handlePortRequest({ senderFrame: frame });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(createdChannels).toHaveLength(3);
+    expect(createdChannels[2]!.port1.close).not.toHaveBeenCalled();
+    expect(createdChannels[2]!.port2.close).toHaveBeenCalledTimes(1);
+
+    lostReason = "Authority process exited unexpectedly (code 1).";
+    handlePortRequest({ senderFrame: frame });
+    expect(createdChannels).toHaveLength(3);
+    expect(sentEvents).toEqual([
+      {
+        channel: SHELL_EVENT_CHANNELS.authorityLost,
+        args: ["Authority process exited unexpectedly (code 1)."],
+      },
+    ]);
   });
 
   it("cancels queued and in-flight calls and rejects pending calls on authority loss", async () => {
@@ -334,12 +672,18 @@ describe("direct authority MessagePort transport", () => {
     const first = createDirectPortPair();
     const second = createDirectPortPair();
 
+    let firstClosed = false;
+    let secondClosed = false;
     const firstSession = attachRendererPortSession({
       authority,
       port: first.authorityPort,
       renderers,
       dispatch: dispatchAuthorityMethod,
+      onClosed: () => {
+        firstClosed = true;
+      },
     });
+    cleanups.push(() => firstSession.close());
     expect(authority.window.isAttached).toBe(true);
 
     const secondSession = attachRendererPortSession({
@@ -347,19 +691,20 @@ describe("direct authority MessagePort transport", () => {
       port: second.authorityPort,
       renderers,
       dispatch: dispatchAuthorityMethod,
+      onClosed: () => {
+        secondClosed = true;
+      },
     });
+    cleanups.push(() => secondSession.close());
     expect(authority.window.isAttached).toBe(true);
 
     first.preloadPort.close();
-    await waitForCondition(() => {
-      firstSession.close();
-      return true;
-    });
+    await waitForCondition(() => firstClosed);
     expect(authority.window.isAttached).toBe(true);
 
     second.preloadPort.close();
-    await waitForCondition(() => !authority.window.isAttached);
-    secondSession.close();
+    await waitForCondition(() => secondClosed && !authority.window.isAttached);
+    expect(authority.window.isAttached).toBe(false);
   });
 });
 
@@ -512,6 +857,24 @@ describe("direct MessagePort in the Electron desktop shell", () => {
         .click({ position: { x: 1, y: 12 } });
       await page.keyboard.type("SHOULD_NOT_TYPE");
       expect(await sheet.locator(".irudd-editor-line-text").first().textContent()).toBe("safe");
+
+      await page.reload();
+      await waitForCondition(async () => {
+        const result = await page.evaluate(async () => {
+          const bridge = (
+            window as unknown as {
+              readonly iruddDesktop: { readonly getEditorState: (p: object) => Promise<unknown> };
+            }
+          ).iruddDesktop;
+          try {
+            await bridge.getEditorState({});
+            return "ok";
+          } catch (error) {
+            return error instanceof Error ? error.message : String(error);
+          }
+        });
+        return result.includes("Authority process exited unexpectedly");
+      });
     } finally {
       await app.close();
     }

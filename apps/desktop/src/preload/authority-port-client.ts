@@ -58,6 +58,14 @@ function readErrorPayload(payload: unknown): { readonly code?: string; readonly 
   };
 }
 
+function closePortQuietly(port: PreloadMessagePort): void {
+  try {
+    port.close();
+  } catch {
+    return;
+  }
+}
+
 export class AuthorityPortClient {
   private readonly pending = new Map<string, PendingRequest>();
   private readonly queued: QueuedRequest[] = [];
@@ -71,11 +79,14 @@ export class AuthorityPortClient {
 
   attachPort(port: PreloadMessagePort): void {
     if (this.lostReason !== undefined) {
-      port.close();
+      closePortQuietly(port);
       return;
     }
     if (this.port) {
-      this.port.close();
+      const previousPort = this.port;
+      this.port = undefined;
+      this.rejectPending(new Error("Authority MessagePort was replaced."));
+      closePortQuietly(previousPort);
     }
     this.port = port;
     port.addEventListener("message", (event) => {
@@ -130,16 +141,18 @@ export class AuthorityPortClient {
     if (id === undefined) {
       return Promise.resolve();
     }
-    this.requestIdByCancellation.delete(cancellationId);
     const entry = this.takePending(id);
     if (!entry) {
+      if (this.requestIdByCancellation.get(cancellationId) === id) {
+        this.requestIdByCancellation.delete(cancellationId);
+      }
       return Promise.resolve();
     }
     const queuedIndex = this.queued.findIndex((item) => item.id === id);
     if (queuedIndex >= 0) {
       this.queued.splice(queuedIndex, 1);
-    } else if (this.port) {
-      this.port.postMessage({ kind: "cancel", id });
+    } else {
+      this.postCancel(id);
     }
     entry.resolve(CANCELLED_SENTINEL);
     return Promise.resolve();
@@ -167,19 +180,35 @@ export class AuthorityPortClient {
     }
     this.lostReason = reason;
     if (this.port) {
-      this.port.close();
+      const previousPort = this.port;
       this.port = undefined;
+      closePortQuietly(previousPort);
     }
     this.queued.length = 0;
-    this.requestIdByCancellation.clear();
-    const error = new Error(reason);
+    this.rejectPending(new Error(reason));
+  }
+
+  private rejectPending(error: Error): void {
     const active = [...this.pending.values()];
     this.pending.clear();
+    this.requestIdByCancellation.clear();
     for (const entry of active) {
       if (entry.timer !== undefined) {
         clearTimeout(entry.timer);
+        entry.timer = undefined;
       }
       entry.reject(error);
+    }
+  }
+
+  private postCancel(id: string): void {
+    if (!this.port) {
+      return;
+    }
+    try {
+      this.port.postMessage({ kind: "cancel", id });
+    } catch {
+      return;
     }
   }
 
@@ -188,22 +217,31 @@ export class AuthorityPortClient {
     if (!entry || !this.port) {
       return;
     }
+    try {
+      this.port.postMessage({
+        kind: "request",
+        id: request.id,
+        method: request.method,
+        params: request.params,
+      });
+    } catch (error) {
+      const failed = this.takePending(request.id);
+      if (failed) {
+        failed.reject(error instanceof Error ? error : new Error(String(error)));
+      }
+      return;
+    }
+    if (this.pending.get(request.id) !== entry) {
+      return;
+    }
     entry.timer = setTimeout(() => {
       const timedOut = this.takePending(request.id);
       if (!timedOut) {
         return;
       }
-      if (this.port) {
-        this.port.postMessage({ kind: "cancel", id: request.id });
-      }
+      this.postCancel(request.id);
       timedOut.reject(new Error(`Authority RPC request timed out: ${timedOut.method}`));
     }, REQUEST_TIMEOUT_MS);
-    this.port.postMessage({
-      kind: "request",
-      id: request.id,
-      method: request.method,
-      params: request.params,
-    });
   }
 
   private takePending(id: string): PendingRequest | undefined {
@@ -216,7 +254,10 @@ export class AuthorityPortClient {
       clearTimeout(entry.timer);
       entry.timer = undefined;
     }
-    if (entry.cancellationId !== undefined) {
+    if (
+      entry.cancellationId !== undefined &&
+      this.requestIdByCancellation.get(entry.cancellationId) === id
+    ) {
       this.requestIdByCancellation.delete(entry.cancellationId);
     }
     return entry;

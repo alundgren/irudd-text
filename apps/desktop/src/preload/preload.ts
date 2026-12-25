@@ -55,10 +55,12 @@ ipcRenderer.on(AUTHORITY_PORT_CHANNEL, (event) => {
   }
 });
 
+let authorityLostReason: string | undefined;
+
 ipcRenderer.on(SHELL_EVENT_CHANNELS.authorityLost, (_event, payload: unknown) => {
-  authorityPort.markLost(
-    typeof payload === "string" ? payload : "Authority process exited unexpectedly.",
-  );
+  const reason = typeof payload === "string" ? payload : "Authority process exited unexpectedly.";
+  authorityLostReason = reason;
+  authorityPort.markLost(reason);
 });
 
 ipcRenderer.send(AUTHORITY_PORT_REQUEST_CHANNEL);
@@ -80,5 +82,24 @@ for (const [method, channel] of Object.entries(SHELL_CALL_CHANNELS)) {
 for (const [eventName, channel] of Object.entries(SHELL_EVENT_CHANNELS)) {
   desktopBridgeMembers[subscriptionMemberName(eventName)] = subscribeToChannel(channel);
 }
+desktopBridgeMembers["onAuthorityLost"] = (listener) => {
+  const unsubscribe = subscribeToChannel(SHELL_EVENT_CHANNELS.authorityLost)(
+    listener,
+  ) as () => void;
+  if (authorityLostReason !== undefined) {
+    const reason = authorityLostReason;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) {
+        (listener as EventListener)(reason);
+      }
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }
+  return unsubscribe;
+};
 
 contextBridge.exposeInMainWorld("iruddDesktop", desktopBridgeMembers);

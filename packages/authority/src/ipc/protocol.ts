@@ -15,12 +15,12 @@ export const HelloFrameSchema = Schema.Struct({
 
 export const RequestFrameSchema = Schema.Struct({
   kind: Schema.Literal("request"),
-  id: Schema.String,
+  id: Schema.NonEmptyString,
   method: Schema.String,
   params: Schema.Unknown,
 });
 
 export const CancelFrameSchema = Schema.Struct({
   kind: Schema.Literal("cancel"),
-  id: Schema.String,
+  id: Schema.NonEmptyString,
 });

@@ -53,7 +53,7 @@ let mainWindow: BrowserWindow | undefined;
 let revealWindow: (() => void) | undefined;
 let authorityStarting: Promise<AuthorityHost> | undefined;
 let isWindowLoaded = false;
-let pendingAuthorityLost: string | undefined;
+let authorityLostReason: string | undefined;
 let appUpdates: AppUpdates | undefined;
 let quitting = false;
 
@@ -90,10 +90,9 @@ function startAuthority(markMenus: MarkMenus): Promise<AuthorityHost> {
     },
     onUnexpectedExit: (code) => {
       const message = `Authority process exited unexpectedly (code ${code}).`;
+      authorityLostReason = message;
       if (isWindowLoaded) {
         sendToRenderer("authorityLost", message);
-      } else {
-        pendingAuthorityLost = message;
       }
     },
   });
@@ -218,6 +217,7 @@ async function boot(): Promise<void> {
     },
     getMainWindow: () => mainWindow,
     revealWindow: () => revealWindow?.(),
+    getAuthorityLostReason: () => authorityLostReason,
     assertShellSender: createShellSenderGuard({
       shellUrl: SHELL_URL,
       getMainWindow: () => mainWindow,
@@ -243,16 +243,13 @@ async function boot(): Promise<void> {
   installTextMenu(mainWindow, () => markMenus.areShown, sendMenuAction);
   runShortcutsPressedInPreviews(mainWindow, sendMenuAction);
   keepCallsOffTheNetwork(mainWindow.webContents);
-  await Promise.all([
-    authority,
-    mainWindow.loadURL(SHELL_URL).then(() => {
-      isWindowLoaded = true;
-      if (pendingAuthorityLost !== undefined) {
-        sendToRenderer("authorityLost", pendingAuthorityLost);
-        pendingAuthorityLost = undefined;
-      }
-    }),
-  ]);
+  mainWindow.webContents.on("did-finish-load", () => {
+    isWindowLoaded = true;
+    if (authorityLostReason !== undefined) {
+      sendToRenderer("authorityLost", authorityLostReason);
+    }
+  });
+  await Promise.all([authority, mainWindow.loadURL(SHELL_URL)]);
 
   void updates
     .prune()

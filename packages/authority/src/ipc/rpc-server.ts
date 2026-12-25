@@ -373,17 +373,25 @@ export async function startAuthorityIpcServer(
   return {
     endpoint,
     attachRendererPort: (port, allowedMethods) => {
-      const session = attachRendererPortSession({
+      let session: RendererPortSession | undefined;
+      let closedDuringAttach = false;
+      session = attachRendererPortSession({
         authority,
         port,
         allowedMethods,
         renderers,
         dispatch: dispatchAuthorityMethod,
         onClosed: () => {
-          portSessions.delete(session);
+          if (session) {
+            portSessions.delete(session);
+          } else {
+            closedDuringAttach = true;
+          }
         },
       });
-      portSessions.add(session);
+      if (!closedDuringAttach) {
+        portSessions.add(session);
+      }
     },
     close: async () => {
       for (const session of portSessions) {

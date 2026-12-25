@@ -13,7 +13,10 @@ const SHUTDOWN_TIMEOUT_MS = 3_000;
 export interface AuthorityHost {
   readonly endpoint: LocalIpcEndpoint;
   readonly client: AuthorityIpcClient;
-  readonly attachRendererPort: (port: MessagePortMain, allowedMethods?: readonly string[]) => void;
+  readonly attachRendererPort: (
+    port: MessagePortMain,
+    allowedMethods?: readonly string[],
+  ) => boolean;
   readonly shutdown: () => Promise<void>;
 }
 
@@ -156,6 +159,7 @@ export async function startAuthorityHost(options: {
   let closed = false;
   child.once("exit", (code) => {
     if (!closed) {
+      closed = true;
       options.onUnexpectedExit?.(code);
     }
   });
@@ -174,7 +178,7 @@ export async function startAuthorityHost(options: {
     attachRendererPort: (port, allowedMethods) => {
       if (closed) {
         port.close();
-        return;
+        return false;
       }
       try {
         tellAuthority(
@@ -185,16 +189,18 @@ export async function startAuthorityHost(options: {
           },
           [port],
         );
+        return true;
       } catch {
         port.close();
+        return false;
       }
     },
     shutdown: async () => {
+      client.close();
       if (closed) {
         return;
       }
       closed = true;
-      client.close();
       const exitPromise = waitForProcessExit(child);
       try {
         tellAuthority(child, { kind: "shutdown" });

@@ -9,13 +9,12 @@ import {
   type IpcMainEvent,
 } from "electron";
 import type { AuthorityHost } from "./authority-host.ts";
+import { createAuthorityPortRequestHandler } from "./authority-port-broker.ts";
 import type { AppUpdates } from "./installation/updates.ts";
 import type { MarkPictures } from "./mark-pictures.ts";
 import type { PreviewFiles } from "./preview-protocol.ts";
 import {
-  AUTHORITY_PORT_CHANNEL,
   AUTHORITY_PORT_REQUEST_CHANNEL,
-  FORWARDED_AUTHORITY_METHODS,
   SHELL_CALL_CHANNELS,
   type AgentSetup,
   type ShellCalls,
@@ -32,6 +31,7 @@ export interface RegisterIpcHandlersOptions {
   readonly getMainWindow: () => BrowserWindow | undefined;
   readonly revealWindow: () => void;
   readonly assertShellSender: (event: Pick<IpcMainEvent, "senderFrame">) => void;
+  readonly getAuthorityLostReason: () => string | undefined;
   readonly agentSetup: AgentSetup;
   readonly updates: AppUpdates;
   readonly onRestartToUpdate: () => Promise<void>;
@@ -55,18 +55,6 @@ const decodePictureParams = Schema.decodeUnknownSync(
   }),
 );
 
-function isAuthorizedFrame(
-  assertShellSender: (event: Pick<IpcMainEvent, "senderFrame">) => void,
-  senderFrame: IpcMainEvent["senderFrame"],
-): boolean {
-  try {
-    assertShellSender({ senderFrame });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
   const {
     authority,
@@ -74,6 +62,7 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
     getMainWindow,
     revealWindow,
     assertShellSender,
+    getAuthorityLostReason,
     agentSetup,
     updates,
     onRestartToUpdate,
@@ -93,30 +82,16 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
     });
   };
 
-  ipcMain.on(AUTHORITY_PORT_REQUEST_CHANNEL, (event) => {
-    const { senderFrame } = event;
-    if (!isAuthorizedFrame(assertShellSender, senderFrame)) {
-      return;
-    }
-    void authority
-      .then(({ host }) => {
-        const windowRef = getMainWindow();
-        if (
-          !windowRef ||
-          windowRef.isDestroyed() ||
-          !senderFrame ||
-          senderFrame.isDestroyed() ||
-          windowRef.webContents.mainFrame !== senderFrame ||
-          !isAuthorizedFrame(assertShellSender, senderFrame)
-        ) {
-          return;
-        }
-        const { port1, port2 } = new MessageChannelMain();
-        host.attachRendererPort(port1, FORWARDED_AUTHORITY_METHODS);
-        windowRef.webContents.postMessage(AUTHORITY_PORT_CHANNEL, null, [port2]);
-      })
-      .catch(() => undefined);
-  });
+  ipcMain.on(
+    AUTHORITY_PORT_REQUEST_CHANNEL,
+    createAuthorityPortRequestHandler({
+      authority,
+      getMainWindow,
+      assertShellSender,
+      getAuthorityLostReason,
+      createMessageChannel: () => new MessageChannelMain(),
+    }),
+  );
 
   const shellCalls: MainShellCalls = {
     revealWindow: () => Promise.resolve(revealWindow()),

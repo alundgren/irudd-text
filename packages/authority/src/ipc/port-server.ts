@@ -67,7 +67,7 @@ export function attachRendererPortSession(options: AttachRendererPortOptions): R
     try {
       port.postMessage(payload);
     } catch {
-      cleanup(false);
+      cleanup(true);
     }
   };
 
@@ -130,6 +130,18 @@ export function attachRendererPortSession(options: AttachRendererPortOptions): R
       });
       return;
     }
+    if (runningRequests.has(request.id)) {
+      post({
+        kind: "response",
+        id: request.id,
+        ok: false,
+        error: {
+          code: "invalid_request",
+          message: `Duplicate active authority request id: ${request.id}`,
+        },
+      });
+      return;
+    }
 
     const controller = new AbortController();
     runningRequests.set(request.id, controller);
@@ -170,7 +182,13 @@ export function attachRendererPortSession(options: AttachRendererPortOptions): R
     kind: "event",
     event: { kind: "agent_presence", presence: authority.desk.presence } satisfies AuthorityEvent,
   });
-  port.start();
+  if (!closed) {
+    try {
+      port.start();
+    } catch {
+      cleanup(true);
+    }
+  }
 
   return {
     close: () => cleanup(true),
