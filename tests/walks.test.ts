@@ -13,6 +13,7 @@ import {
 import { READY_WINDOW_SELECTOR, launchHiddenDesktopApp } from "../tools/hidden-desktop-app.ts";
 
 const STEP_TIMEOUT_MS = 8_000;
+const LONGEST_CLOSE_MS = 5_000;
 const LINES = Array.from({ length: 200 }, (_, index) => `const line${index + 1} = ${index + 1};`);
 
 let root: string;
@@ -68,6 +69,11 @@ const state = async () =>
       sheets: { uri: string; walk?: { step?: string; watched: string[] } }[];
     };
     questions: { message: string; about?: string }[];
+  };
+const lookAt = async (steps?: readonly string[]) =>
+  (await ask("walk_look", { filePath: walkPath, ...(steps && { steps }) })) as {
+    looks: { step: string; picturePath: string; notes: string[] }[];
+    notLookedAt: string[];
   };
 const uriOf = (name: string) => pathToFileURL(path.join(root, name)).href;
 
@@ -292,5 +298,85 @@ describe("a walk", () => {
         return JSON.stringify(reply.result);
       })
       .toContain("It has: start, first, detail, end.");
+  });
+
+  it("lets the agent look at a walk without anything changing for the user", async () => {
+    await ask("editor_open", { filePath: path.join(root, "src", "two.ts"), line: 5 });
+    await sheet("two.ts").waitFor();
+    const { arrangement } = await state();
+
+    const { looks, notLookedAt } = await lookAt();
+    expect(looks.map(({ step }) => step)).toEqual(["start", "first", "detail", "end"]);
+    expect(looks.flatMap(({ notes }) => notes)).toEqual([]);
+    expect(notLookedAt).toEqual([]);
+    const pictures = await Promise.all(
+      looks.map(({ picturePath }) => fs.readFile(picturePath, "base64")),
+    );
+    expect(pictures.every((picture) => picture.startsWith("iVBOR"))).toBe(true);
+    expect(new Set(pictures).size).toBe(looks.length);
+    expect((await lookAt(["end"])).looks.map(({ step }) => step)).toEqual(["end"]);
+
+    expect((await state()).arrangement).toEqual(arrangement);
+    expect(await sheet("how.walk.json").count()).toBe(0);
+    expect(app.windows()).toHaveLength(1);
+  });
+
+  it("tells the agent what looks wrong, from what is on disk now", async () => {
+    const step = (id: string, more: object) => ({ id, title: id, ...more });
+    const box = (id: string, x: number, more: object = {}) => {
+      return { id, x, y: 0, w: 100, h: 40, text: id, ...more };
+    };
+    const drawing = (...drawn: object[]) => ({
+      draw: [{ width: 300, height: 60, boxes: drawn, links: [] }],
+    });
+    const code = { file: "src/one.ts", line: 2 };
+    const longText = "Far too many words to ever stand inside such a very small box";
+    const steps = [
+      step("cover", drawing(box("Left", 0), box("Right", 60))),
+      step("spill", drawing(box("Small", 0, { text: longText }))),
+      step("outside", drawing(box("Away", 280))),
+      step("missing", { code: { file: "src/none.ts", line: 1 } }),
+      step("moved", { code: { ...code, quote: "const never = 0;" } }),
+      step("short", { code: { ...code, line: 900 } }),
+      step("tall", { words: "One more line.\n\n".repeat(60) }),
+      step("good", { ...drawing(box("Left", 0), box("Right", 120)), code }),
+    ];
+    await lookAt(["start"]);
+    await fs.writeFile(walkPath, JSON.stringify({ title: "Not right", steps }));
+    const { looks } = await lookAt();
+    const wanted = [
+      ["cover", ['"Left" and "Right" cover each other.']],
+      ["spill", [`The text of "${longText}" does not fit in its box.`]],
+      ["outside", ['"Away" reaches outside its drawing, where it is cut off.']],
+      ["missing", ["src/none.ts could not be opened, so no code stands beside the step."]],
+      ["moved", ["The quote is not found in src/one.ts, so its lines may be wrong."]],
+      ["short", ["src/one.ts has no line 900. It has 200."]],
+      ["tall", [expect.stringContaining("pixels taller than the window")]],
+      ["good", []],
+    ];
+    expect(looks.map((look) => [look.step, look.notes])).toEqual(wanted);
+
+    const refused = async (args: object) =>
+      JSON.stringify((await callTool(mcp, "walk_look", { filePath: walkPath, ...args })).result);
+    expect(await refused({ steps: ["nowhere"] })).toContain("It has: cover, spill");
+    expect(await refused({ filePath: path.join(root, "src/one.ts") })).toContain(".walk.json");
+    expect(await refused({ filePath: path.join(root, "gone.walk.json") })).toContain("gone");
+    await fs.writeFile(walkPath, '{"title": "Broken", "steps": [{"id": "a"}]}');
+    expect(await refused({})).toContain("steps[0]: title is missing");
+  });
+
+  it("closes while an agent looks at a walk", async () => {
+    const slow = { id: "slow", title: "Slow", code: { file: "src/none.ts", line: 1 } };
+    await fs.writeFile(walkPath, JSON.stringify({ title: "Slow", steps: [slow] }));
+    const looking = callTool(mcp, "walk_look", { filePath: walkPath }).catch(() => undefined);
+    await expect.poll(() => app.windows().length).toBe(2);
+    await app.windows()[1]?.getByRole("heading", { name: "Slow" }).waitFor();
+    const closedAt = performance.now();
+    await stop();
+    expect(performance.now() - closedAt).toBeLessThan(LONGEST_CLOSE_MS);
+    await fs.writeFile(walkPath, JSON.stringify(START));
+    await looking;
+    await start();
+    expect((await lookAt(["end"])).looks).toHaveLength(1);
   });
 });

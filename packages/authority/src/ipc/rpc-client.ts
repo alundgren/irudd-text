@@ -100,16 +100,17 @@ export class AuthorityIpcClient {
   ): Promise<AuthorityResult<Method>> {
     const {
       safeToRepeat,
+      longestMs = REQUEST_TIMEOUT_MS,
       result,
     }: AuthorityCall<AuthorityParams<Method>, AuthorityResult<Method>> = AUTHORITY_API[method];
     const decodeResult = Schema.decodeUnknownSync(result);
     const hadExistingConnection = this.socket !== undefined && !this.socket.destroyed;
     try {
-      return decodeResult(await this.sendRequest(method, params, options?.signal));
+      return decodeResult(await this.sendRequest(method, params, longestMs, options?.signal));
     } catch (error) {
       if (hadExistingConnection && safeToRepeat && error instanceof AuthorityUnavailableError) {
         this.resetSocket();
-        return decodeResult(await this.sendRequest(method, params, options?.signal));
+        return decodeResult(await this.sendRequest(method, params, longestMs, options?.signal));
       }
       throw error;
     }
@@ -118,6 +119,7 @@ export class AuthorityIpcClient {
   private async sendRequest(
     method: AuthorityMethod,
     params: unknown,
+    longestMs: number,
     signal: AbortSignal | undefined,
   ): Promise<unknown> {
     if (signal?.aborted) {
@@ -150,7 +152,7 @@ export class AuthorityIpcClient {
     return new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => {
         abandon(new Error(`Authority RPC request timed out: ${method}`));
-      }, REQUEST_TIMEOUT_MS);
+      }, longestMs);
       this.pending.set(id, { resolve, reject, timer });
       socket.write(`${JSON.stringify({ kind: "request", id, method, params })}\n`);
     }).finally(() => {

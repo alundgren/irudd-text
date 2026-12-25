@@ -119,10 +119,14 @@ export {
   type WindowSettings,
 } from "./desk/desk-schemas.ts";
 export {
+  LooksAtWalkSchema,
   WindowActionSchema,
   type DrawerPage,
   type FinderPage,
+  type LookAtStep,
+  type LooksAtWalk,
   type PlaceInFileList,
+  type WalkToLookAt,
   type WindowAction,
   type WindowOutcome,
   type WindowRequest,

@@ -1,13 +1,13 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { Tool } from "effect/ai";
-import type { AuthorityIpcClient } from "@irudd-text/authority";
+import { LooksAtWalkSchema, type AuthorityIpcClient } from "@irudd-text/authority";
 import { introduceAgent } from "./desk-tools.ts";
 import { McpToolFailureSchema, toToolFailure } from "./tool-failure.ts";
 
 const WalkShowTool = Tool.make("walk_show", {
   description: [
-    "Explain code in steps the user goes through at their own pace: how something works, a whole repository, or a pull request. A walk is a JSON file whose name ends with .walk.json. Write it to disk, then show it with this tool. The step fills one half of the window, and the real file it is about stands in the other half, scrolled to its lines and lit. Change the file at any time, also with buffer_edit while the user watches: they stay at the same step, and parts of a drawing glide to their new places.",
+    "Explain code in steps the user goes through at their own pace: how something works, a whole repository, or a pull request. A walk is a JSON file whose name ends with .walk.json. Write it to disk, look at it yourself with walk_look until it is right, and only then show it with this tool, once. The step fills one half of the window, and the real file it is about stands in the other half, scrolled to its lines and lit. Change the file at any time, also with buffer_edit while the user watches: they stay at the same step, and parts of a drawing glide to their new places.",
     "The user goes back and forth, watches values, draws on the page and asks. marks_wait then tells the step they were at. The best answer is often a few new steps right after it.",
     '{"title", "root": folder that file paths start from, relative to the walk, "recorded": {"script", "commit"} only when the values come from a real run, "drawings": {name: {"width", "height", "boxes", "links"}}, "steps": [...]}',
     'A step: {"id": unique, "part": chapter name, "title": what happens here, in a short sentence, "words": Markdown, why and how in a few sentences, "code": {"file", "line", "endLine", "now": the one line it is about, "quote": the text of the lines from line, so they are found again after edits}, "draw": [drawings], "values": {name: any JSON}, "change": {"file", "before", "after"} as pieces of code, "pieces": [{"file", "line", "now", "quote"}] to show code from several places side by side on the page, "calls": [{"name", "file", "line"}] who called whom, outermost first, "small": true for a step only shown when the user asks for every step (not the first), "alone": true for a step without code that takes the whole window}',
@@ -30,7 +30,22 @@ const WalkShowTool = Tool.make("walk_show", {
   failure: McpToolFailureSchema,
 });
 
-export const WALK_TOOLS = [WalkShowTool] as const;
+const WalkLookTool = Tool.make("walk_look", {
+  description: [
+    "Look at a walk yourself before the user sees it. It is played in a hidden window of the same size as the user's, so nothing opens, moves or changes for them. Use it while you write a walk, and after each change, as often as you like.",
+    "Returns for each step the absolute path of a PNG file to open, which shows the step beside its code, and notes on what is wrong with it: text that does not fit in its box, boxes that cover each other, a file or quote that is not found, a step taller than the window. A step without notes can still look bad, so open the pictures too.",
+    "It reads what is saved on disk, not unsaved text in the editor. steps picks some of the steps by id; without it all are looked at. notLookedAt lists those there was no time for: ask for them in another call.",
+    "Fails with what is wrong in the file when it cannot be played. walk_show describes how to write one.",
+  ].join("\n"),
+  parameters: Schema.Struct({
+    filePath: Schema.String,
+    steps: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
+  success: LooksAtWalkSchema,
+  failure: McpToolFailureSchema,
+}).annotate(Tool.Readonly, true);
+
+export const WALK_TOOLS = [WalkShowTool, WalkLookTool] as const;
 
 async function showWalk(
   client: AuthorityIpcClient,
@@ -47,6 +62,22 @@ export function createWalkHandlers(client: AuthorityIpcClient) {
       introduceAgent(client).pipe(
         Effect.andThen(
           Effect.tryPromise({ try: () => showWalk(client, params), catch: toToolFailure }),
+        ),
+      ),
+
+    walk_look: ({
+      filePath,
+      steps,
+    }: {
+      readonly filePath: string;
+      readonly steps?: readonly string[];
+    }) =>
+      introduceAgent(client).pipe(
+        Effect.andThen(
+          Effect.tryPromise({
+            try: () => client.call("lookAtWalk", { path: filePath, steps }),
+            catch: toToolFailure,
+          }),
         ),
       ),
   };

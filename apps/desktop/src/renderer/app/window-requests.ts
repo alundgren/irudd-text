@@ -1,12 +1,12 @@
 import type { WindowAction, WindowOutcome, WindowRequest } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
-import { fileNameOf, hasNoText } from "../shared/file-names.ts";
+import type { PictureArea } from "../../ipc.contract.ts";
 import { boxAround, type TextGrid } from "../glass/mark-geometry.ts";
-import type { Walk } from "../walk/walk.ts";
-import { isWalk, possibleView } from "../shared/file-names.ts";
+import { fileNameOf, hasNoText, possibleView } from "../shared/file-names.ts";
 import { MOST_SHOWN, sheetAt, stashOf } from "../sheets/arrangement.ts";
 import { leaveCloseUp, showCloseUp } from "./close-up.ts";
 import type { DeskWindow } from "./desk-window.ts";
+import { lookAtWalk, runWalkAction } from "./walk-requests.ts";
 
 const LONGEST_WAIT_FOR_DRAWING_MS = 4_000;
 const NOT_DRAWING =
@@ -151,54 +151,6 @@ async function sendMarks(desk: DeskWindow, { message }: ActionOf<"send_marks">):
   }
 }
 
-async function requireWalk(desk: DeskWindow, uri: DocumentUri): Promise<Walk> {
-  if (!isWalk(uri)) {
-    throw new Error(`${uri} is not a walk. Walks are files whose name ends with .walk.json.`);
-  }
-  if (!desk.walks.readingOf(uri)) {
-    await desk.openUri(uri);
-    await desk.textReady(uri);
-  }
-  const reading = desk.walks.readingOf(uri);
-  if (!reading?.walk) {
-    throw new Error(
-      `The walk cannot be played: ${reading?.problems?.join("; ") ?? "it has no text"}`,
-    );
-  }
-  if (!desk.arrangement.get().shown.includes(uri) || desk.stage.isStashOpen) {
-    desk.goTo(uri);
-  }
-  if (sheetAt(desk.arrangement.get(), uri)?.view === "text") {
-    desk.changeView(uri, "preview");
-  }
-  return reading.walk;
-}
-
-async function walk(
-  desk: DeskWindow,
-  { uri, step, everyStep, watch, stopWatching }: ActionOf<"walk">,
-): Promise<void> {
-  const { steps } = await requireWalk(desk, uri);
-  const { walks } = desk;
-  if (step !== undefined) {
-    if (!steps.some(({ id }) => id === step)) {
-      const ids = steps.map(({ id }) => id).join(", ");
-      throw new Error(`The walk has no step "${step}". It has: ${ids}.`);
-    }
-    walks.go(uri, step);
-  }
-  if (everyStep !== undefined) {
-    walks.showSmall(uri, everyStep);
-  }
-  if (watch !== undefined) {
-    walks.watch(uri, watch);
-  }
-  if (stopWatching !== undefined) {
-    walks.stopWatching(uri, stopWatching);
-  }
-  await walks.showCode(uri);
-}
-
 type ActionRunners = {
   readonly [Kind in WindowAction["kind"]]: (
     desk: DeskWindow,
@@ -219,7 +171,7 @@ const RUNNERS: ActionRunners = {
   share_window: shareWindow,
   put_away: putAway,
   move_in_stash: moveInStash,
-  walk,
+  walk: runWalkAction,
   undo_arranging: (desk) => desk.undoArranging(),
   stash,
   close_up: (desk, { uri, zoom = 1, middle }) => {
@@ -279,12 +231,22 @@ function afterTooLongWithoutDrawing(): Promise<never> {
   });
 }
 
-async function takePicture(desk: DeskWindow): Promise<WindowOutcome> {
+async function takePicture(desk: DeskWindow, area: PictureArea): Promise<string> {
   await Promise.race([desk.stage.whenStill(), afterTooLongWithoutDrawing()]);
-  const [picturePath] = await desk.bridge.takePictures({
-    areas: [{ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }],
-  });
-  return { picturePath };
+  const [picturePath] = await desk.bridge.takePictures({ areas: [area] });
+  if (picturePath === undefined) {
+    throw new Error(NOT_DRAWING);
+  }
+  return picturePath;
+}
+
+function wholeWindow(): PictureArea {
+  return { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
+}
+
+function besideFileList(): PictureArea {
+  const desk = document.querySelector("[data-desk]")?.getBoundingClientRect();
+  return desk ? { x: desk.x, y: desk.y, width: desk.width, height: desk.height } : wholeWindow();
 }
 
 export async function runWindowRequest(
@@ -292,7 +254,10 @@ export async function runWindowRequest(
   request: WindowRequest,
 ): Promise<WindowOutcome> {
   if (request.kind === "take_picture") {
-    return takePicture(desk);
+    return { picturePath: await takePicture(desk, wholeWindow()) };
+  }
+  if (request.kind === "look_at_walk") {
+    return lookAtWalk(desk, request.walk, () => takePicture(desk, besideFileList()));
   }
   if (request.kind === "show_in_file_list") {
     await desk.showInFileList(request.place);

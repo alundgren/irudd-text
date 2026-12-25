@@ -401,10 +401,10 @@
       "words": "The authority is another program. It is reached through a pipe that only programs on this computer can open, never through the network.\n\nIn the app the window cannot open the pipe itself. The main process does it, and only for the calls on [this list](apps/desktop/src/ipc.contract.ts#L64-L72).",
       "code": {
         "file": "packages/authority/src/ipc/rpc-client.ts",
-        "line": 151,
-        "endLine": 157,
-        "now": 155,
-        "quote": "      const timer = setTimeout(() => {\n        abandon(new Error(`Authority RPC request timed out: ${method}`));\n      }, REQUEST_TIMEOUT_MS);\n      this.pending.set(id, { resolve, reject, timer });\n      socket.write(`${JSON.stringify({ kind: \"request\", id, method, params })}\\n`);\n    }).finally(() => {\n      signal?.removeEventListener(\"abort\", cancel);"
+        "line": 153,
+        "endLine": 159,
+        "now": 157,
+        "quote": "      const timer = setTimeout(() => {\n        abandon(new Error(`Authority RPC request timed out: ${method}`));\n      }, longestMs);\n      this.pending.set(id, { resolve, reject, timer });\n      socket.write(`${JSON.stringify({ kind: \"request\", id, method, params })}\\n`);\n    }).finally(() => {\n      signal?.removeEventListener(\"abort\", cancel);"
       },
       "draw": [
         {
@@ -1277,10 +1277,10 @@
       "small": true,
       "code": {
         "file": "packages/authority/src/ipc/rpc-client.ts",
-        "line": 151,
-        "endLine": 157,
-        "now": 155,
-        "quote": "      const timer = setTimeout(() => {\n        abandon(new Error(`Authority RPC request timed out: ${method}`));\n      }, REQUEST_TIMEOUT_MS);\n      this.pending.set(id, { resolve, reject, timer });\n      socket.write(`${JSON.stringify({ kind: \"request\", id, method, params })}\\n`);\n    }).finally(() => {\n      signal?.removeEventListener(\"abort\", cancel);"
+        "line": 153,
+        "endLine": 159,
+        "now": 157,
+        "quote": "      const timer = setTimeout(() => {\n        abandon(new Error(`Authority RPC request timed out: ${method}`));\n      }, longestMs);\n      this.pending.set(id, { resolve, reject, timer });\n      socket.write(`${JSON.stringify({ kind: \"request\", id, method, params })}\\n`);\n    }).finally(() => {\n      signal?.removeEventListener(\"abort\", cancel);"
       },
       "draw": [
         {

@@ -71,7 +71,8 @@ header. Both is one wide sheet, not two, so it moves and closes as one. Text is
 always editable. There is no separate mode for viewing.
 
 A walk explains code in steps and only has a preview. It is written by an agent,
-never by hand, so its text is not offered.
+never by hand, so its text is not offered. The agent checks its drafts where you
+do not see them, and what opens in your window is the finished walk.
 
 - **A close-up for looking.** A preview or picture can fill the window for a
   while, whatever view its file is in. The other files and the file list wait

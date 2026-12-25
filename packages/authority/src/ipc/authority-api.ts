@@ -13,12 +13,18 @@ import {
   ArrangementSchema,
   WindowSettingsSchema,
 } from "../desk/desk-schemas.ts";
-import { WindowActionSchema, WindowOutcomeSchema } from "../window/window-actions.ts";
+import {
+  LooksAtWalkSchema,
+  WindowActionSchema,
+  WindowOutcomeSchema,
+} from "../window/window-actions.ts";
+import { LONGEST_LOOK_AT_WALK_MS } from "../window/window-link.ts";
 
 export interface AuthorityCall<Params, Result> {
   readonly params: Schema.Decoder<Params>;
   readonly result: Schema.Decoder<Result>;
   readonly safeToRepeat?: boolean;
+  readonly longestMs?: number;
   readonly run: (
     authority: AuthorityService,
     params: Params,
@@ -237,6 +243,7 @@ export type FolderSearchMatch = FolderSearchResult["matches"][number];
 export type StructuredBufferEdit = typeof StructuredBufferEditSchema.Type;
 
 export const LONGEST_WAIT_MS = 8_000;
+const ROOM_FOR_LATE_ANSWER_MS = 2_000;
 
 const AUTHORITY_CALLS = {
   openFolder: defineCall({
@@ -290,6 +297,15 @@ const AUTHORITY_CALLS = {
     params: Schema.Struct({}),
     result: Schema.String,
     run: ({ window }) => window.takePicture(),
+  }),
+  lookAtWalk: defineCall({
+    params: Schema.Struct({
+      path: Schema.String,
+      steps: Schema.optional(Schema.Array(Schema.String)),
+    }),
+    result: LooksAtWalkSchema,
+    longestMs: LONGEST_LOOK_AT_WALK_MS + ROOM_FOR_LATE_ANSWER_MS,
+    run: ({ window }, { path, steps }) => window.lookAtWalk(path, steps),
   }),
   windowAnswered: defineCall({
     params: Schema.Struct({ requestId: Schema.String, outcome: WindowOutcomeSchema }),

@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 import { DocumentUriSchema, type AuthorityParams } from "@irudd-text/authority";
-import { dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
+import { dialog, shell, type BrowserWindow, type IpcMain, type IpcMainInvokeEvent } from "electron";
 import type { AuthorityHost } from "./authority-host.ts";
 import type { MarkPictures } from "./mark-pictures.ts";
 import type { PreviewFiles } from "./preview-protocol.ts";
@@ -14,6 +14,7 @@ import {
 } from "../ipc.contract.ts";
 
 export interface RegisterIpcHandlersOptions {
+  readonly ipc: Pick<IpcMain, "handle">;
   readonly host: AuthorityHost;
   readonly getMainWindow: () => BrowserWindow | undefined;
   readonly assertShellSender: (event: IpcMainInvokeEvent) => void;
@@ -39,7 +40,7 @@ const decodePictureParams = Schema.decodeUnknownSync(
 );
 
 export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
-  const { host, getMainWindow, assertShellSender, previews, pictures, agentSetup } = options;
+  const { ipc, host, getMainWindow, assertShellSender, previews, pictures, agentSetup } = options;
   const choosePath = async (kind: "openFile" | "openDirectory"): Promise<string | undefined> => {
     const windowRef = getMainWindow();
     const { canceled, filePaths } = windowRef
@@ -48,7 +49,7 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
     return canceled ? undefined : filePaths[0];
   };
   const handleFromShell = (channel: string, respond: (args: unknown[]) => unknown): void => {
-    ipcMain.handle(channel, (event, ...args: unknown[]) => {
+    ipc.handle(channel, (event, ...args: unknown[]) => {
       assertShellSender(event);
       return respond(args);
     });

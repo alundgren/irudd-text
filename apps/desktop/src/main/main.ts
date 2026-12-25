@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { Menu, app, shell, type BrowserWindow } from "electron";
+import { Menu, app, ipcMain, session, shell, type BrowserWindow } from "electron";
 import {
   SHELL_EVENT_CHANNELS,
   type MenuAction,
@@ -21,10 +21,12 @@ import {
 import { PreviewFiles, registerPreviewScheme } from "./preview-protocol.ts";
 import { runShortcutsPressedInPreviews } from "./preview-shortcuts.ts";
 import { installTextMenu } from "./text-menu.ts";
+import { WalkLooks } from "./walk-looks.ts";
 import {
-  createLockedMainWindow,
+  STARTING_WINDOW_SIZE,
+  allowOnlyWhatTheWindowNeeds,
+  createLockedWindow,
   createShellSenderGuard,
-  installDefaultSessionPermissions,
 } from "./window-security.ts";
 
 const APP_ROOT = path.resolve(import.meta.dirname, "../..");
@@ -36,6 +38,7 @@ const SHELL_URL = pathToFileURL(RENDERER_HTML_PATH).href;
 
 let mainWindow: BrowserWindow | undefined;
 let authorityHost: AuthorityHost | undefined;
+let walkLooks: WalkLooks | undefined;
 let quitting = false;
 
 function sendToRenderer<EventName extends ShellEventName>(
@@ -77,8 +80,8 @@ async function boot(): Promise<void> {
   });
 
   await app.whenReady();
-  installDefaultSessionPermissions(SHELL_URL);
-  await sendRequestsNowhere();
+  allowOnlyWhatTheWindowNeeds(session.defaultSession, SHELL_URL);
+  await sendRequestsNowhere(session.defaultSession);
   showIconInDock();
 
   const sendMenuAction = (action: MenuAction): void => {
@@ -89,7 +92,9 @@ async function boot(): Promise<void> {
     env: process.env,
     moveToTrash: (entryPath) => shell.trashItem(entryPath),
     onEvent: (event) => {
-      sendToRenderer("authorityEvent", event);
+      if (!walkLooks?.answers(event)) {
+        sendToRenderer("authorityEvent", event);
+      }
     },
     onUnexpectedExit: (code) => {
       sendToRenderer("authorityLost", `Authority process exited unexpectedly (code ${code}).`);
@@ -99,12 +104,22 @@ async function boot(): Promise<void> {
 
   await openFromEnvironment(host);
   const previews = new PreviewFiles(host);
-  previews.install();
+  previews.install(session.defaultSession);
+  const agentSetup = describeAgentSetup({ shimPath: AGENT_SHIM_PATH, env: process.env });
+  walkLooks = new WalkLooks({
+    host,
+    getMainWindow: () => mainWindow,
+    daemonEntryPath: DAEMON_ENTRY,
+    preloadPath: PRELOAD_PATH,
+    shellUrl: SHELL_URL,
+    agentSetup,
+  });
   registerIpcHandlers({
+    ipc: ipcMain,
     host,
     previews,
     pictures: new MarkPictures(host.endpoint.stateDir, () => mainWindow),
-    agentSetup: describeAgentSetup({ shimPath: AGENT_SHIM_PATH, env: process.env }),
+    agentSetup,
     getMainWindow: () => mainWindow,
     assertShellSender: createShellSenderGuard({
       shellUrl: SHELL_URL,
@@ -114,12 +129,15 @@ async function boot(): Promise<void> {
   const menuTemplate = buildApplicationMenuTemplate(sendMenuAction);
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate));
 
-  mainWindow = createLockedMainWindow({
+  mainWindow = createLockedWindow({
     preloadPath: PRELOAD_PATH,
     shellUrl: SHELL_URL,
-    headlessTest,
+    size: STARTING_WINDOW_SIZE,
+    isHidden: headlessTest,
+    session: session.defaultSession,
     onClosed: () => {
       mainWindow = undefined;
+      void walkLooks?.close();
     },
   });
   installTextMenu(mainWindow, sendMenuAction);
@@ -136,7 +154,8 @@ app.on("before-quit", (event) => {
   quitting = true;
   const host = authorityHost;
   authorityHost = undefined;
-  void host.shutdown().finally(() => {
+  const looksClosed = walkLooks?.close() ?? Promise.resolve();
+  void Promise.allSettled([looksClosed, host.shutdown()]).finally(() => {
     app.exit(0);
   });
 });

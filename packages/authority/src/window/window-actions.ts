@@ -107,8 +107,25 @@ const PlaceInFileListSchema = Schema.Struct({
   kind: Schema.Literals(["file", "open_folder", "closed_folder"]),
 });
 
+const WalkToLookAtSchema = Schema.Struct({
+  uri: DocumentUriSchema,
+  steps: Schema.optional(Schema.Array(Schema.String)),
+});
+
+export const LooksAtWalkSchema = Schema.Struct({
+  looks: Schema.Array(
+    Schema.Struct({
+      step: Schema.String,
+      picturePath: Schema.String,
+      notes: Schema.Array(Schema.String),
+    }),
+  ),
+  notLookedAt: Schema.Array(Schema.String),
+});
+
 const WindowRequestSchema = Schema.Union([
   WindowActionSchema,
+  Schema.Struct({ kind: Schema.Literal("look_at_walk"), walk: WalkToLookAtSchema }),
   Schema.Struct({ kind: Schema.Literal("show_in_file_list"), place: PlaceInFileListSchema }),
   Schema.Struct({ kind: Schema.Literal("take_picture") }),
 ]);
@@ -116,11 +133,15 @@ const WindowRequestSchema = Schema.Union([
 export const WindowOutcomeSchema = Schema.Struct({
   problem: Schema.optional(Schema.String),
   picturePath: Schema.optional(Schema.String),
+  looksAtWalk: Schema.optional(LooksAtWalkSchema),
 });
 
 export type DrawerPage = typeof DrawerPageSchema.Type;
 export type FinderPage = typeof FinderPageSchema.Type;
 export type PlaceInFileList = typeof PlaceInFileListSchema.Type;
+export type WalkToLookAt = typeof WalkToLookAtSchema.Type;
+export type LooksAtWalk = typeof LooksAtWalkSchema.Type;
+export type LookAtStep = LooksAtWalk["looks"][number];
 export type WindowAction = typeof WindowActionSchema.Type;
 export type WindowRequest = typeof WindowRequestSchema.Type;
 export type WindowOutcome = typeof WindowOutcomeSchema.Type;

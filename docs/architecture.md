@@ -89,5 +89,9 @@ because of a decision.
   its hidden files, and cannot reach the network. What a preview reports to the
   window is treated as untrusted input. Markdown is turned into elements, never
   into markup.
+- **Hidden windows are separate:** An agent checks a walk in a hidden window with
+  its own authority, state folder and session, all removed afterwards. It is
+  locked down like the visible one, and cannot change the user's files, marks or
+  arrangement. Only its pictures are kept, with the others.
 - **Leaving the app is asked first:** A link in a document or an answer shows
   its address and opens in the browser only after the user agrees.
