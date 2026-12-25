@@ -2,7 +2,11 @@ import type { ActorId, DocumentUri, FileMove, SelectionRange, TextChange } from 
 import type { DiskFiles, WatchFile } from "../fs/file-io.ts";
 import type { AgentPresence, Question, Scene } from "../desk/desk-schemas.ts";
 import type { WindowRequest } from "../window/window-actions.ts";
-import type { PersistedFolderRecord, RecoveryStatus } from "../ipc/authority-api.ts";
+import type {
+  BufferSnapshot,
+  PersistedFolderRecord,
+  RecoveryStatus,
+} from "../ipc/authority-api.ts";
 
 export type {
   BufferEditOutcome,
@@ -64,6 +68,7 @@ export type AuthorityEvent =
       readonly uri: DocumentUri;
       readonly line?: number | undefined;
       readonly column?: number | undefined;
+      readonly snapshot?: BufferSnapshot | undefined;
     }
   | {
       readonly kind: "entry_moved";

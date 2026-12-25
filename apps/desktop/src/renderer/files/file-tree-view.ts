@@ -67,6 +67,7 @@ export class FileTreeView {
   private anchor: ScrollAnchor | undefined;
   private stickyHeaders: readonly StickyHeader[] = [];
   private lastStickySignature = "";
+  private lastNativeTop = 0;
   private scrollPaintFrame: number | undefined;
   private shownRootPath: string | undefined;
   private isMovingFocus = false;
@@ -107,12 +108,23 @@ export class FileTreeView {
   setOpenFiles(openUris: ReadonlySet<DocumentUri>, activeUri: DocumentUri | undefined): void {
     this.openUris = openUris;
     this.activeUri = activeUri;
-    this.paint();
+    if (!this.isShown) {
+      return;
+    }
+    for (const rendered of this.renderedRows.values()) {
+      const { row } = rendered;
+      if (row.kind === "entry") {
+        rendered.setFileState(this.isActive(row), this.openUris.has(row.entry.uri));
+      }
+    }
   }
 
   showRow(rowIndex: number, alignment: ScrollAlignment = "nearest"): void {
+    const before = this.scrollSpace.contentTop;
     this.revealRow(rowIndex, alignment);
-    this.paint();
+    if (this.scrollSpace.contentTop !== before) {
+      this.paint();
+    }
   }
 
   placeAt(target: EventTarget): TreePlace | undefined {
@@ -136,6 +148,7 @@ export class FileTreeView {
       this.focused = undefined;
       this.anchor = undefined;
       this.lastStickySignature = "";
+      this.lastNativeTop = -1;
       this.scrollSpace.scrollTo(0);
     }
     if (!this.isShown) {
@@ -174,8 +187,12 @@ export class FileTreeView {
     this.container.addEventListener(
       "scroll",
       () => {
-        if (this.isShown && this.scrollSpace.followNativeScroll(this.container.scrollTop)) {
-          this.scheduleScrollPaint();
+        if (this.isShown) {
+          const top = this.container.scrollTop;
+          this.lastNativeTop = top;
+          if (this.scrollSpace.followNativeScroll(top)) {
+            this.scheduleScrollPaint();
+          }
         }
       },
       { signal },
@@ -315,12 +332,17 @@ export class FileTreeView {
 
   private syncNativeScroll(): void {
     const height = `${this.scrollSpace.nativeHeight}px`;
-    if (this.spacer.style.height !== height) {
+    const heightChanged = this.spacer.style.height !== height;
+    if (heightChanged) {
       this.spacer.style.height = height;
     }
-    if (this.container.scrollTop !== this.scrollSpace.nativeTop) {
-      this.container.scrollTop = this.scrollSpace.nativeTop;
-      this.scrollSpace.acceptRoundedNativeTop(this.container.scrollTop);
+    if (heightChanged || this.scrollSpace.nativeTop !== this.lastNativeTop) {
+      if (this.container.scrollTop !== this.scrollSpace.nativeTop) {
+        this.container.scrollTop = this.scrollSpace.nativeTop;
+      }
+      const appliedTop = this.container.scrollTop;
+      this.lastNativeTop = appliedTop;
+      this.scrollSpace.acceptRoundedNativeTop(appliedTop);
     }
   }
 

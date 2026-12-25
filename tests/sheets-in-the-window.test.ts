@@ -821,3 +821,63 @@ it.concurrent("unmounts offscreen stashed sheets and mounts lightweight preview 
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+it.concurrent("defers mounting the sheet menu until opened by right-click or keyboard and preserves all actions", async ({
+  expect,
+}) => {
+  await withFolderOpen(async (page) => {
+    const looking = sheetIn(page, "looking.txt");
+    await looking.locator(".irudd-editor-line-text").first().waitFor();
+    expect(await page.getByRole("menu").count()).toBe(0);
+
+    await looking.locator("header").click({ button: "right" });
+    const menu = page.getByRole("menu");
+    await menu.waitFor();
+    expect(await menu.getByRole("menuitem").allTextContents()).toEqual([
+      "Fill the window",
+      "Show on the left",
+      "Show on the right",
+      "Put in the stash",
+      "Close",
+      "Close the other saved files",
+    ]);
+
+    await page.keyboard.press("Escape");
+    await menu.waitFor({ state: "detached" });
+
+    await looking.locator("header").dispatchEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+    });
+    await menu.waitFor();
+    await menu.getByRole("menuitem", { name: "Put in the stash" }).click();
+    await menu.waitFor({ state: "detached" });
+    await expect.poll(() => inWindow(page)).toBe("");
+
+    await openStash(page);
+    await sheetIn(page, "looking.txt").locator("header").click({ button: "right" });
+    await menu.waitFor();
+    expect(await menu.getByRole("menuitem").allTextContents()).toEqual([
+      "Fill the window",
+      "Show on the left",
+      "Show on the right",
+      "Close",
+      "Close the other saved files",
+    ]);
+    await menu.getByRole("menuitem", { name: "Fill the window" }).click();
+    await expectStash(page, false);
+    await expect.poll(() => inWindow(page)).toBe("looking");
+
+    await putInStash(page, "other.txt", "third.txt");
+    await page.keyboard.press("Escape");
+    await expectStash(page, false);
+    const activeLooking = await openFromList(page, "looking.txt");
+    await activeLooking.locator("header").click({ button: "right" });
+    await menu.waitFor();
+    await menu.getByRole("menuitem", { name: "Close the other saved files" }).click();
+    await menu.waitFor({ state: "detached" });
+    await expect.poll(() => inWindow(page)).toBe("looking");
+    await page.getByRole("button", { name: "Stash 0" }).waitFor();
+  });
+});

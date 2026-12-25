@@ -41,10 +41,12 @@ function editorStateShowing(activeUri: DocumentUri): EditorStateSnapshot {
 }
 
 export interface WindowWithHandReleasedReplies {
+  readonly session: HeadlessWindow["session"];
   readonly start: () => Promise<void>;
   readonly startupFinished: () => Promise<void>;
   readonly requestedSnapshots: () => readonly DocumentUri[];
   readonly sendEvent: (event: AuthorityEvent) => Promise<void>;
+  readonly snapshotOf: (uri: DocumentUri, options?: SnapshotOptions) => BufferSnapshot;
   readonly replyWithEditorState: (activeUri: DocumentUri) => Promise<void>;
   readonly replyToSnapshotRequest: (
     requestNumber: number,
@@ -108,6 +110,7 @@ export function startWindowWithHandReleasedReplies(): WindowWithHandReleasedRepl
   };
 
   return {
+    session: window.session,
     start,
     startupFinished: async () => {
       await starting;
@@ -117,6 +120,7 @@ export function startWindowWithHandReleasedReplies(): WindowWithHandReleasedRepl
       sendEvent(event);
       await waitForPendingWork();
     },
+    snapshotOf,
     replyWithEditorState,
     replyToSnapshotRequest,
     failSnapshotRequest,

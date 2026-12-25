@@ -28,9 +28,12 @@ export function comparablePath(anyPath: string): string {
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
+export function canonicalPathToDocumentUri(canonicalPath: string): DocumentUri {
+  return pathToFileURL(canonicalPath).href as DocumentUri;
+}
+
 export function filePathToDocumentUri(filePath: string): DocumentUri {
-  const canonical = canonicalizeFilePath(filePath);
-  return pathToFileURL(canonical).href as DocumentUri;
+  return canonicalPathToDocumentUri(canonicalizeFilePath(filePath));
 }
 
 export function documentUriToFilePath(uri: DocumentUri): string | undefined {

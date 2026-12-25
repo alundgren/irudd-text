@@ -169,7 +169,8 @@ export class PooledLineRenderer {
     if (this.revealOnceSized) {
       this.ensureOffsetVisible(text, this.revealOnceSized.offset, this.revealOnceSized.align);
     }
-    const effectiveScrollTop = Math.max(0, this.host.scrollTop - this.spacer.offsetTop);
+    const spacerOffsetTop = this.spacer.offsetTop;
+    const effectiveScrollTop = Math.max(0, this.host.scrollTop - spacerOffsetTop);
     const range = computeVisibleLineRange({
       scrollTop: effectiveScrollTop,
       viewportHeight: this.host.clientHeight || this.lineHeight * 30,
@@ -198,7 +199,7 @@ export class PooledLineRenderer {
       found,
       syntax,
     });
-    this.markCurrentLine(text, selection, focused);
+    this.markCurrentLine(text, selection, focused, spacerOffsetTop);
     let measuredCaret = this.measureActiveCaret(text, selection, focused);
     if (this.revealPendingOffsetHorizontally(text, selection.head, measuredCaret)) {
       measuredCaret = this.measureActiveCaret(text, selection, focused);
@@ -432,7 +433,11 @@ export class PooledLineRenderer {
     }
     this.pendingHorizontalRevealOffset = undefined;
     const offset = Math.min(text.length, pendingOffset);
-    const row = this.activeByLine.get(text.lineAt(offset).number);
+    const lineInfo = text.lineAt(offset);
+    if (offset === lineInfo.from && this.host.scrollLeft === 0) {
+      return false;
+    }
+    const row = this.activeByLine.get(lineInfo.number);
     const caretRect =
       offset === selectionHead && measuredCaret !== undefined
         ? measuredCaret
@@ -457,7 +462,12 @@ export class PooledLineRenderer {
     return false;
   }
 
-  private markCurrentLine(text: Text, selection: SelectionRange, focused: boolean): void {
+  private markCurrentLine(
+    text: Text,
+    selection: SelectionRange,
+    focused: boolean,
+    spacerOffsetTop: number,
+  ): void {
     const isMarked = focused && selection.anchor === selection.head;
     const currentLine = isMarked ? text.lineAt(selection.head).number : undefined;
     const nextMarkedRow =
@@ -472,7 +482,7 @@ export class PooledLineRenderer {
       this.lastHostMarked = isMarked;
     }
     if (currentLine !== undefined) {
-      const top = this.spacer.offsetTop + (currentLine - 1) * this.lineHeight;
+      const top = spacerOffsetTop + (currentLine - 1) * this.lineHeight;
       if (top !== this.lastCurrentLineTop) {
         this.host.style.setProperty("--irudd-current-line-top", `${top}px`);
         this.lastCurrentLineTop = top;

@@ -1,13 +1,20 @@
 import type { SheetView } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
 import { Button } from "@ui-sdk/react/button";
-import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator } from "@ui-sdk/react/menu";
+import { Menu, MenuContent, MenuItem, MenuSeparator } from "@ui-sdk/react/menu";
 import {
   SegmentedControl,
   SegmentedControlIndicator,
   SegmentedControlItem,
 } from "@ui-sdk/react/segmented-control";
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { hasCloseUp } from "../app/close-up.ts";
 import { useDesk, useDeskState, useStage, useArrangement } from "../app/desk-context.ts";
 import { fileNameOf, folderPathOf, hasNoText, previewKindOf } from "../shared/file-names.ts";
@@ -99,15 +106,18 @@ function SheetHeader({
   );
 }
 
-function SheetMenu({
-  sheet,
-  children,
+type SheetMenuAnchor = HTMLElement | { readonly x: number; readonly y: number };
+
+function SheetMenuPopup({
+  uri,
+  anchor,
+  onClose,
 }: {
-  readonly sheet: Sheet;
-  readonly children: ReactNode;
+  readonly uri: DocumentUri;
+  readonly anchor: SheetMenuAnchor;
+  readonly onClose: () => void;
 }): ReactNode {
   const desk = useDesk();
-  const { uri } = sheet;
   const isShown = useArrangement(({ shown }) => shown.includes(uri));
   const actions: Readonly<Record<string, () => void>> = {
     away: () => desk.putAway(uri),
@@ -124,11 +134,16 @@ function SheetMenu({
     },
   };
   return (
-    <Menu onAction={(action) => actions[action]?.()}>
-      <MenuContextTrigger render={<div className="sheet-top" data-sheet-top />}>
-        {children}
-      </MenuContextTrigger>
-      <MenuContent className="menu">
+    <Menu
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+      onAction={(action) => actions[action]?.()}
+    >
+      <MenuContent className="menu" anchor={anchor} sideOffset={0}>
         <MenuItem value="full">Fill the window</MenuItem>
         <MenuItem value="left">Show on the left</MenuItem>
         <MenuItem value="right">Show on the right</MenuItem>
@@ -143,6 +158,38 @@ function SheetMenu({
         <MenuItem value="others">Close the other saved files</MenuItem>
       </MenuContent>
     </Menu>
+  );
+}
+
+function SheetMenu({
+  sheet,
+  children,
+}: {
+  readonly sheet: Sheet;
+  readonly children: ReactNode;
+}): ReactNode {
+  const [anchor, setAnchor] = useState<SheetMenuAnchor>();
+  const onContextMenu = (event: MouseEvent<HTMLDivElement>): void => {
+    event.preventDefault();
+    const pointer = (event.nativeEvent as Partial<PointerEvent>).pointerType;
+    const isKeyboard =
+      event.button !== 2 && !event.ctrlKey && pointer !== "touch" && pointer !== "pen";
+    const nextAnchor = isKeyboard
+      ? event.target instanceof HTMLElement
+        ? event.target
+        : event.currentTarget
+      : { x: event.clientX, y: event.clientY };
+    setAnchor(nextAnchor);
+  };
+  return (
+    <>
+      <div className="sheet-top" data-sheet-top onContextMenu={onContextMenu}>
+        {children}
+      </div>
+      {anchor !== undefined && (
+        <SheetMenuPopup uri={sheet.uri} anchor={anchor} onClose={() => setAnchor(undefined)} />
+      )}
+    </>
   );
 }
 

@@ -50,6 +50,8 @@ function noteForAnswer(
   };
 }
 
+const EMPTY_NOTES: readonly NoteToShow[] = [];
+
 function useNotes(uri: DocumentUri): readonly NoteToShow[] {
   const { glass } = useDesk();
   const questions = useGlass((state) => state.questions);
@@ -57,14 +59,16 @@ function useNotes(uri: DocumentUri): readonly NoteToShow[] {
   const isOpen = useGlass(() => glass.showsAnswersOn(uri));
   const isHidden = isSceneShown || !isOpen;
   return useMemo(() => {
-    const answers = questions.flatMap((question) =>
+    if (isHidden || questions.length === 0) {
+      return EMPTY_NOTES;
+    }
+    return questions.flatMap((question) =>
       question.answers.flatMap((answer) => {
         const note = noteForAnswer(uri, question, answer);
         const wipe = (): void => glass.wipeAnswer(question.questionId, answer.answerId);
         return note ? [{ ...note, wipe }] : [];
       }),
     );
-    return isHidden ? [] : answers;
   }, [glass, isHidden, questions, uri]);
 }
 
@@ -119,21 +123,30 @@ export function useNoteLinks(): PageLinks {
   );
 }
 
-export function SceneNote({ uri }: { readonly uri: DocumentUri }): ReactNode {
+function SceneNoteContent({ words }: { readonly words: string }): ReactNode {
   const links = useNoteLinks();
-  const words = useDeskState(
-    (state) => state.shownScene?.sheets.find((sheet) => sheet.place.uri === uri)?.note,
-  );
-  return words === undefined ? null : (
+  return (
     <div className="scene-note" role="note">
       <MarkdownPage markdown={words} links={links} />
     </div>
   );
 }
 
-export function Notes({ uri }: { readonly uri: DocumentUri }): ReactNode {
+export function SceneNote({ uri }: { readonly uri: DocumentUri }): ReactNode {
+  const words = useDeskState(
+    (state) => state.shownScene?.sheets.find((sheet) => sheet.place.uri === uri)?.note,
+  );
+  return words === undefined ? null : <SceneNoteContent words={words} />;
+}
+
+function NotesOverlay({
+  uri,
+  notes,
+}: {
+  readonly uri: DocumentUri;
+  readonly notes: readonly NoteToShow[];
+}): ReactNode {
   const desk = useDesk();
-  const notes = useNotes(uri);
   const view = useArrangement((arrangement) => sheetAt(arrangement, uri)?.view);
   const elements = useRef(new Map<string, HTMLElement>());
   const leaders = useRef(new Map<string, SVGPathElement>());
@@ -201,9 +214,6 @@ export function Notes({ uri }: { readonly uri: DocumentUri }): ReactNode {
 
   const links = useNoteLinks();
 
-  if (notes.length === 0) {
-    return null;
-  }
   const register = <E extends Element>(map: Map<string, E>, key: string) => {
     return (element: E | null): void => {
       if (element) {
@@ -249,4 +259,9 @@ export function Notes({ uri }: { readonly uri: DocumentUri }): ReactNode {
       </div>
     </>
   );
+}
+
+export function Notes({ uri }: { readonly uri: DocumentUri }): ReactNode {
+  const notes = useNotes(uri);
+  return notes.length === 0 ? null : <NotesOverlay uri={uri} notes={notes} />;
 }

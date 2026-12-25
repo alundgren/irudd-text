@@ -155,4 +155,45 @@ describe("window replies that arrive after newer events", () => {
 
     expect(window.selection()).toEqual({ anchor: 0, head: 0 });
   });
+
+  it("mounts immediately from an inline snapshot on active_buffer_changed without requesting getBufferSnapshot", async () => {
+    const window = startWindowWithHandReleasedReplies();
+    await window.startShowingFileA();
+
+    await window.sendEvent({
+      kind: "active_buffer_changed",
+      uri: FILE_B,
+      snapshot: window.snapshotOf(FILE_B, { content: "inline text\n", rev: 0 }),
+    });
+
+    expect(window.requestedSnapshots()).toEqual([FILE_A]);
+    expect(window.status().uri).toBe(FILE_B);
+    expect(window.editorText()).toBe("inline text\n");
+  });
+
+  it("replays concurrent edits and drops a pending snapshot if the buffer closes before load", async () => {
+    const window = startWindowWithHandReleasedReplies();
+    await window.startShowingFileA();
+
+    window.session.acceptSnapshot(FILE_B, window.snapshotOf(FILE_B, { content: "one\n", rev: 0 }));
+    await window.sendEvent(COMMIT_OF_X_TO_FILE_B);
+    await window.session.mountBuffer(FILE_B);
+
+    expect(window.requestedSnapshots()).toEqual([FILE_A]);
+    expect(window.editorText()).toBe("Xone\n");
+    expect(window.status().dirty).toBe(true);
+
+    await window.sendEvent({ kind: "buffer_closed", uri: FILE_B });
+    window.session.acceptSnapshot(
+      FILE_B,
+      window.snapshotOf(FILE_B, { content: "stale\n", rev: 0 }),
+    );
+    await window.sendEvent({ kind: "buffer_closed", uri: FILE_B });
+    const loading = window.session.mountBuffer(FILE_B);
+    await window.replyToSnapshotRequest(2, { content: "fresh\n", rev: 0 });
+    await loading;
+
+    expect(window.requestedSnapshots()).toEqual([FILE_A, FILE_B]);
+    expect(window.editorText()).toBe("fresh\n");
+  });
 });

@@ -47,6 +47,12 @@ export class EditorSurface {
   private focused = false;
   private rafId: number | undefined;
   private pendingForceSync = false;
+  private batchDepth = 0;
+  private batchedRender:
+    | { forceEditContextSync: boolean; reportViewportNow: boolean; keepBlink: boolean }
+    | undefined;
+  private batchedViewportOnly = false;
+  private pendingScrollLeft: number | undefined;
   private viewportTimer: ReturnType<typeof setTimeout> | undefined;
   private lastReportedSelection: SelectionRange | undefined;
   private readonly cleanups: Array<() => void> = [];
@@ -129,7 +135,44 @@ export class EditorSurface {
   }
 
   reportViewport(): void {
+    if (this.batchDepth > 0) {
+      if (this.batchedRender) {
+        this.batchedRender.reportViewportNow = true;
+      } else {
+        this.batchedViewportOnly = true;
+      }
+      return;
+    }
     this.scheduleViewportReport(true);
+  }
+
+  batch(work: () => void): void {
+    this.batchDepth++;
+    try {
+      work();
+    } finally {
+      this.batchDepth--;
+      if (this.batchDepth === 0) {
+        const pending = this.batchedRender;
+        const viewportOnly = this.batchedViewportOnly;
+        const scrollLeft = this.pendingScrollLeft;
+        this.batchedRender = undefined;
+        this.batchedViewportOnly = false;
+        this.pendingScrollLeft = undefined;
+        if (pending) {
+          const reportNow = pending.reportViewportNow || viewportOnly;
+          if (scrollLeft !== undefined) {
+            this.renderAndSync(pending.forceEditContextSync, false, pending.keepBlink);
+            this.host.scrollLeft = scrollLeft;
+            this.renderAndSync(false, reportNow, pending.keepBlink);
+          } else {
+            this.renderAndSync(pending.forceEditContextSync, reportNow, pending.keepBlink);
+          }
+        } else if (viewportOnly) {
+          this.scheduleViewportReport(true);
+        }
+      }
+    }
   }
 
   receiveCommit(commit: IncomingCommit): void {
@@ -187,6 +230,11 @@ export class EditorSurface {
     this.renderer.prepareHeight(this.controller.text);
     this.host.scrollTop = top;
     if (left === 0) {
+      this.renderAndSync(true, true);
+      return;
+    }
+    if (this.batchDepth > 0) {
+      this.pendingScrollLeft = left;
       this.renderAndSync(true, true);
       return;
     }
@@ -417,6 +465,16 @@ export class EditorSurface {
     reportViewportNow: boolean,
     keepBlink = false,
   ): void {
+    if (this.batchDepth > 0) {
+      if (this.batchedRender) {
+        this.batchedRender.forceEditContextSync ||= forceEditContextSync;
+        this.batchedRender.reportViewportNow ||= reportViewportNow;
+        this.batchedRender.keepBlink &&= keepBlink;
+      } else {
+        this.batchedRender = { forceEditContextSync, reportViewportNow, keepBlink };
+      }
+      return;
+    }
     this.renderer.render({
       text: this.controller.text,
       selection: this.controller.selection,
