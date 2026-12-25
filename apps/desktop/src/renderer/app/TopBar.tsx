@@ -5,7 +5,7 @@ import {
   SegmentedControlIndicator,
   SegmentedControlItem,
 } from "@ui-sdk/react/segmented-control";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { lastNameIn } from "../shared/file-names.ts";
 import { describeAgents } from "../glass/agent-status.ts";
 import type { Tool } from "../glass/glass.ts";
@@ -100,6 +100,11 @@ function StashButton(): ReactNode {
   const isOpen = useStage((view) => view.isStashOpen);
   const hasSheets = useArrangement(({ sheets }) => sheets.length > 0);
   const count = useArrangement((arrangement) => stashOf(arrangement).length);
+  const isReady = useDeskState((state) => state.isReady);
+  const [counted, setCounted] = useState({ count, isNews: false });
+  if (counted.count !== count) {
+    setCounted({ count, isNews: isReady });
+  }
   if (!hasSheets && !isOpen) {
     return null;
   }
@@ -111,7 +116,7 @@ function StashButton(): ReactNode {
       onClick={() => (isOpen ? desk.leaveStash() : desk.openStash())}
     >
       Stash{" "}
-      <span key={count} className="stash-count">
+      <span key={count} className="stash-count" data-news={counted.isNews || undefined}>
         {count}
       </span>
     </Button>
