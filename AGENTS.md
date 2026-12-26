@@ -7,13 +7,29 @@ prerequisites.
 
 - [docs/architecture.md](docs/architecture.md) — read before changing layer
   boundaries, concurrency, persistence, or agent/preview isolation
-- [docs/design/journeys.md](docs/design/journeys.md) — read before scoping UI
-  features or changing user-facing workflows
-- [docs/design/shell.md](docs/design/shell.md) — read before changing how the
-  window looks or behaves
 
 Add a local `AGENTS.md` inside a package only when it has rules that differ from
 this file.
+
+## UI work
+
+| Task                                                                 | Read                                                                                                            |
+| :------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------- |
+| Deciding scope, what goes on a screen or in the top bar, what to cut | [docs/design/journeys.md](docs/design/journeys.md)                                                              |
+| Building or styling anything people see, or writing UI copy          | [docs/design/system.md](docs/design/system.md)                                                                  |
+| Changing one area                                                    | [docs/design/system.md](docs/design/system.md) and that area's file in [docs/design/areas/](docs/design/areas/) |
+| Reviewing a UI change                                                | [docs/design/review.md](docs/design/review.md)                                                                  |
+| Changing the design guidance itself                                  | [docs/design/index.md](docs/design/index.md)                                                                    |
+
+Don't add or change a decision in `docs/design/` in the same change as the code
+it covers without the owner's explicit approval
+([the decision rule](docs/design/index.md#the-decision-rule)). If the code needs
+a decision changed, leave the decision and flag the conflict.
+
+After a UI change, run `vp run ready`, look at the change with
+`vp run look --check` in a large and a small window, then get one review from a
+subagent or new session given only the diff and `docs/design/review.md`. If you
+can't, say so in the change description.
 
 ## Working principles
 
