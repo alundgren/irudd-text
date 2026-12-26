@@ -127,7 +127,7 @@ function preparePen(
   resolution: number,
   scrolledLeft: number,
 ): Pen | undefined {
-  const context = canvas.getContext("2d", { willReadFrequently: true });
+  const context = canvas.getContext("2d");
   if (!context) {
     return undefined;
   }

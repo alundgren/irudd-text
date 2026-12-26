@@ -142,16 +142,16 @@ export class StandingSheet {
     const turn = `translateX(${middle}px) rotate(${now.tilt}deg) translateX(${-middle}px)`;
     const scale = zoom === 1 ? "" : ` scale(${zoom})`;
     style.transform = `translate(${x}px, ${y}px)${now.tilt === 0 ? "" : ` ${turn}`}${scale}`;
-    const isSameSize =
+    const isSameBox =
       isLaidOutAsBefore &&
-      (["zoom", "whole", "paper", "notes", "height"] as const).every(
-        (key) => drawn.now[key] === now[key],
-      );
-    if (!isSameSize) {
+      (["whole", "paper", "notes", "height"] as const).every((key) => drawn.now[key] === now[key]);
+    if (!isSameBox) {
       style.width = `${paper}px`;
       style.height = `${now.height}px`;
       style.setProperty("--notes-now", `${now.notes}px`);
       style.setProperty("--beyond-paper", `${now.whole - paper}px`);
+    }
+    if (!isSameBox || drawn.now.zoom !== now.zoom) {
       this.keepHeaderReadable(now);
     }
   }
@@ -190,10 +190,22 @@ export class StandingSheet {
     const { top, header, below } = parts;
     const room = HEADER_HEIGHT / laidOutZoom;
     const isChangingSize = zoom !== laidOutZoom;
-    top.style.height = `${room}px`;
-    below.style.flex = textHeight === undefined ? "" : "none";
-    below.style.height = textHeight === undefined ? "" : `${textHeight - room}px`;
-    below.style.minHeight = isChangingSize && textHeight === undefined ? `${height}px` : "";
+    const topHeight = `${room}px`;
+    if (top.style.height !== topHeight) {
+      top.style.height = topHeight;
+    }
+    const flex = textHeight === undefined ? "" : "none";
+    if (below.style.flex !== flex) {
+      below.style.flex = flex;
+    }
+    const belowHeight = textHeight === undefined ? "" : `${textHeight - room}px`;
+    if (below.style.height !== belowHeight) {
+      below.style.height = belowHeight;
+    }
+    const minHeight = isChangingSize && textHeight === undefined ? `${height}px` : "";
+    if (below.style.minHeight !== minHeight) {
+      below.style.minHeight = minHeight;
+    }
     below.style.transform = isChangingSize ? `translateY(${HEADER_HEIGHT / zoom - room}px)` : "";
     header.style.width = `${paper * zoom}px`;
     header.style.transform = zoom === 1 ? "" : `scale(${1 / zoom})`;

@@ -285,12 +285,33 @@ export class Stage {
     this.wake();
   }
 
+  closeStashNow(): void {
+    this.putBack();
+    if (this.isStashOpen) {
+      this.options.onStashLeft();
+    }
+    this.followArrangement();
+    if (!this.isStashOpen) {
+      return;
+    }
+    this.isChanging = true;
+    const nextRange = this.opening.value > 0 ? this.visibleStashRangeNow() : undefined;
+    const leavingUris = [...this.leaving.keys()];
+    this.view.patch({ isStashOpen: false, visibleStashRange: nextRange, leavingUris });
+  }
+
+  becomeShownTextNow(): void {
+    for (const uri of this.arrangement.shown) {
+      this.becomeTextNow(uri);
+    }
+  }
+
   showWindow(uri: DocumentUri): void {
     if (this.closeUpUri !== uri) {
       this.leaveCloseUp();
     }
     this.leaveStash();
-    this.becomeTextNow(uri);
+    this.becomeShownTextNow();
   }
 
   scrollStash(distance: number): void {
@@ -553,11 +574,18 @@ export class Stage {
     const standing = this.standing.get(uri);
     const frame = this.frame();
     const zoom = this.zoomToLayOutAt(uri, frame);
-    if (standing?.isPicture && zoom !== undefined && !this.isPictureNow(uri)) {
-      const stanceGoal = this.goalFor(uri, frame);
-      if (stanceGoal) {
-        this.syncCompactStance(uri, standing, stanceGoal, frame);
+    if (!standing || zoom === undefined || this.isPictureNow(uri)) {
+      return;
+    }
+    const stanceGoal = this.goalFor(uri, frame);
+    if (stanceGoal) {
+      this.syncCompactStance(uri, standing, stanceGoal, frame);
+      if (this.shouldSnapLayoutSize(standing, stanceGoal)) {
+        standing.layOutAs(this.snapLayoutSize(standing.now!, stanceGoal));
       }
+    }
+    const needsDraw = standing.isPicture || !standing.isDrawnAs(zoom, false);
+    if (needsDraw) {
       standing.laidOutZoom = zoom;
       standing.isPicture = false;
       standing.heightInPlace = stanceGoal?.height;
@@ -661,7 +689,7 @@ export class Stage {
       return;
     }
     const { now } = standing;
-    const zoom = this.layOutStashNow().card.width / now.whole;
+    const zoom = Math.min(1, this.layOutStashNow().card.width / (now.whole || PAGE_WIDTH));
     const left = now.left + (now.whole * (now.zoom - zoom)) / 2;
     const top = -now.height * zoom - CLEAR_OF_WINDOW;
     this.leaving.set(uri, { ...now, left, top, zoom, tilt: 0 });
@@ -831,6 +859,8 @@ export class Stage {
       this.startSheet(uri, standing, goal, frame);
     } else if (standing.isCompact !== isCompact) {
       this.syncCompactStance(uri, standing, goal, frame);
+    } else if (this.shouldSnapLayoutSize(standing, goal)) {
+      standing.layOutAs(this.snapLayoutSize(standing.now, goal));
     }
     if (this.sharing || seconds === undefined) {
       standing.jumpTo(goal);
@@ -974,6 +1004,33 @@ export class Stage {
     if (zoom !== undefined) {
       standing.laidOutZoom = zoom;
     }
+  }
+
+  private shouldSnapLayoutSize(standing: StandingSheet, goal: Stance): boolean {
+    const { now } = standing;
+    return (
+      !standing.isCompact &&
+      now !== undefined &&
+      goal.zoom === 1 &&
+      now.zoom < 1 &&
+      (now.whole !== goal.whole || now.paper !== goal.paper || now.notes !== goal.notes)
+    );
+  }
+
+  private snapLayoutSize(now: Stance, goal: Stance): Stance {
+    const targetPaper = goal.paper || PAGE_WIDTH;
+    const visualPaper = now.paper * now.zoom;
+    const zoom = Math.min(1, visualPaper / targetPaper);
+    return {
+      whole: goal.whole,
+      paper: goal.paper,
+      notes: goal.notes,
+      left: now.left,
+      top: now.top,
+      height: (now.height * now.zoom) / zoom,
+      zoom,
+      tilt: now.tilt,
+    };
   }
 
   private convertStance(

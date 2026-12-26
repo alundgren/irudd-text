@@ -174,7 +174,10 @@ export class EditContextBinding {
   }
 
   private syncBounds(): void {
-    if (!this.editContext) {
+    if (
+      !this.editContext ||
+      (typeof document !== "undefined" && document.activeElement !== this.host)
+    ) {
       return;
     }
     const controlBounds = this.boundsHost.getBoundingClientRect();

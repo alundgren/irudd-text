@@ -407,7 +407,7 @@ export class EditorSurface {
       typeof ResizeObserver === "function"
         ? new ResizeObserver(() => {
             this.renderer.invalidateGeometry();
-            this.scheduleRender(false);
+            this.scheduleRender(false, true, true);
           })
         : undefined;
     resizeObserver?.observe(this.host);

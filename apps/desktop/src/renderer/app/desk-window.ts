@@ -880,22 +880,26 @@ export class DeskWindow {
     );
   };
 
-  private rearrange(change: Change): void {
+  private rearrange(change: Change, closeStash = false): void {
     const before = this.arrangement.get();
     const { sheets, shown, share } = change.arrangement;
     if (sheets !== before.sheets || shown !== before.shown || share !== before.share) {
       this.earlier = [...this.earlier, before].slice(-MOST_STEPS_BACK);
     }
-    this.apply(change);
+    this.apply(change, closeStash);
   }
 
-  private apply({ arrangement: wanted, closed }: Change): void {
-    const arrangement = this.stage.isStashOpen ? wanted : fillWithLone(wanted);
-    if (arrangement !== this.arrangement.get()) {
+  private apply({ arrangement: wanted, closed }: Change, closeStash = false): void {
+    const arrangement = !closeStash && this.stage.isStashOpen ? wanted : fillWithLone(wanted);
+    const shouldCloseStash = closeStash && this.stage.isStashOpen;
+    if (arrangement !== this.arrangement.get() || shouldCloseStash) {
       this.stage.leaveCloseUpUnlessShownIn(arrangement);
       flushSync(() => {
         this.arrangement.set(arrangement);
         this.stage.followArrangement();
+        if (shouldCloseStash) {
+          this.stage.closeStashNow();
+        }
       });
       this.stage.relayout();
     }
@@ -943,20 +947,27 @@ export class DeskWindow {
     const before = this.arrangement.get();
     const known = sheetAt(before, uri);
     const sheet = known ?? { uri, view: firstViewOf(uri), stashed: false };
-    this.rearrange(
+    const change =
       target.kind === "window"
         ? showIn(before, sheet, target.at, this.mustKeep)
-        : { arrangement: putInStash(before, sheet, target.before), closed: [] },
-    );
-    if (target.kind === "window" && isFull(this.arrangement.get())) {
-      this.stage.showWindow(uri);
-    }
-    if (known) {
-      if (this.notLoadedYet.has(uri)) {
-        void this.loadStashed(uri);
+        : { arrangement: putInStash(before, sheet, target.before), closed: [] };
+    const shouldShowWindow = target.kind === "window" && isFull(change.arrangement);
+    this.surfaces.batchAttach(() => {
+      if (shouldShowWindow && this.stage.view.get().closeUp?.uri !== uri) {
+        this.stage.leaveCloseUp();
       }
-      this.followWindow();
-    } else {
+      this.rearrange(change, shouldShowWindow);
+      if (shouldShowWindow) {
+        this.stage.becomeShownTextNow();
+      }
+      if (known) {
+        if (this.notLoadedYet.has(uri)) {
+          void this.loadStashed(uri);
+        }
+        this.followWindow();
+      }
+    });
+    if (!known) {
       void this.loadDropped(uri);
     }
   }
