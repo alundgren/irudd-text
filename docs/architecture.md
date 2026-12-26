@@ -51,9 +51,9 @@ state, layouts, and caches survive path changes.
   read the file earlier never overwrites what a later read found, and never
   touches a buffer that was closed and reopened since.
 - **Batched recovery edits:** Incremental typing edits are queued in the
-  authority and flushed to SQLite WAL in short batches (~100 ms, and
+  authority and flushed to SQLite WAL in short batches (~500 ms, and
   synchronously on any save, read, delete, move, or shutdown), trading at most
-  the last 100 ms on an abrupt authority process kill for much lower disk I/O.
+  the last 500 ms on an abrupt authority process kill for much lower disk I/O.
 
 ### Agents
 

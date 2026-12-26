@@ -12,7 +12,7 @@ import {
 import type { StateDatabase } from "./state-database.ts";
 
 const MAX_EDITS_BEFORE_MERGE = 5_000;
-const RECOVERY_FLUSH_DELAY_MS = 100;
+const RECOVERY_FLUSH_DELAY_MS = 500;
 const MAX_PENDING_EDITS = 64;
 
 export interface UnsavedRecord {
