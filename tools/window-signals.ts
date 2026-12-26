@@ -60,6 +60,15 @@ export async function swipe(page: Page, deltaY: number): Promise<void> {
   await turnWheel(page, deltaY);
 }
 
+export function waitForNextPaint(page: Page): Promise<void> {
+  return page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }),
+  );
+}
+
 export async function resizeWindow(
   app: ElectronApplication,
   page: Page,
@@ -72,4 +81,6 @@ export async function resizeWindow(
   await page.waitForFunction(hasSize, size, { timeout: RESIZE_LIMIT_MS }).catch(() => {
     throw new Error(`The window cannot be ${size.width}x${size.height}. 480x360 is the smallest.`);
   });
+  await waitForNextPaint(page);
+  await whenStill(page);
 }

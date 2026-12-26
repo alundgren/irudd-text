@@ -20,6 +20,8 @@ interface ScanLimits {
   readonly smallestTarget: number;
   readonly nearlySolid: number;
   readonly mainButton: string;
+  readonly mainButtonPlace: string;
+  readonly mayCover: string;
   readonly parkedOutside: string;
 }
 
@@ -27,8 +29,10 @@ const LIMITS: ScanLimits = {
   smallestText: 12,
   smallestTarget: 24,
   nearlySolid: 0.9,
-  mainButton: ".key.go",
-  parkedOutside: ".window-bar, .stash-edge",
+  mainButton: ".key.go:not(.agent-button)",
+  mainButtonPlace: ".composer, .reply, .notice, .question, .sheet-question, .drawer",
+  mayCover: "[role=menu], .notice, [role=separator], .composer, .reply, .note, .stash-bar",
+  parkedOutside: ".window-bar:not([data-shown]), .stash-edge:not([data-shown])",
 };
 
 function scanPage(limits: ScanLimits): Finding[] {
@@ -113,8 +117,16 @@ function scanPage(limits: ScanLimits): Finding[] {
     bottom = Math.min(bottom, innerHeight);
     return right - left > 1 && bottom - top > 1 ? { left, top, right, bottom } : undefined;
   };
-  const elementAtMiddle = ({ left, top, right, bottom }: Rect): Element | null =>
-    document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+  const pointsIn = ({ left, top, right, bottom }: Rect): readonly (readonly [number, number])[] => {
+    const [x, y] = [(left + right) / 2, (top + bottom) / 2];
+    return [
+      [x, y],
+      [left + 3, y],
+      [right - 3, y],
+      [x, top + 3],
+      [x, bottom - 3],
+    ];
+  };
   const belongTogether = (one: Element, other: Element): boolean =>
     one.contains(other) || other.contains(one);
 
@@ -124,10 +136,17 @@ function scanPage(limits: ScanLimits): Finding[] {
 
   const reachesOutside = (element: Element, axis: "x" | "y"): number => {
     const room = element.getBoundingClientRect();
-    const past = [...element.children]
-      .filter((child) => !isLeftOut(child))
-      .map((child) => child.getBoundingClientRect())
-      .map((inner) => (axis === "x" ? inner.right - room.right : inner.bottom - room.bottom));
+    const parts = [...element.childNodes].flatMap((child) => {
+      if (child instanceof Element) {
+        return isLeftOut(child) ? [] : [child.getBoundingClientRect()];
+      }
+      const words = document.createRange();
+      words.selectNodeContents(child);
+      return child.textContent?.trim() ? [words.getBoundingClientRect()] : [];
+    });
+    const past = parts.map((inner) =>
+      axis === "x" ? inner.right - room.right : inner.bottom - room.bottom,
+    );
     return Math.round(Math.max(0, ...past));
   };
   const cutOff = elements.flatMap((element) => {
@@ -155,10 +174,15 @@ function scanPage(limits: ScanLimits): Finding[] {
     add(true, "page-too-wide", "the page", `${scrollWidth - clientWidth}px wider than the window`);
   }
 
-  const mainButtons = elements.filter((element) => element.matches(limits.mainButton));
-  if (mainButtons.length > 1) {
-    add(true, "several-main-buttons", mainButtons.map(describe).join("; "), "only one can be gold");
-  }
+  const mainButtons = Map.groupBy(
+    elements.filter((element) => element.matches(limits.mainButton)),
+    (button) => button.closest(limits.mainButtonPlace),
+  );
+  [...mainButtons.values()]
+    .filter((buttons) => buttons.length > 1)
+    .forEach((buttons) =>
+      add(true, "several-main-buttons", buttons.map(describe).join("; "), "only one can be gold"),
+    );
 
   const canScrollIntoView = (control: Element): boolean => {
     const whole = control.getBoundingClientRect();
@@ -202,14 +226,17 @@ function scanPage(limits: ScanLimits): Finding[] {
     if (!isWhole && !isInScroller(control)) {
       add(true, "cut-off-control", describe(control), "only a part of it is in view");
     }
-    const onTop = elementAtMiddle(inView);
     const labels = [...((control as HTMLInputElement).labels ?? [])];
-    if (
-      onTop &&
-      !onTop.closest("[role=menu]") &&
-      ![control, ...labels].some((each) => belongTogether(each, onTop))
-    ) {
-      add(true, "covered-control", describe(control), `under ${describe(onTop)}`);
+    const cover = pointsIn(inView)
+      .map(([x, y]) => document.elementFromPoint(x, y))
+      .find(
+        (onTop) =>
+          onTop &&
+          !onTop.closest(limits.mayCover) &&
+          ![control, ...labels].some((each) => belongTogether(each, onTop)),
+      );
+    if (cover) {
+      add(true, "covered-control", describe(control), `under ${describe(cover)}`);
     }
   };
   elements.filter((element) => element.matches(CONTROLS)).forEach(checkControl);
@@ -239,8 +266,8 @@ function scanPage(limits: ScanLimits): Finding[] {
   }
   const hidesWhatIsBelow = (element: Element): boolean => {
     const { backgroundColor, backgroundImage } = styleOf(element);
-    const alpha = /[,/] ([\d.]+)\)$/.exec(backgroundColor)?.[1];
-    const isSolid = !backgroundColor.startsWith("rgba") || Number(alpha) > limits.nearlySolid;
+    const alpha = /(?:^rgba.*,|\/) ([\d.]+)\)$/.exec(backgroundColor)?.[1] ?? "1";
+    const isSolid = Number(alpha) > limits.nearlySolid;
     return backgroundImage.includes("gradient") || isSolid;
   };
   lines.forEach((one, index) => {

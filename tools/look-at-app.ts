@@ -6,7 +6,7 @@ import type { Page } from "@playwright/test";
 import { checkPage, describeFindings, watchPageErrors } from "./check-page.ts";
 import { READY_WINDOW_SELECTOR, launchHiddenDesktopApp } from "./hidden-desktop-app.ts";
 import { LOOK_USAGE, parseLookOptions, type LookStep } from "./look-at-app-options.ts";
-import { resizeWindow, whenStill } from "./window-signals.ts";
+import { resizeWindow, waitForNextPaint, whenStill } from "./window-signals.ts";
 
 const DRAG_STEPS = 12;
 
@@ -34,15 +34,6 @@ async function runStep(page: Page, step: LookStep): Promise<void> {
   } else {
     await page.waitForTimeout(step.milliseconds);
   }
-}
-
-function waitForNextPaint(page: Page): Promise<void> {
-  return page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      }),
-  );
 }
 
 async function copyIntoScratchFolder(sourcePath: string, scratchFolder: string): Promise<string> {
