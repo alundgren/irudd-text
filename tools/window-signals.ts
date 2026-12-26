@@ -1,6 +1,12 @@
-import type { Page } from "@playwright/test";
+import type { ElectronApplication, Page } from "@playwright/test";
 
 const SWIPES_ARE_APART_MS = 500;
+const RESIZE_LIMIT_MS = 5_000;
+
+export interface WindowSize {
+  readonly width: number;
+  readonly height: number;
+}
 
 export async function whenStill(page: Page): Promise<void> {
   await page.waitForFunction(() => {
@@ -52,4 +58,18 @@ export async function turnWheel(page: Page, deltaY: number): Promise<void> {
 export async function swipe(page: Page, deltaY: number): Promise<void> {
   await page.waitForTimeout(SWIPES_ARE_APART_MS);
   await turnWheel(page, deltaY);
+}
+
+export async function resizeWindow(
+  app: ElectronApplication,
+  page: Page,
+  size: WindowSize,
+): Promise<void> {
+  const window = await app.browserWindow(page);
+  await window.evaluate((shown, { width, height }) => shown.setContentSize(width, height), size);
+  const hasSize = ({ width, height }: WindowSize): boolean =>
+    innerWidth === width && innerHeight === height;
+  await page.waitForFunction(hasSize, size, { timeout: RESIZE_LIMIT_MS }).catch(() => {
+    throw new Error(`The window cannot be ${size.width}x${size.height}. 480x360 is the smallest.`);
+  });
 }

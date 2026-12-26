@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import type { WindowSize } from "./window-signals.ts";
 
 export type LookStep =
   | { readonly kind: "click"; readonly x: number; readonly y: number }
@@ -19,6 +20,8 @@ export interface LookOptions {
   readonly openFilePath: string | undefined;
   readonly openFolderPath: string | undefined;
   readonly picturePath: string | undefined;
+  readonly size: WindowSize | undefined;
+  readonly checksPage: boolean;
   readonly steps: readonly LookStep[];
 }
 
@@ -30,6 +33,11 @@ Usage: vp run look [options]
   --folder <dir>   Open this folder. It is not copied, so a save changes it.
   --out <png>      Where to save the picture. Defaults to a new file in the
                    system temp folder. The path is printed when done.
+  --size <w>x<h>   Make the window this big first, for example 480x600.
+  --check          Also look for mistakes a program can measure: content that is
+                   cut off, controls you cannot reach, words on top of each
+                   other, two gold buttons at once, and errors in the console.
+                   Fails when it finds one. "note" lines never fail.
   --help           Show this text.
 
 Steps run in the order given, before the picture is taken:
@@ -44,6 +52,7 @@ Steps run in the order given, before the picture is taken:
 
 Example:
   vp run look --open README.md --click 200,90 --type hello --out look.png
+  vp run look --open README.md --size 480x600 --check
 
 The window stays hidden, so nothing appears on screen. The picture shows the
 page only. It cannot show the native menu bar, and keys are sent to the page
@@ -53,6 +62,7 @@ directly, so it does not prove that a real key press reaches the app.
 const MAX_WAIT_MILLISECONDS = 10_000;
 const CLICK_POINT_PATTERN = /^(\d+),(\d+)$/;
 const DRAG_PATTERN = /^\d+,\d+,\d+,\d+$/;
+const SIZE_PATTERN = /^([1-9]\d*)x([1-9]\d*)$/;
 const WHOLE_NUMBER_PATTERN = /^\d+$/;
 
 function parseClick(value: string): LookStep {
@@ -83,6 +93,14 @@ function parseWait(value: string): LookStep {
   return { kind: "wait", milliseconds };
 }
 
+function parseSize(value: string): WindowSize {
+  const match = SIZE_PATTERN.exec(value);
+  if (!match) {
+    throw new Error(`--size needs <width>x<height>, for example 480x600. Got "${value}".`);
+  }
+  return { width: Number(match[1]), height: Number(match[2]) };
+}
+
 const STEP_PARSERS: Readonly<Record<string, (value: string) => LookStep>> = {
   click: parseClick,
   choose: (name) => ({ kind: "choose", name }),
@@ -100,6 +118,8 @@ export function parseLookOptions(commandLineArguments: readonly string[]): LookO
       open: { type: "string" },
       folder: { type: "string" },
       out: { type: "string" },
+      size: { type: "string" },
+      check: { type: "boolean", default: false },
       click: { type: "string", multiple: true },
       choose: { type: "string", multiple: true },
       drag: { type: "string", multiple: true },
@@ -128,6 +148,8 @@ export function parseLookOptions(commandLineArguments: readonly string[]): LookO
     openFilePath: values.open,
     openFolderPath: values.folder,
     picturePath: values.out,
+    size: values.size === undefined ? undefined : parseSize(values.size),
+    checksPage: values.check,
     steps,
   };
 }

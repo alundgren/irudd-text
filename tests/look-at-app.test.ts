@@ -33,6 +33,8 @@ describe("look at app options", () => {
       openFilePath: "notes.txt",
       openFolderPath: undefined,
       picturePath: "look.png",
+      size: undefined,
+      checksPage: false,
       steps: [],
     });
   });
@@ -54,6 +56,8 @@ describe("look at app options", () => {
       openFilePath: undefined,
       openFolderPath: undefined,
       picturePath: undefined,
+      size: undefined,
+      checksPage: false,
       steps: [],
     });
   });
@@ -66,6 +70,15 @@ describe("look at app options", () => {
   it("rejects a wait that is not a bounded whole number", () => {
     expect(() => parseLookOptions(["--wait", "soon"])).toThrow("--wait needs whole milliseconds");
     expect(() => parseLookOptions(["--wait", "60000"])).toThrow("--wait needs whole milliseconds");
+  });
+
+  it("reads the window size and whether to check the page", () => {
+    const options = parseLookOptions(["--size", "480x600", "--check"]);
+
+    expect(options.size).toEqual({ width: 480, height: 600 });
+    expect(options.checksPage).toBe(true);
+    expect(() => parseLookOptions(["--size", "480"])).toThrow("--size needs <width>x<height>");
+    expect(() => parseLookOptions(["--size", "0x600"])).toThrow("--size needs <width>x<height>");
   });
 
   it("rejects options it does not know", () => {
