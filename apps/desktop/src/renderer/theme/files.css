@@ -1,9 +1,12 @@
 .files-panel {
+  --room-for-a-sheet: 280px;
   position: relative;
   flex: none;
-  max-width: 70vw;
+  max-width: min(70vw, calc(100vw - var(--room-for-a-sheet)));
   background: var(--list);
-  border-right: 1px solid rgb(0 0 0 / 0.45);
+  box-shadow:
+    inset -1px 0 0 var(--edge),
+    2px 0 8px rgb(15 20 30 / 0.26);
   color: var(--list-ink);
   z-index: 4;
 }
@@ -21,21 +24,17 @@
   z-index: 1;
 }
 
-.files-edge:is(:hover, :active, :focus-visible) {
+.files-edge:is(:hover, :active) {
   background: linear-gradient(var(--chosen), var(--chosen)) center / 3px 100% no-repeat;
-}
-
-.files-panel :focus-visible {
-  outline-offset: -2px;
-}
-
-.files-panel .files-edge:focus-visible {
-  outline: none;
 }
 
 .tree-area,
 .tree-place {
   height: 100%;
+}
+
+.tree-area {
+  container-type: inline-size;
 }
 
 .tree-place {
@@ -60,7 +59,8 @@
   position: absolute;
   left: 0;
   right: 0;
-  background: var(--list);
+  border-radius: 0;
+  background: var(--list) border-box;
 }
 
 .tree-sticky .tree-row:last-child {
@@ -83,17 +83,26 @@
 .tree-row {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   height: 27px;
   padding-right: 10px;
+  border: 0 solid transparent;
+  border-width: 0 6px;
+  border-radius: 13px / 7px;
+  background-clip: padding-box;
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
 }
 
-.tree-row:hover,
+.tree-row:hover {
+  background-color: rgb(45 35 20 / 0.08);
+}
+
 .tree-sticky .tree-row:hover {
-  background: color-mix(in srgb, #000 7%, var(--list));
+  background:
+    linear-gradient(rgb(45 35 20 / 0.08) 0 0) padding-box,
+    var(--list) border-box;
 }
 
 .tree-row.is-parked {
@@ -119,7 +128,7 @@
 }
 
 .tree-row-error {
-  color: var(--agent);
+  color: var(--danger);
 }
 
 .tree-glyph {
@@ -149,22 +158,26 @@
   font-weight: 640;
 }
 
-.tree-row.is-open .tree-glyph::before {
-  width: 7px;
-  height: 9px;
-  border-radius: 1.5px;
-  background: var(--chosen);
-  content: "";
-}
-
 .tree-row.is-active,
 .tree-row.is-active:hover {
-  background: var(--chosen);
+  background-color: var(--chosen);
   color: #fff;
 }
 
-.tree-row.is-active .tree-glyph::before {
-  background: #fff;
+.tree-row .icon {
+  width: 15px;
+  height: 15px;
+  opacity: 0.7;
+}
+
+.tree-row.is-active .icon {
+  opacity: 1;
+}
+
+@container (width < 190px) {
+  .tree-row .icon {
+    display: none;
+  }
 }
 
 .tree-label {

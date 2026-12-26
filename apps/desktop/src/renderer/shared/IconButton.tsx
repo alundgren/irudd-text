@@ -6,14 +6,22 @@ export interface IconButtonProps {
   readonly icon: IconName;
   readonly name: string;
   readonly hint?: string | undefined;
+  readonly isSmall?: boolean;
   readonly className?: string | undefined;
   readonly onPress: () => void;
 }
 
-export function IconButton({ icon, name, hint, className, onPress }: IconButtonProps): ReactNode {
+export function IconButton({
+  icon,
+  name,
+  hint,
+  isSmall = false,
+  className = "",
+  onPress,
+}: IconButtonProps): ReactNode {
   return (
     <Button
-      className={className ?? "key icon-key"}
+      className={`key icon-key ${isSmall ? "small-key" : ""} ${className}`.trim()}
       aria-label={name}
       title={hint === undefined ? name : `${name}  ${hint}`}
       onClick={onPress}

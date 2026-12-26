@@ -7,9 +7,9 @@ export interface SpringFeel {
   readonly drag: number;
 }
 
-export const SLIDING: SpringFeel = { pull: 320, drag: 24 };
+export const SLIDING: SpringFeel = { pull: 300, drag: 32 };
 const EASING_RATE = 18;
-export const HAND_RATE = 34;
+export const HAND_RATE = 30;
 
 export interface Moving {
   value: number;

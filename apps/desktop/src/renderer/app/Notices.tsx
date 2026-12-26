@@ -26,7 +26,7 @@ function Notice({
     >
       {children}
       {onHide && (
-        <button type="button" className="plain-icon" aria-label="Hide" onClick={onHide}>
+        <button type="button" className="key icon-key small-key" aria-label="Hide" onClick={onHide}>
           <Icon name="close" />
         </button>
       )}

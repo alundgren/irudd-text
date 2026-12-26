@@ -1,10 +1,11 @@
+import { ICONS, type IconName } from "../shared/icons.ts";
 import { createRowLabel } from "./row-label.ts";
 import type { EntryRow, FileTreeRow, NoticeRow } from "./tree-rows.ts";
 
 export const TREE_ROW_HEIGHT_PX = 27;
 
 const INDENT_STEP_PX = 14;
-const BASE_PADDING_PX = 8;
+const BASE_PADDING_PX = 4;
 
 export interface RowAppearance {
   readonly active: boolean;
@@ -21,6 +22,26 @@ function createGlyph(): HTMLSpanElement {
   return glyph;
 }
 
+const SVG = "http://www.w3.org/2000/svg";
+
+function drawIcon(name: IconName): SVGSVGElement {
+  const { frame, path } = ICONS[name];
+  const icon = document.createElementNS(SVG, "svg");
+  icon.setAttribute("class", "icon");
+  icon.setAttribute("viewBox", frame);
+  icon.setAttribute("aria-hidden", "true");
+  icon.appendChild(document.createElementNS(SVG, "path")).setAttribute("d", path);
+  return icon;
+}
+
+const drawnIcons = new Map<IconName, SVGSVGElement>();
+
+function createIcon(name: IconName): Node {
+  const drawn = drawnIcons.get(name) ?? drawIcon(name);
+  drawnIcons.set(name, drawn);
+  return drawn.cloneNode(true);
+}
+
 function createSymlinkBadge(): HTMLSpanElement {
   const badge = document.createElement("span");
   badge.className = "tree-symlink";
@@ -29,8 +50,9 @@ function createSymlinkBadge(): HTMLSpanElement {
   return badge;
 }
 
-function createEntryContents(row: EntryRow): readonly HTMLElement[] {
-  const contents = [createGlyph(), createRowLabel(row)];
+function createEntryContents(row: EntryRow): readonly Node[] {
+  const icon = createIcon(row.entry.kind === "directory" ? "folder" : "file");
+  const contents = [createGlyph(), icon, createRowLabel(row)];
   return row.entry.isSymlink ? [...contents, createSymlinkBadge()] : contents;
 }
 

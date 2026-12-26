@@ -167,7 +167,7 @@ describe("things that move", () => {
     return Infinity;
   }
 
-  it("lets a dropped sheet swing a little past its place and settle within a second", () => {
+  it("settles a dropped sheet within a second, without swinging past its place", () => {
     const moving: Moving = { value: 300, speed: 0 };
     let furthestPast = 0;
 
@@ -178,8 +178,7 @@ describe("things that move", () => {
     });
 
     expect(moving.value).toBe(0);
-    expect(furthestPast).toBeLessThan(-1);
-    expect(furthestPast).toBeGreaterThan(-60);
+    expect(furthestPast).toBeGreaterThan(-1);
     expect(seconds).toBeLessThan(1);
   });
 });

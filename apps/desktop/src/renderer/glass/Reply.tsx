@@ -33,7 +33,10 @@ export function Reply(): ReactNode {
           ))}
       </div>
       <div className="composer-actions">
-        <Button className="quiet" onClick={() => desk.glass.wipeQuestion(question.questionId)}>
+        <Button
+          className="key small-key"
+          onClick={() => desk.glass.wipeQuestion(question.questionId)}
+        >
           Wipe
         </Button>
         <Button className="key" onClick={close}>

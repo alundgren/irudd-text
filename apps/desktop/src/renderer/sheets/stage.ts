@@ -65,7 +65,7 @@ const SHEETS_REDRAWN_PER_FRAME = 2;
 const NEARLY_OPEN = 0.001;
 const CLEAR_OF_WINDOW = 30;
 const LEAVING_OFFSCREEN_MARGIN = 20;
-const LEAVING_RATE = 8;
+const LEAVING_RATE = 13;
 const PULL_THAT_SHRINKS_AWAY = 1_300;
 
 export interface StageView {

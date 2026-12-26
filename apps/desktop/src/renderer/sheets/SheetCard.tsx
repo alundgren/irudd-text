@@ -84,7 +84,8 @@ function SheetHeader({
         <IconButton
           icon="close"
           name={`Close ${name}`}
-          className="plain-icon sheet-close"
+          isSmall
+          className="sheet-close"
           onPress={() => desk.requestClose(uri)}
         />
       </div>

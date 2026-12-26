@@ -38,7 +38,7 @@ function MarkWords({ mark, isSent }: { readonly mark: Mark; readonly isSent: boo
   const wipe = (
     <button
       type="button"
-      className="mark-wipe"
+      className="key icon-key small-key mark-wipe"
       aria-label={`Wipe mark ${mark.number}`}
       onClick={() => glass.wipeMark(mark.markId)}
     >

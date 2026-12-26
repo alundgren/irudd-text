@@ -197,7 +197,7 @@ export function NotesOverlay({
               <AnswerPicture svg={note.picture} />
               <button
                 type="button"
-                className="mark-wipe"
+                className="key icon-key small-key mark-wipe"
                 aria-label="Wipe this answer"
                 onClick={note.wipe}
               >
