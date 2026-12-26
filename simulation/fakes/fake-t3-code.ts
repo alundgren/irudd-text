@@ -12,12 +12,15 @@ export interface FakeT3Code {
   readonly messages: () => Promise<readonly MessageInChat[]>;
   readonly failWith: (problem: string | undefined) => Promise<void>;
   readonly answerAfter: (delayMs: number) => Promise<void>;
+  readonly finishedRuns: () => Promise<number>;
+  readonly isRunning: () => Promise<boolean>;
 }
 
 const PROGRAM = `
 import fs from "node:fs";
 const folder = import.meta.dirname;
 const [, action, threadId] = process.argv.slice(2);
+fs.appendFileSync(folder + "/runs.txt", process.pid + "\\n");
 if (fs.existsSync(folder + "/delay.txt")) {
   const delayMs = Number(fs.readFileSync(folder + "/delay.txt", "utf8"));
   await new Promise((resolve) => setTimeout(resolve, delayMs));
@@ -34,6 +37,15 @@ if (action === "show") {
 }
 `;
 
+function hasEnded(processId: number): boolean {
+  try {
+    process.kill(processId, 0);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 export async function installFakeT3Code(root: string): Promise<FakeT3Code> {
   const folder = path.join(root, "fake t3");
   const program = path.join(folder, "t3.mjs");
@@ -48,8 +60,14 @@ export async function installFakeT3Code(root: string): Promise<FakeT3Code> {
       : `#!/bin/sh\nexec "${process.execPath}" "${program}" "$@"\n`,
     { mode: 0o755 },
   );
+  const runs = async (): Promise<readonly number[]> => {
+    const lines = await fs.readFile(path.join(folder, "runs.txt"), "utf8").catch(() => "");
+    return lines.split("\n").filter(Boolean).map(Number);
+  };
   return {
     chat: (threadId) => ({ threadId, cliPath }),
+    finishedRuns: async () => (await runs()).filter(hasEnded).length,
+    isRunning: async () => !(await runs()).every(hasEnded),
     messages: async () => {
       const lines = await fs.readFile(path.join(folder, "messages.jsonl"), "utf8").catch(() => "");
       return lines

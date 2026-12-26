@@ -23,6 +23,7 @@ import {
   callTool,
   createInMemoryStdioMcpClient,
 } from "../simulation/fakes/in-memory-mcp-client.ts";
+import { changeUntilSeen } from "../simulation/fakes/outside-changes.ts";
 
 let root: string;
 let stateDir: string;
@@ -145,8 +146,10 @@ describe("unsaved work after a restart", () => {
       expect(await authority.saveBuffer(uri)).toMatchObject({ saved: true });
       expect(await fs.readFile(filePath, "utf8")).toBe("abcon disk\n");
 
-      await fs.writeFile(filePath, "changed outside\n", "utf8");
-      await expect.poll(() => authority.getBufferSnapshot(uri)?.content).toBe("changed outside\n");
+      await changeUntilSeen(
+        () => fs.writeFile(filePath, "changed outside\n", "utf8"),
+        () => authority.getBufferSnapshot(uri)?.content === "changed outside\n",
+      );
     });
     await withAuthority(async (authority) => {
       expect(authority.listUnsavedWork()).toEqual([]);
@@ -189,8 +192,10 @@ describe("unsaved work after a restart", () => {
       expect(await authority.saveBuffer(uri)).toMatchObject({ saved: false, conflict: true });
       await authority.resolveDiskConflict(uri, "reload_disk");
 
-      await fs.writeFile(filePath, "changed outside\n", "utf8");
-      await expect.poll(() => authority.getBufferSnapshot(uri)?.content).toBe("changed outside\n");
+      await changeUntilSeen(
+        () => fs.writeFile(filePath, "changed outside\n", "utf8"),
+        () => authority.getBufferSnapshot(uri)?.content === "changed outside\n",
+      );
     });
   });
 

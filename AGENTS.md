@@ -29,6 +29,10 @@ tradeoff and confirm first.
 - **Test observable behavior.** Favor integration and end-to-end tests through
   public contracts, backed by unit and differential tests for self-contained
   logic.
+- **Fix a flaky test for good, or delete it.** This applies to every test that
+  flakes, including one your change didn't touch. Make it wait for a definite
+  signal, so the flake can't happen again. A rerun, a longer wait or a higher
+  time limit is not a fix. If no such signal exists, delete the test.
 - **Verify OS-facing changes on both target platforms:** process and window
   lifecycle, native APIs, file paths and watching, keyboard shortcuts, and text
   input (IME, AltGr, dead keys).

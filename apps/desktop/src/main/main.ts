@@ -9,7 +9,7 @@ import {
   type ShellEventPayloads,
 } from "../ipc.contract.ts";
 import { describeAgentSetup } from "./agent-setup.ts";
-import { showIconInDock } from "./app-icon.ts";
+import { showIconInDock, stayOutOfDock } from "./app-icon.ts";
 import { buildApplicationMenuTemplate } from "./application-menu.ts";
 import { startAuthorityHost, type AuthorityHost } from "./authority-host.ts";
 import {
@@ -168,6 +168,9 @@ async function readManagedInstallation(headlessTest: boolean): Promise<Installat
 
 async function boot(): Promise<void> {
   const headlessTest = process.env["IRUDD_HEADLESS_TEST"] === "1";
+  if (headlessTest) {
+    stayOutOfDock();
+  }
   if (!headlessTest && !app.requestSingleInstanceLock()) {
     app.quit();
     return;
@@ -257,7 +260,9 @@ async function boot(): Promise<void> {
   if (lastCanSendMarks !== undefined) {
     markMenus.setShown(lastCanSendMarks);
   }
-  showIconInDock();
+  if (!headlessTest) {
+    showIconInDock();
+  }
   Menu.setApplicationMenu(applicationMenu);
   await Promise.all([authority, windowLoaded]);
 

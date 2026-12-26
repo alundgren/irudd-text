@@ -95,20 +95,20 @@ describe("an agent using the window", () => {
     const fileList = async () => (await ask("editor_state"))["fileList"];
     const two = path.join(root, "two");
     const nothingOpen = { isShown: true, openFolders: [] };
-    expect(await fileList()).toEqual(nothingOpen);
+    await expect.poll(fileList).toEqual(nothingOpen);
 
     await ask("window_act", {
       action: { kind: "change_settings", settings: { filesOpen: false } },
     });
     await ask("editor_open", { folderPath: two });
-    expect(await fileList()).toEqual({ isShown: false, openFolders: [] });
+    await expect.poll(fileList).toEqual({ isShown: false, openFolders: [] });
     expect(await ask("file_list_show", { path: two })).toEqual(nothingOpen);
     await inFileList("other").waitFor();
 
     const other = path.join(two, "other");
     const otherOpen = { isShown: true, openFolders: ["other"] };
     expect(await ask("file_list_show", { path: other })).toEqual(otherOpen);
-    expect(await fileList()).toEqual(otherOpen);
+    await expect.poll(fileList).toEqual(otherOpen);
     await inFileList("third.txt").waitFor();
     expect(await ask("file_list_show", { path: other, isOpen: false })).toEqual(nothingOpen);
     await inFileList("third.txt").waitFor({ state: "detached" });
@@ -142,19 +142,19 @@ describe("an agent using the window", () => {
     };
 
     await expect.poll(arrangement).toMatchObject({ shown: [third.uri] });
-    expect(await stashed()).toEqual([first.uri]);
+    await expect.poll(stashed).toEqual([first.uri]);
     await act({ kind: "show", uri: first.uri, at: "left" });
     await act({ kind: "share_window", leftPart: 0.7 });
-    expect(await arrangement()).toMatchObject({ shown: [first.uri, third.uri], share: 0.7 });
+    await expect.poll(arrangement).toMatchObject({ shown: [first.uri, third.uri], share: 0.7 });
     await act({ kind: "put_away", uri: third.uri });
-    expect(await arrangement()).toMatchObject({ shown: [first.uri] });
-    expect(await stashed()).toEqual([third.uri]);
+    await expect.poll(arrangement).toMatchObject({ shown: [first.uri] });
+    await expect.poll(stashed).toEqual([third.uri]);
     await act({ kind: "put_away", uri: first.uri });
-    expect(await stashed()).toEqual([first.uri, third.uri]);
+    await expect.poll(stashed).toEqual([first.uri, third.uri]);
     await act({ kind: "move_in_stash", uri: third.uri, after: null });
-    expect(await stashed()).toEqual([third.uri, first.uri]);
+    await expect.poll(stashed).toEqual([third.uri, first.uri]);
     await act({ kind: "undo_arranging" });
-    expect(await stashed()).toEqual([first.uri, third.uri]);
+    await expect.poll(stashed).toEqual([first.uri, third.uri]);
 
     await act({ kind: "select", uri: first.uri, line: 2, column: 2, endLine: 2, endColumn: 4 });
     await expect
@@ -165,14 +165,12 @@ describe("an agent using the window", () => {
     await act({ kind: "find", uri: first.uri, text: null });
 
     await act({ kind: "mark", uri: first.uri, line: 2, words: "Why beta?" });
-    const marked = await ask("editor_state");
-    expect(marked["unsentMarks"]).toMatchObject([{ uri: first.uri, words: "Why beta?" }]);
-    expect(marked["folder"]).toMatchObject({ rootPath: path.dirname(one) });
+    const unsentMarks = async () => (await ask("editor_state"))["unsentMarks"];
+    await expect.poll(unsentMarks).toMatchObject([{ uri: first.uri, words: "Why beta?" }]);
+    expect((await ask("editor_state"))["folder"]).toMatchObject({ rootPath: path.dirname(one) });
 
     await act({ kind: "put_away", uri: first.uri });
-    expect((await ask("editor_state"))["unsentMarks"]).toMatchObject([
-      { uri: first.uri, words: "Why beta?" },
-    ]);
+    await expect.poll(unsentMarks).toMatchObject([{ uri: first.uri, words: "Why beta?" }]);
     await act({ kind: "show", uri: first.uri });
     await sheet("first.txt").getByRole("button", { name: "Why beta?" }).waitFor();
 
@@ -194,7 +192,9 @@ describe("an agent using the window", () => {
     await page.getByRole("dialog", { name: "Drawer" }).waitFor();
     await act({ kind: "drawer", page: null });
     await act({ kind: "change_settings", settings: { textSize: 99 } });
-    expect((await ask("editor_state"))["settings"]).toMatchObject({ textSize: 24 });
+    await expect
+      .poll(async () => (await ask("editor_state"))["settings"])
+      .toMatchObject({ textSize: 24 });
 
     const made = (await ask("buffer_new", { text: "draft" })) as { uri: string };
     const refusal = await callTool(mcp, "window_act", { action: { kind: "close", uri: made.uri } });
@@ -207,7 +207,7 @@ describe("an agent using the window", () => {
     })) as { uri: string };
     await act({ kind: "close", uri: saved.uri });
     await act({ kind: "close", uri: first.uri });
-    expect(await stashed()).toEqual([third.uri]);
+    await expect.poll(stashed).toEqual([third.uri]);
   });
 
   it("sees a picture as a picture, and keeps the search in a file that gets a new name", async () => {
@@ -221,11 +221,11 @@ describe("an agent using the window", () => {
     await ask("window_act", { action: { kind: "find", uri: file.uri, text: "beta" } });
     await ask("entry_rename", { path: first, name: "renamed.txt" });
     const search = sheet("renamed.txt").getByRole("textbox", { name: "Find in this file" });
-    expect(await search.inputValue()).toBe("beta");
+    await expect.poll(() => search.inputValue()).toBe("beta");
     await ask("window_act", { action: { kind: "close", uri: file.uri } });
     await ask("editor_open", { filePath: path.join(root, "one", "renamed.txt") });
     await sheet("renamed.txt").waitFor();
-    expect(await search.count()).toBe(0);
+    await expect.poll(() => search.count()).toBe(0);
   });
 
   it("looks at a picture in close-up, and moves the message box off what it covers", async () => {

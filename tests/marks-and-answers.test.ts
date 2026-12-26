@@ -23,7 +23,7 @@ import {
 
 const CHAT = "thread:delegated-task:command%3Amcp%3Ac38527c2:1";
 const AGENT_ID = `t3:${CHAT}`;
-const T3_GIVES_UP_AFTER_MS = 8_000;
+const LONG_AFTER_IT_GAVE_UP_MS = 60_000;
 const FILE_TEXT = "alpha\nbeta\ngamma\ndelta\n";
 
 let root: string;
@@ -279,8 +279,9 @@ describe("sending marks to an agent", () => {
     await untilReachable();
     await stopAuthority();
     await t3.failWith("The thread was not found.");
+    const runsBefore = await t3.finishedRuns();
     await startAuthority();
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await expect.poll(t3.finishedRuns).toBeGreaterThan(runsBefore);
     expect(await knownAgents()).toEqual([]);
   });
 
@@ -291,9 +292,9 @@ describe("sending marks to an agent", () => {
   });
 
   it("never delivers marks after saying that they were not sent", async () => {
-    await t3.answerAfter(T3_GIVES_UP_AFTER_MS + 1_500);
+    await t3.answerAfter(LONG_AFTER_IT_GAVE_UP_MS);
     await expect(ask([await boxAround("beta")])).rejects.toThrow("did not answer in time");
-    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    await expect.poll(t3.isRunning).toBe(false);
     expect(await t3.messages()).toEqual([]);
     expect(await currentQuestions()).toEqual([]);
   }, 20_000);

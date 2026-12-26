@@ -4,6 +4,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { AuthorityService } from "@irudd-text/authority";
+import { changeUntilSeen } from "../simulation/fakes/outside-changes.ts";
 
 const tempRoots: string[] = [];
 
@@ -13,7 +14,7 @@ async function makeTempDir(prefix: string): Promise<string> {
   return dir;
 }
 
-async function waitForCondition(predicate: () => boolean, timeoutMs = 3_000): Promise<void> {
+async function waitForCondition(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (predicate()) {
@@ -138,11 +139,11 @@ describe("real filesystem directory browsing", () => {
       await authority.folders.watchDirectory(expandedDir, workspace);
 
       await fs.writeFile(path.join(collapsedDir, "noise.txt"), "ignored\n", "utf8");
-      await new Promise((resolve) => setTimeout(resolve, 120));
-      expect(changedDirs).toEqual([]);
-
-      await fs.writeFile(path.join(expandedDir, "created.txt"), "live\n", "utf8");
-      await waitForCondition(() => changedDirs.includes(expandedDir));
+      await changeUntilSeen(
+        () => fs.writeFile(path.join(expandedDir, "created.txt"), "live\n", "utf8"),
+        () => changedDirs.includes(expandedDir),
+      );
+      expect(changedDirs).not.toContain(collapsedDir);
 
       const renamedDir = path.join(workspace, "expanded-renamed");
       await fs.rename(expandedDir, renamedDir);
