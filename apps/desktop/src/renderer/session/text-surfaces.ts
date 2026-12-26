@@ -127,6 +127,9 @@ export class TextSurfaces {
   }
 
   setPictured(uri: DocumentUri, isPictured: boolean): void {
+    if (this.pictured.has(uri) === isPictured) {
+      return;
+    }
     if (isPictured) {
       this.pictured.add(uri);
     } else {

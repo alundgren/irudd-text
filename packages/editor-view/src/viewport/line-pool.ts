@@ -458,12 +458,14 @@ export class PooledLineRenderer {
     text: Text,
     range: VisibleLineRange,
     syntax: SyntaxLines | undefined,
-  ): void {
+    scrollLeft: number | undefined,
+  ): number {
     if (this.pictureResolution === undefined) {
       this.picture.hide();
       this.renderRows(text, range, syntax);
-      return;
+      return this.resolveScrollLeft(scrollLeft);
     }
+    const currentScrollLeft = this.resolveScrollLeft(scrollLeft);
     this.activeByLine.clear();
     this.hideAllRows();
     this.lastRenderedText = undefined;
@@ -475,6 +477,7 @@ export class PooledLineRenderer {
       lineHeight: this.lineHeight,
       resolution: this.pictureResolution,
     });
+    return currentScrollLeft;
   }
 
   render(options: {
@@ -501,7 +504,6 @@ export class PooledLineRenderer {
       this.ensureOffsetVisible(text, this.revealOnceSized.offset, this.revealOnceSized.align);
     }
     const currentScrollTop = this.host.scrollTop;
-    const currentScrollLeft = this.resolveScrollLeft(scrollLeft);
     const spacerOffsetTop = this.geometry?.spacerOffsetTop ?? this.spacer.offsetTop;
     const viewportHeight =
       this.geometry?.hostClientHeight || this.host.clientHeight || this.lineHeight * 30;
@@ -514,7 +516,7 @@ export class PooledLineRenderer {
     });
     this.lastVisibleRange = range;
 
-    this.renderContent(text, range, syntax);
+    const currentScrollLeft = this.renderContent(text, range, syntax, scrollLeft);
 
     this.painter.paint({
       text,

@@ -120,8 +120,13 @@ function NameInHand(): ReactNode {
   const uri = useStage(({ heldUri, isFromList, dropping }) =>
     isFromList || dropping === "off" ? heldUri : undefined,
   );
+  const isShownRef = useRef(false);
+  isShownRef.current = uri !== undefined;
   const card = useRef<HTMLDivElement>(null);
   useOnFrame(() => {
+    if (!isShownRef.current) {
+      return;
+    }
     const point = stage.handPoint();
     const desk = point && card.current?.parentElement?.getBoundingClientRect();
     if (card.current && point && desk) {
