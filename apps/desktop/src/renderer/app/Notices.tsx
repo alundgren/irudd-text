@@ -1,4 +1,4 @@
-import type { Answer, Question, Scene } from "@irudd-text/authority";
+import type { Answer, Question } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
 import { Button } from "@ui-sdk/react/button";
 import { useEffect, useState, type ReactNode } from "react";
@@ -6,7 +6,6 @@ import { workingNoticeOf } from "../glass/agent-status.ts";
 import { markAnswered, sheetOfAnswer } from "../glass/glass.ts";
 import { fileNameOf } from "../shared/file-names.ts";
 import { Icon } from "../shared/Icon.tsx";
-import { MOST_SHOWN } from "../sheets/arrangement.ts";
 import { useArrangement, useDesk, useDeskState, useGlass, useStage } from "./desk-context.ts";
 import { useUpdates } from "./use-updates.ts";
 
@@ -14,13 +13,11 @@ function Notice({
   children,
   actions,
   isProblem = false,
-  isScene = false,
   onHide,
 }: {
   readonly children: ReactNode;
   readonly actions?: ReactNode;
   readonly isProblem?: boolean;
-  readonly isScene?: boolean;
   readonly onHide?: (() => void) | undefined;
 }): ReactNode {
   return (
@@ -28,7 +25,6 @@ function Notice({
       className="notice"
       role={isProblem ? "alert" : "status"}
       data-problem={isProblem || undefined}
-      data-scene={isScene || undefined}
     >
       {children}
       {(actions !== undefined || onHide !== undefined) && (
@@ -204,38 +200,6 @@ function AnswerNotice(): ReactNode {
   );
 }
 
-function SceneNotice({ scene }: { readonly scene: Scene }): ReactNode {
-  const desk = useDesk();
-  const others = new Set(scene.sheets.map(({ place }) => place.uri)).size - MOST_SHOWN;
-  const isShown = useDeskState((state) => state.shownScene?.sceneId === scene.sceneId);
-  if (isShown) {
-    return (
-      <Notice isScene>
-        <p>
-          <b>{scene.title}</b> from {scene.agentName}
-          {others > 0 && `. ${others} more in the stash`}
-        </p>
-        <Button className="key go" onClick={() => desk.backToOwnFiles()}>
-          Back to yours
-        </Button>
-        <Button className="key" onClick={() => desk.keepScene()}>
-          Keep these files
-        </Button>
-      </Notice>
-    );
-  }
-  return (
-    <Notice onHide={() => desk.removeScene(scene)}>
-      <p>
-        {scene.agentName} showed you <b>{scene.title}</b>
-      </p>
-      <Button className="key go" onClick={() => desk.lookAtScene(scene)}>
-        Look
-      </Button>
-    </Notice>
-  );
-}
-
 function UpdateNotice(): ReactNode {
   const { bridge } = useDesk();
   const updates = useUpdates();
@@ -303,7 +267,6 @@ function RecoveryNotices(): ReactNode {
 
 export function Notices(): ReactNode {
   const desk = useDesk();
-  const scenes = useDeskState((state) => state.scenes);
   const problem = useDeskState((state) => state.problem);
   const authorityLost = useDeskState((state) => state.authorityLost);
   return (
@@ -322,9 +285,6 @@ export function Notices(): ReactNode {
       <UpdateNotice />
       <AgentWorkingNotice />
       <AnswerNotice />
-      {scenes.map((scene) => (
-        <SceneNotice key={scene.sceneId} scene={scene} />
-      ))}
     </div>
   );
 }

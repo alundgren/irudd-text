@@ -101,7 +101,6 @@ export const WindowActionSchema = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("send_marks"), message: Schema.optional(Schema.String) }),
   Schema.Struct({ kind: Schema.Literal("wipe_unsent_marks") }),
-  Schema.Struct({ kind: Schema.Literal("leave_shown_files"), keepsFiles: Schema.Boolean }),
   Schema.Struct({
     kind: Schema.Literal("change_settings"),
     settings: WindowSettingsSchema.mapFields((fields) => ({

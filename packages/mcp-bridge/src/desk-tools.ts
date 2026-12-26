@@ -3,7 +3,6 @@ import * as Schema from "effect/Schema";
 import { Tool } from "effect/ai";
 import {
   AnswerFromAgentSchema,
-  NewSceneSchema,
   QuestionForAgentSchema,
   type AuthorityIpcClient,
 } from "@irudd-text/authority";
@@ -29,14 +28,6 @@ const MarksAnswerTool = Tool.make("marks_answer", {
   failure: McpToolFailureSchema,
 });
 
-const FilesShowTool = Tool.make("files_show", {
-  description:
-    "Explain something that spans files with a note above each and arrows between lines in them. Use absolute paths and 1-based lines. It shows in the window right away: the first two files side by side, and the others in a stash of their own above them, in the order you choose. The user can go back to their own files or keep yours. Best with two files, at most six, and few pointers.",
-  parameters: NewSceneSchema,
-  success: Schema.Struct({ sceneId: Schema.String }),
-  failure: McpToolFailureSchema,
-});
-
 const MarksWipeTool = Tool.make("marks_wipe", {
   description:
     "Remove sent marks and their answers from the window. editor_state lists them as questions. With markIds only those marks go, with answerId only that answer, and otherwise the whole question.",
@@ -49,7 +40,7 @@ const MarksWipeTool = Tool.make("marks_wipe", {
   failure: McpToolFailureSchema,
 });
 
-export const DESK_TOOLS = [MarksReadTool, MarksAnswerTool, MarksWipeTool, FilesShowTool] as const;
+export const DESK_TOOLS = [MarksReadTool, MarksAnswerTool, MarksWipeTool] as const;
 
 export function createDeskHandlers(client: AuthorityIpcClient) {
   return {
@@ -98,12 +89,6 @@ export function createDeskHandlers(client: AuthorityIpcClient) {
           }
           return { wiped: true as const };
         },
-        catch: toToolFailure,
-      }),
-
-    files_show: (scene: typeof NewSceneSchema.Type) =>
-      Effect.tryPromise({
-        try: async () => ({ sceneId: await client.call("showScene", scene) }),
         catch: toToolFailure,
       }),
   };

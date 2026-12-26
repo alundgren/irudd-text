@@ -38,21 +38,8 @@
   opacity: 0.75;
 }
 
-[data-by="agent"] .ink {
-  stroke: var(--gold);
-  filter: drop-shadow(0 0 1px #000) drop-shadow(0 1px 2px rgb(0 0 0 / 0.6));
-}
-
 .pointers {
   z-index: 3;
-}
-
-.pointers text {
-  fill: var(--on-bar);
-  stroke: var(--desk-deep);
-  stroke-width: 5px;
-  font: 640 15px var(--window-font);
-  paint-order: stroke;
 }
 
 .mark-number,

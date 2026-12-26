@@ -8,8 +8,6 @@ import {
   linesOfAnchor,
   moveMark,
   moveQuestion,
-  moveScene,
-  sceneTouches,
   arrangementAfterMove,
   type DocumentUri,
   type FileMove,
@@ -30,22 +28,24 @@ import { findAgainIn, quoteAt } from "./quotes.ts";
 import type {
   AgentPresence,
   AnswerFromAgent,
-  LineInFile,
   Mark,
   MarkForAgent,
   NewQuestion,
-  NewScene,
   Place,
   Question,
   QuestionForAgent,
-  Scene,
   SavedArrangement,
   WindowSettings,
 } from "./desk-schemas.ts";
 
-const MAX_SCENES_KEPT = 10;
 const MAX_MARKED_TEXT_LENGTH = 6_000;
 const MAX_AGENT_NAME_LENGTH = 40;
+
+interface FileLine {
+  readonly filePath: string;
+  readonly line?: number | undefined;
+  readonly endLine?: number | undefined;
+}
 
 export interface DeskOptions {
   readonly store: DeskStore;
@@ -63,7 +63,6 @@ export interface DeskState {
   readonly recentFolders: readonly PersistedFolderRecord[];
   readonly arrangement: SavedArrangement | null;
   readonly questions: readonly Question[];
-  readonly scenes: readonly Scene[];
   readonly presence: AgentPresence;
 }
 
@@ -83,7 +82,6 @@ export class Desk {
   private readonly questions = new Map<string, Question>();
   private readonly claims = new Map<string, string>();
   private readonly agents: KnownAgents;
-  private scenes: readonly Scene[] = [];
   private arrangement: SavedArrangement | undefined;
   private readonly pendingArrangements = new Map<string | null, SavedArrangement>();
   private readonly movedSinceSaved = new Set<string>();
@@ -129,7 +127,6 @@ export class Desk {
       recentFolders: [...folders].sort((left, right) => right.openedAtMs - left.openedAtMs),
       arrangement: this.loadArrangement(folder?.folderId ?? null),
       questions: [...this.questions.values()],
-      scenes: this.scenes,
       presence: this.presence,
     };
   }
@@ -304,50 +301,6 @@ export class Desk {
     return "waiting";
   }
 
-  async showScene(actorId: string, wanted: NewScene): Promise<string> {
-    const sheets = await Promise.all(
-      wanted.sheets.map(async (sheet) => ({
-        place: await this.findPlace(actorId, sheet),
-        ...(sheet.note === undefined ? {} : { note: sheet.note }),
-      })),
-    );
-    const pointers = await Promise.all(
-      wanted.pointers.map(async (pointer) => ({
-        from: await this.findPlace(actorId, pointer.from),
-        to: await this.findPlace(actorId, pointer.to),
-        ...(pointer.label === undefined ? {} : { label: pointer.label }),
-      })),
-    );
-    const listed = new Set(sheets.map((sheet) => sheet.place.uri));
-    const pointedAt = pointers
-      .flatMap((pointer) => [pointer.from, pointer.to])
-      .filter((place) => {
-        const isNew = !listed.has(place.uri);
-        listed.add(place.uri);
-        return isNew;
-      })
-      .map((place) => ({ place }));
-    const scene: Scene = {
-      sceneId: crypto.randomUUID(),
-      title: wanted.title,
-      agentName: this.agents.nameOf(actorId),
-      shownAtMs: Date.now(),
-      sheets: [...sheets, ...pointedAt],
-      pointers,
-    };
-    this.scenes = [...this.scenes, scene];
-    this.options.emit({ kind: "scene_shown", scene });
-    for (const { sceneId } of this.scenes.slice(0, -MAX_SCENES_KEPT)) {
-      this.removeScene(sceneId);
-    }
-    return scene.sceneId;
-  }
-
-  removeScene(sceneId: string): void {
-    this.scenes = this.scenes.filter((scene) => scene.sceneId !== sceneId);
-    this.options.emit({ kind: "scene_removed", sceneId });
-  }
-
   agentConnected(actorId: string, name: string, chat?: T3Chat, workingFolder?: string): void {
     this.agents.connect(
       actorId,
@@ -388,7 +341,7 @@ export class Desk {
   }
 
   fileLoaded(uri: DocumentUri, text: Text): void {
-    if (this.questions.size === 0 && this.scenes.length === 0) {
+    if (this.questions.size === 0) {
       return;
     }
     for (const question of this.movePlaces(uri, findAgainIn(uri, text))) {
@@ -405,7 +358,6 @@ export class Desk {
         this.keep(moveQuestion(question, follow));
       }
     }
-    this.scenes = this.scenes.map((scene) => moveScene(scene, follow));
     const moveSavedArrangement = (arrangement: SavedArrangement): SavedArrangement => ({
       ...arrangementAfterMove(arrangement, move),
       drafts: arrangement.drafts.map((mark) => moveMark(mark, follow)),
@@ -494,9 +446,6 @@ export class Desk {
         moved.push(next);
       }
     }
-    this.scenes = this.scenes.map((scene) =>
-      sceneTouches(scene, uri) ? moveScene(scene, move) : scene,
-    );
     return moved;
   }
 
@@ -581,7 +530,7 @@ export class Desk {
     };
   }
 
-  private async findPlace(actorId: string, target: LineInFile): Promise<Place> {
+  private async findPlace(actorId: string, target: FileLine): Promise<Place> {
     const uri = await this.options.openForAgent(actorId, target.filePath);
     const text = this.options.getText(uri);
     if (!text) {

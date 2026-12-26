@@ -53,19 +53,19 @@ The owner decided this. A change keeps it and never trades it for a generic look
 
 Each meaning has one colour and one form.
 
-| Meaning                                                                      | Colour                    | Form and place                                                                            |
-| :--------------------------------------------------------------------------- | :------------------------ | :---------------------------------------------------------------------------------------- |
-| You: your marks, and your words to the agent, also above its answer          | `--you`                   | Ink, numbered discs and words                                                             |
-| Typing here                                                                  | `--field-on`              | The field's own thin edge turns blue                                                      |
-| The agent: its lines, who gets your message                                  | `--agent`                 | Ink and words. Its pointers on the dark desk are `--gold`, since rust can't be seen there |
-| Chosen: the current file or folder, the row Enter takes, a switch that is on | `--chosen`                | A filled row or control with light text                                                   |
-| Chosen from a few choices or tabs, in `.choice`                              | None                      | A raised stone key in a shaded trough                                                     |
-| Chosen in the stash: the file Enter takes                                    | `--gold`                  | A frame around the sheet                                                                  |
-| Next: the main action, a new answer, where a dragged file lands              | `--gold`, `--go`          | A gold key, a gold disc, or a gold frame around the place                                 |
-| Something went wrong, or deletes a file                                      | `--danger`, `--field-bad` | Words that say what happened, and the field's edge. Never colour alone                    |
-| About a file: unsaved, can't be edited                                       | None                      | Plain quiet words beside its name                                                         |
-| Pressed or switched on                                                       | None                      | The key stays sunk                                                                        |
-| Can't be used now                                                            | None                      | The key loses its height and its words fade                                               |
+| Meaning                                                                      | Colour                    | Form and place                                                         |
+| :--------------------------------------------------------------------------- | :------------------------ | :--------------------------------------------------------------------- |
+| You: your marks, and your words to the agent, also above its answer          | `--you`                   | Ink, numbered discs and words                                          |
+| Typing here                                                                  | `--field-on`              | The field's own thin edge turns blue                                   |
+| The agent: its lines, who gets your message                                  | `--agent`                 | Ink and words                                                          |
+| Chosen: the current file or folder, the row Enter takes, a switch that is on | `--chosen`                | A filled row or control with light text                                |
+| Chosen from a few choices or tabs, in `.choice`                              | None                      | A raised stone key in a shaded trough                                  |
+| Chosen in the stash: the file Enter takes                                    | `--gold`                  | A frame around the sheet                                               |
+| Next: the main action, a new answer, where a dragged file lands              | `--gold`, `--go`          | A gold key, a gold disc, or a gold frame around the place              |
+| Something went wrong, or deletes a file                                      | `--danger`, `--field-bad` | Words that say what happened, and the field's edge. Never colour alone |
+| About a file: unsaved, can't be edited                                       | None                      | Plain quiet words beside its name                                      |
+| Pressed or switched on                                                       | None                      | The key stays sunk                                                     |
+| Can't be used now                                                            | None                      | The key loses its height and its words fade                            |
 
 ## Emphasis ladder
 

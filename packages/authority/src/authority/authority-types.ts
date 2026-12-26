@@ -1,6 +1,6 @@
 import type { ActorId, DocumentUri, FileMove, SelectionRange, TextChange } from "@irudd-text/core";
 import type { DiskFiles, WatchFile } from "../fs/file-io.ts";
-import type { AgentPresence, Question, Scene } from "../desk/desk-schemas.ts";
+import type { AgentPresence, Question } from "../desk/desk-schemas.ts";
 import type { WindowRequest } from "../window/window-actions.ts";
 import type {
   BufferSnapshot,
@@ -84,8 +84,6 @@ export type AuthorityEvent =
   | { readonly kind: "agent_presence"; readonly presence: AgentPresence }
   | { readonly kind: "question_changed"; readonly question: Question }
   | { readonly kind: "question_removed"; readonly questionId: string }
-  | { readonly kind: "scene_shown"; readonly scene: Scene }
-  | { readonly kind: "scene_removed"; readonly sceneId: string }
   | { readonly kind: "recovery_status_changed"; readonly recovery: RecoveryStatus };
 
 export interface AuthorityOptions {

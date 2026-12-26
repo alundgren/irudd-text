@@ -1,6 +1,6 @@
 # The glass
 
-> - **Job:** Product decisions for marks, messages to an agent, its answers and what it lays out.
+> - **Job:** Product decisions for marks, messages to an agent, and its answers.
 > - **Read when:** You change marks, the message box, answers, agent status or agents acting in the window.
 > - **Does not hold:** Component, token or copy rules ([system.md](../system.md)). Changing a decision here needs the owner's approval ([index.md](../index.md#the-decision-rule)).
 
@@ -54,9 +54,6 @@ at the same sheets.
   writing comes first.
 - **An agent uses the window as you do.** What it opens, opens. _Why:_ you can
   follow what it does.
-- **It can lay out files of its own to explain something,** with pointers between
-  them: two in the window and the others in a stash. You can go back to yours, or
-  keep them. _Why:_ showing beats telling, and your own arrangement is safe.
 
 ## Left out
 

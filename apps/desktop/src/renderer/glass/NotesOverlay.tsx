@@ -80,15 +80,6 @@ export function useNoteLinks(): PageLinks {
   );
 }
 
-export function SceneNoteContent({ words }: { readonly words: string }): ReactNode {
-  const links = useNoteLinks();
-  return (
-    <div className="scene-note" role="note">
-      <MarkdownPage markdown={words} links={links} />
-    </div>
-  );
-}
-
 export function NotesOverlay({
   uri,
   notes,

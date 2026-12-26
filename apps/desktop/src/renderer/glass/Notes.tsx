@@ -1,8 +1,8 @@
 import type { Answer, Question } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
 import { useMemo, type ReactNode } from "react";
-import { useDesk, useDeskState, useGlass } from "../app/desk-context.ts";
-import { LazyNotesOverlay, LazySceneNoteContent } from "../app/lazy-views.ts";
+import { useDesk, useGlass } from "../app/desk-context.ts";
+import { LazyNotesOverlay } from "../app/lazy-views.ts";
 import { markAnswered, sheetOfAnswer } from "./glass.ts";
 import type { NoteToShow } from "./NotesOverlay.tsx";
 
@@ -32,11 +32,9 @@ const EMPTY_NOTES: readonly NoteToShow[] = [];
 function useNotes(uri: DocumentUri): readonly NoteToShow[] {
   const { glass } = useDesk();
   const questions = useGlass((state) => state.questions);
-  const isSceneShown = useDeskState((state) => state.shownScene !== undefined);
   const isOpen = useGlass(() => glass.showsAnswersOn(uri));
-  const isHidden = isSceneShown || !isOpen;
   return useMemo(() => {
-    if (isHidden || questions.length === 0) {
+    if (!isOpen || questions.length === 0) {
       return EMPTY_NOTES;
     }
     return questions.flatMap((question) =>
@@ -46,14 +44,7 @@ function useNotes(uri: DocumentUri): readonly NoteToShow[] {
         return note ? [{ ...note, wipe }] : [];
       }),
     );
-  }, [glass, isHidden, questions, uri]);
-}
-
-export function SceneNote({ uri }: { readonly uri: DocumentUri }): ReactNode {
-  const words = useDeskState(
-    (state) => state.shownScene?.sheets.find((sheet) => sheet.place.uri === uri)?.note,
-  );
-  return words === undefined ? null : <LazySceneNoteContent.Component words={words} />;
+  }, [glass, isOpen, questions, uri]);
 }
 
 export function Notes({ uri }: { readonly uri: DocumentUri }): ReactNode {

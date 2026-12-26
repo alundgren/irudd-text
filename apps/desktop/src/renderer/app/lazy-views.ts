@@ -30,9 +30,6 @@ export const LazyMarkLayer = lazyComponent(() =>
 export const LazyNotesOverlay = lazyComponent(() =>
   import("../glass/NotesOverlay.tsx").then((module) => module.NotesOverlay),
 );
-export const LazySceneNoteContent = lazyComponent(() =>
-  import("../glass/NotesOverlay.tsx").then((module) => module.SceneNoteContent),
-);
 export const LazyPagePane = lazyComponent(() =>
   import("../preview/PagePane.tsx").then((module) => module.PagePane),
 );

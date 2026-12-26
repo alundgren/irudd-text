@@ -26,11 +26,6 @@ interface MarksAndAnswers {
   readonly answers: readonly { readonly place?: Place | undefined }[];
 }
 
-interface SheetsAndPointers {
-  readonly sheets: readonly { readonly place: Place }[];
-  readonly pointers: readonly { readonly from: Place; readonly to: Place }[];
-}
-
 interface Sheets {
   readonly sheets: readonly { readonly uri: DocumentUri }[];
   readonly shown: readonly DocumentUri[];
@@ -95,22 +90,6 @@ export function moveQuestion<Question extends MarksAndAnswers>(
     answers: question.answers.map((answer) =>
       answer.place ? { ...answer, place: move(answer.place) } : answer,
     ),
-  };
-}
-
-export function sceneTouches(scene: SheetsAndPointers, uri: DocumentUri): boolean {
-  return scene.sheets.some((sheet) => sheet.place.uri === uri);
-}
-
-export function moveScene<Scene extends SheetsAndPointers>(scene: Scene, move: MovePlace): Scene {
-  return {
-    ...scene,
-    sheets: scene.sheets.map((sheet) => ({ ...sheet, place: move(sheet.place) })),
-    pointers: scene.pointers.map((pointer) => ({
-      ...pointer,
-      from: move(pointer.from),
-      to: move(pointer.to),
-    })),
   };
 }
 

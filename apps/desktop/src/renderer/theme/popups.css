@@ -216,27 +216,6 @@
   cursor: auto;
 }
 
-.notice[data-scene] {
-  position: fixed;
-  bottom: 32px;
-  left: 50%;
-  width: max-content;
-  max-width: calc(100vw - 40px);
-  translate: -50%;
-  animation-name: arrive-in-the-middle;
-}
-
-@keyframes arrive-in-the-middle {
-  from {
-    opacity: 0;
-    translate: -50% 5px;
-  }
-}
-
-.desk[data-stash-open] .notice[data-scene] {
-  bottom: calc(var(--stash-bar-height) + 16px);
-}
-
 .notice p {
   flex: 1 1 auto;
   max-width: 320px;

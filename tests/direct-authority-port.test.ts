@@ -746,7 +746,6 @@ describe("direct MessagePort in the Electron desktop shell", () => {
             "answerQuestion",
             "editBuffer",
             "readQuestion",
-            "showScene",
             "saveUntitledAs",
           ].some((method) => method in bridge),
         };

@@ -327,11 +327,10 @@ it.concurrent("focuses the preview pane and syncs scroll position when entering 
 }) => {
   await withFolderOpen(async (page, _app, agent, folder) => {
     await agent.request("tools/call", {
-      name: "files_show",
+      name: "editor_open",
       arguments: {
-        title: "Scroll check",
-        sheets: [{ filePath: path.join(folder, "page.md"), line: 70 }],
-        pointers: [],
+        filePath: path.join(folder, "page.md"),
+        line: 70,
       },
     });
     const shown = sheet(page, "page.md");

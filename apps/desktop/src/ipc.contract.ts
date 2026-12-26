@@ -99,7 +99,6 @@ export const FORWARDED_AUTHORITY_METHODS = [
   "wipeQuestion",
   "wipeMarks",
   "wipeAnswer",
-  "removeScene",
   "windowAnswered",
 ] as const satisfies readonly (keyof AuthorityCalls)[];
 

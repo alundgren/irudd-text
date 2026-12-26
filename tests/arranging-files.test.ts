@@ -6,7 +6,6 @@ import {
   activate,
   closeSheet,
   goBackTo,
-  keptTogether,
   moveInStash,
   isFull,
   neighbourOf,
@@ -238,16 +237,5 @@ describe("opening what was saved", () => {
     const restored = restoredFrom(saved, (uri) => uri !== uriOf("gone"), ["untitled:1"]);
 
     expect(describeAll(restored)).toBe("a* | b untitled:1");
-  });
-});
-
-describe("files an agent laid out", () => {
-  it("join the stash when you keep them, and your own passing file is let go", () => {
-    const own = look(stashed("a", "b"), "x");
-    const scene = look(stashed("b", "s"), "s");
-    const { arrangement, closed } = keptTogether(own, scene, nothing);
-
-    expect(describeAll(arrangement)).toBe("s* | a b");
-    expect(closed).toEqual([uriOf("x")]);
   });
 });
