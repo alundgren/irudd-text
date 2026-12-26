@@ -124,18 +124,20 @@ export function Composer(): ReactNode {
       />
       <div className="composer-actions">
         <Receiver />
-        <Button type="button" className="key small-key" onClick={() => glass.wipeDrafts()}>
-          Wipe
-        </Button>
-        <Button
-          type="submit"
-          className="key go"
-          disabled={isSending}
-          title={shortcutText("sendMarks")}
-        >
-          <Icon name="send" />
-          Send
-        </Button>
+        <div className="composer-keys">
+          <Button type="button" className="key small-key" onClick={() => glass.wipeDrafts()}>
+            Wipe
+          </Button>
+          <Button
+            type="submit"
+            className="key go"
+            disabled={isSending}
+            title={shortcutText("sendMarks")}
+          >
+            <Icon name="send" />
+            Send
+          </Button>
+        </div>
       </div>
     </form>
   );

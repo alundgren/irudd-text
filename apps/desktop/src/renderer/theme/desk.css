@@ -278,7 +278,14 @@
     font-size: 14px;
   }
 
-  .sheet header > :not(h2) {
+  .sheet header > :not(h2, .sheet-actions),
+  .sheet-actions > :not(.stash-key, .sheet-close) {
+    display: none;
+  }
+}
+
+@container (width < 130px) {
+  .sheet-actions {
     display: none;
   }
 }

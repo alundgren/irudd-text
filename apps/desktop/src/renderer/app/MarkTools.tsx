@@ -1,4 +1,11 @@
-import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@ui-sdk/react/menu";
+import {
+  Menu,
+  MenuContent,
+  MenuItemIndicator,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger,
+} from "@ui-sdk/react/menu";
 import {
   SegmentedControl,
   SegmentedControlIndicator,
@@ -48,6 +55,9 @@ function ToolMenu({ tool, onChoose }: ToolsProps): ReactNode {
             <MenuRadioItem key={value} value={value} closeOnSelect>
               <Icon name={itemIcon} />
               {itemName}
+              <MenuItemIndicator className="menu-check">
+                <Icon name="check" />
+              </MenuItemIndicator>
             </MenuRadioItem>
           ))}
         </MenuRadioGroup>

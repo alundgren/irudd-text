@@ -45,6 +45,10 @@
   gap: 10px;
 }
 
+.menu-check {
+  margin-left: auto;
+}
+
 .backdrop {
   background: rgb(24 20 16 / 0.42);
 }
@@ -216,7 +220,7 @@
   position: fixed;
   bottom: 32px;
   left: 50%;
-  flex-wrap: nowrap;
+  width: max-content;
   max-width: calc(100vw - 40px);
   translate: -50%;
   animation-name: arrive-in-the-middle;

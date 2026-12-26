@@ -34,6 +34,7 @@
 }
 
 .bar-middle {
+  flex: none;
   gap: 10px;
 }
 
@@ -101,6 +102,14 @@
 .top-bar .tool-key[data-marking] {
   background: linear-gradient(var(--key), var(--key-shade));
   color: var(--ink);
+}
+
+.top-bar .tool-key[data-marking]:hover {
+  background: linear-gradient(color-mix(in srgb, var(--key) 75%, #fff), var(--key));
+}
+
+.top-bar .tool-key[data-marking]:active {
+  background: var(--key-down);
 }
 
 :is(.tool-key, .folder-button) > .icon:last-child {
@@ -173,10 +182,6 @@
 }
 
 @media (max-width: 760px) {
-  .bar-middle {
-    flex: none;
-  }
-
   .stash-word,
   .agent-button > span {
     position: absolute;

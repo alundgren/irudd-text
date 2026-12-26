@@ -218,7 +218,7 @@
 }
 
 @container (width < 190px) {
-  .desk[data-stash-open] .sheet header .sheet-actions {
+  .desk[data-stash-open] .sheet[data-shown] header .sheet-actions {
     display: none;
   }
 }

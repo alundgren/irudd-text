@@ -113,6 +113,7 @@
 }
 
 .mark-words {
+  min-width: 0;
   max-width: 270px;
   padding: 6px 12px 7px;
   border: 0;
@@ -163,7 +164,7 @@
   opacity: 1;
 }
 
-.mark-wipe {
+.key.mark-wipe {
   width: 24px;
   min-height: 24px;
   border-radius: 12px;
@@ -321,8 +322,14 @@
 
 .composer-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
+  gap: 8px;
+}
+
+.composer-keys {
+  display: flex;
   gap: 8px;
 }
 
@@ -333,6 +340,7 @@
 .composer-receiver {
   flex: 0 1 auto;
   min-width: 0;
+  max-width: 100%;
   margin-right: auto;
   color: var(--agent);
   font-weight: 600;

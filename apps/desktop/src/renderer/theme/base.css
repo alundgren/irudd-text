@@ -151,10 +151,7 @@ ul {
   color: var(--ink);
   font-weight: 600;
   white-space: nowrap;
-  transition:
-    background-color var(--quick),
-    box-shadow var(--quick),
-    translate var(--quick);
+  transition: translate var(--quick);
 }
 
 .key:hover {
@@ -381,13 +378,17 @@ ul {
   }
 }
 
-:root[data-calm] * {
+:root[data-calm] *,
+:root[data-calm] *::before,
+:root[data-calm] *::after {
   transition: none !important;
   animation: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
     transition: none !important;
     animation: none !important;
   }

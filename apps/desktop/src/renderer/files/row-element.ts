@@ -15,13 +15,6 @@ export interface RowAppearance {
   readonly parked: boolean;
 }
 
-function createGlyph(): HTMLSpanElement {
-  const glyph = document.createElement("span");
-  glyph.className = "tree-glyph";
-  glyph.setAttribute("aria-hidden", "true");
-  return glyph;
-}
-
 const SVG = "http://www.w3.org/2000/svg";
 
 function drawIcon(name: IconName): SVGSVGElement {
@@ -42,17 +35,27 @@ function createIcon(name: IconName): Node {
   return drawn.cloneNode(true);
 }
 
+function createGlyph(isFolder: boolean): HTMLSpanElement {
+  const glyph = document.createElement("span");
+  glyph.className = "tree-glyph";
+  if (isFolder) {
+    glyph.append(createIcon("next"));
+  }
+  return glyph;
+}
+
 function createSymlinkBadge(): HTMLSpanElement {
   const badge = document.createElement("span");
   badge.className = "tree-symlink";
-  badge.textContent = "↗";
+  badge.append(createIcon("link"));
   badge.title = "Symbolic link";
   return badge;
 }
 
 function createEntryContents(row: EntryRow): readonly Node[] {
-  const icon = createIcon(row.entry.kind === "directory" ? "folder" : "file");
-  const contents = [createGlyph(), icon, createRowLabel(row)];
+  const isFolder = row.entry.kind === "directory";
+  const icon = createIcon(isFolder ? "folder" : "file");
+  const contents = [createGlyph(isFolder), icon, createRowLabel(row)];
   return row.entry.isSymlink ? [...contents, createSymlinkBadge()] : contents;
 }
 
