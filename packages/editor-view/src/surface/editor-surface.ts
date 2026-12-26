@@ -74,6 +74,7 @@ export class EditorSurface {
     this.describeText(options);
     this.textElement.style.outline = "none";
     this.textElement.style.caretColor = "transparent";
+    this.textElement.style.setProperty("caret-animation", "manual");
     this.editContextBinding = new EditContextBinding({
       host: this.textElement,
       controller: this.controller,
