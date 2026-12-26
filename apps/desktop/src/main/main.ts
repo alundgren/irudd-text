@@ -4,8 +4,8 @@ import { Menu, app, shell, type BrowserWindow } from "electron";
 import {
   SHELL_EVENT_CHANNELS,
   type AgentSetup,
+  type MainShellEventName,
   type MenuAction,
-  type ShellEventName,
   type ShellEventPayloads,
 } from "../ipc.contract.ts";
 import { describeAgentSetup } from "./agent-setup.ts";
@@ -52,13 +52,12 @@ const QUIT_SHUTDOWN_WAIT_MS = 2_000;
 let mainWindow: BrowserWindow | undefined;
 let revealWindow: (() => void) | undefined;
 let authorityStarting: Promise<AuthorityHost> | undefined;
-let isWindowToldOfChanges = false;
 let isWindowLoaded = false;
-let pendingAuthorityLost: string | undefined;
+let authorityLostReason: string | undefined;
 let appUpdates: AppUpdates | undefined;
 let quitting = false;
 
-function sendToRenderer<EventName extends ShellEventName>(
+function sendToRenderer<EventName extends MainShellEventName>(
   eventName: EventName,
   payload: ShellEventPayloads[EventName],
 ): void {
@@ -82,24 +81,18 @@ async function openFromEnvironment(host: AuthorityHost): Promise<void> {
 }
 
 function startAuthority(
-  onAuthorityEvent: (event: Parameters<MarkMenus["follow"]>[0]) => void,
+  onMarkAvailabilityChange: (canSendMarks: boolean) => void,
 ): Promise<AuthorityHost> {
   return startAuthorityHost({
     daemonEntryPath: DAEMON_ENTRY,
     env: RUNTIME_PROFILE.authorityEnv,
     moveToTrash: (entryPath) => shell.trashItem(entryPath),
-    onEvent: (event) => {
-      onAuthorityEvent(event);
-      if (isWindowToldOfChanges) {
-        sendToRenderer("authorityEvent", event);
-      }
-    },
+    onMarkAvailabilityChange,
     onUnexpectedExit: (code) => {
       const message = `Authority process exited unexpectedly (code ${code}).`;
+      authorityLostReason = message;
       if (isWindowLoaded) {
         sendToRenderer("authorityLost", message);
-      } else {
-        pendingAuthorityLost = message;
       }
     },
   });
@@ -108,7 +101,6 @@ function startAuthority(
 async function prepareAuthority(starting: Promise<AuthorityHost>): Promise<RunningAuthority> {
   const host = await starting;
   await openFromEnvironment(host);
-  isWindowToldOfChanges = true;
   return {
     host,
     pictures: new MarkPictures(host.endpoint.stateDir, () => mainWindow),
@@ -191,19 +183,15 @@ async function boot(): Promise<void> {
 
   await app.whenReady();
   let markMenus: MarkMenus | undefined;
-  let lastPresenceEvent: Parameters<MarkMenus["follow"]>[0] | undefined;
-  let previews: PreviewFiles | undefined;
-  authorityStarting = startAuthority((event) => {
-    if (event.kind === "agent_presence") {
-      lastPresenceEvent = event;
-    }
-    markMenus?.follow(event);
-    previews?.follow(event);
+  let lastCanSendMarks: boolean | undefined;
+  authorityStarting = startAuthority((canSendMarks) => {
+    lastCanSendMarks = canSendMarks;
+    markMenus?.setShown(canSendMarks);
   });
   const authority = prepareAuthority(authorityStarting);
   authority.catch(() => undefined);
   installDefaultSessionPermissions(SHELL_URL);
-  previews = new PreviewFiles(async () => (await authority).host.client);
+  const previews = new PreviewFiles(async () => (await authority).host.client);
   previews.install();
 
   const networkBlocked = sendRequestsNowhere();
@@ -228,6 +216,7 @@ async function boot(): Promise<void> {
     },
     getMainWindow: () => mainWindow,
     revealWindow: () => revealWindow?.(),
+    getAuthorityLostReason: () => authorityLostReason,
     assertShellSender: createShellSenderGuard({
       shellUrl: SHELL_URL,
       getMainWindow: () => mainWindow,
@@ -255,18 +244,18 @@ async function boot(): Promise<void> {
   installTextMenu(mainWindow, () => markMenus?.areShown ?? false, sendMenuAction);
   runShortcutsPressedInPreviews(mainWindow, sendMenuAction);
   keepCallsOffTheNetwork(mainWindow.webContents);
-  await networkBlocked;
-  const windowLoaded = mainWindow.loadURL(SHELL_URL).then(() => {
+  mainWindow.webContents.on("did-finish-load", () => {
     isWindowLoaded = true;
-    if (pendingAuthorityLost !== undefined) {
-      sendToRenderer("authorityLost", pendingAuthorityLost);
-      pendingAuthorityLost = undefined;
+    if (authorityLostReason !== undefined) {
+      sendToRenderer("authorityLost", authorityLostReason);
     }
   });
+  await networkBlocked;
+  const windowLoaded = mainWindow.loadURL(SHELL_URL);
   const applicationMenu = Menu.buildFromTemplate(buildApplicationMenuTemplate(sendMenuAction));
   markMenus = new MarkMenus(applicationMenu);
-  if (lastPresenceEvent !== undefined) {
-    markMenus.follow(lastPresenceEvent);
+  if (lastCanSendMarks !== undefined) {
+    markMenus.setShown(lastCanSendMarks);
   }
   showIconInDock();
   Menu.setApplicationMenu(applicationMenu);

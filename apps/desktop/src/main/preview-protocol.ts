@@ -5,7 +5,6 @@ import { protocol, session } from "electron";
 import {
   documentUriToFilePath,
   filePathToDocumentUri,
-  type AuthorityEvent,
   type AuthorityIpcClient,
 } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
@@ -66,8 +65,6 @@ function addPageScript(html: string): string {
 export class PreviewFiles {
   private readonly authorityClient: () => Promise<AuthorityIpcClient>;
   private readonly rootsById = new Map<string, string>();
-  private readonly knownFolders = new Map<string, string>();
-  private foldersHydrated = false;
 
   constructor(authorityClient: () => Promise<AuthorityIpcClient>) {
     this.authorityClient = authorityClient;
@@ -79,35 +76,20 @@ export class PreviewFiles {
     );
   }
 
-  follow(event: AuthorityEvent): void {
-    if (event.kind === "folder_opened") {
-      this.knownFolders.set(event.folder.folderId, event.folder.rootPath);
-    } else if (event.kind === "entry_moved") {
-      for (const folder of event.folders) {
-        this.knownFolders.set(folder.folderId, folder.rootPath);
-      }
-    }
-  }
-
   async urlFor(uri: DocumentUri): Promise<string | null> {
     const filePath = documentUriToFilePath(uri);
     if (filePath === undefined) {
       return null;
     }
-    if (!this.foldersHydrated) {
-      const client = await this.authorityClient();
-      const { folders } = await client.call("getEditorState", {});
-      for (const folder of folders) {
-        if (!this.knownFolders.has(folder.folderId)) {
-          this.knownFolders.set(folder.folderId, folder.rootPath);
-        }
-      }
-      this.foldersHydrated = true;
-    }
+    const client = await this.authorityClient();
+    const { folders } = await client.call("getEditorState", {});
     let rootPath: string | undefined;
-    for (const candidate of this.knownFolders.values()) {
-      if (isInside(candidate, filePath) && (!rootPath || candidate.length > rootPath.length)) {
-        rootPath = candidate;
+    for (const folder of folders) {
+      if (
+        isInside(folder.rootPath, filePath) &&
+        (!rootPath || folder.rootPath.length > rootPath.length)
+      ) {
+        rootPath = folder.rootPath;
       }
     }
     const chosenRoot = rootPath ?? path.dirname(filePath);

@@ -5,9 +5,17 @@ import { useDesk } from "../app/desk-context.ts";
 const LIVE_FILES = /\.(?:html?|css|m?js|svg|json)$/i;
 const RELOAD_AFTER_MS = 350;
 
-export function usePreviewUrl(uri: DocumentUri, enabled = true): string | undefined {
+export interface PreviewUrlState {
+  readonly url: string | undefined;
+  readonly isResolving: boolean;
+}
+
+export function usePreviewUrlState(uri: DocumentUri, enabled = true): PreviewUrlState {
   const { bridge, lastTextChange } = useDesk();
-  const [url, setUrl] = useState<string>();
+  const [resolved, setResolved] = useState<{
+    readonly uri: DocumentUri;
+    readonly url: string | undefined;
+  }>();
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
@@ -15,11 +23,18 @@ export function usePreviewUrl(uri: DocumentUri, enabled = true): string | undefi
       return undefined;
     }
     let isWanted = true;
-    void bridge.getPreviewUrl({ uri }).then((found) => {
-      if (isWanted) {
-        setUrl(found ?? undefined);
-      }
-    });
+    void bridge.getPreviewUrl({ uri }).then(
+      (found) => {
+        if (isWanted) {
+          setResolved({ uri, url: found ?? undefined });
+        }
+      },
+      () => {
+        if (isWanted) {
+          setResolved({ uri, url: undefined });
+        }
+      },
+    );
     return () => {
       isWanted = false;
     };
@@ -42,5 +57,17 @@ export function usePreviewUrl(uri: DocumentUri, enabled = true): string | undefi
     };
   }, [enabled, lastTextChange]);
 
-  return enabled && url ? `${url}?v=${version}` : undefined;
+  if (!enabled) {
+    return { url: undefined, isResolving: false };
+  }
+  const isResolving = resolved?.uri !== uri;
+  const baseUrl = isResolving ? undefined : resolved.url;
+  return {
+    url: baseUrl && `${baseUrl}?v=${version}`,
+    isResolving,
+  };
+}
+
+export function usePreviewUrl(uri: DocumentUri, enabled = true): string | undefined {
+  return usePreviewUrlState(uri, enabled).url;
 }

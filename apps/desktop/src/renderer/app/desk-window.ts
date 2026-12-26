@@ -189,6 +189,7 @@ export class DeskWindow {
   private wakeDeferredStash: (() => void) | undefined;
   private readonly notLoadedYet = new Set<DocumentUri>();
   private readonly loadingStashed = new Map<DocumentUri, Promise<void>>();
+  private readonly closingInAuthority = new Map<DocumentUri, Promise<void>>();
   private ownArrangement: Arrangement | undefined;
   private lastSavedStructure: Arrangement | undefined;
   private saveQueued = false;
@@ -1125,6 +1126,10 @@ export class DeskWindow {
     if (hasNoText(uri) || this.session.fileAt(uri)) {
       return true;
     }
+    const pendingClose = this.closingInAuthority.get(uri);
+    if (pendingClose) {
+      await pendingClose;
+    }
     if (uri.startsWith("untitled:")) {
       return Boolean(await this.session.load(uri).catch(() => undefined));
     }
@@ -1356,10 +1361,22 @@ export class DeskWindow {
 
   private letGoOf(uri: DocumentUri): void {
     this.forget(uri);
-    if (uri.startsWith("untitled:")) {
-      void this.attempt(() => this.bridge.closeBuffer({ uri }));
-    } else if (!hasNoText(uri)) {
-      void this.bridge.leaveBuffer({ uri }).catch(() => undefined);
+    const closing = uri.startsWith("untitled:")
+      ? this.attempt(() => this.bridge.closeBuffer({ uri }))
+      : !hasNoText(uri)
+        ? this.bridge.leaveBuffer({ uri }).catch(() => undefined)
+        : undefined;
+    if (closing) {
+      const done = closing.then(
+        () => undefined,
+        () => undefined,
+      );
+      this.closingInAuthority.set(uri, done);
+      void done.finally(() => {
+        if (this.closingInAuthority.get(uri) === done) {
+          this.closingInAuthority.delete(uri);
+        }
+      });
     }
   }
 

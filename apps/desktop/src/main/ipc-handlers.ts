@@ -1,18 +1,24 @@
 import * as Schema from "effect/Schema";
 import {
   DocumentUriSchema,
+  PictureMaxWidthSchema,
   type AuthorityIpcClient,
-  type AuthorityParams,
 } from "@irudd-text/authority";
-import { dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
-import type { AuthorityHost } from "./authority-host.ts";
-import type { AppUpdates } from "./installation/updates.ts";
-import type { MarkPictures } from "./mark-pictures.ts";
-import type { PreviewFiles } from "./preview-protocol.ts";
-import { CancellableCalls } from "./cancellable-calls.ts";
 import {
-  FORWARDED_AUTHORITY_CHANNEL_PREFIX,
-  FORWARDED_AUTHORITY_METHODS,
+  MessageChannelMain,
+  dialog,
+  ipcMain,
+  shell,
+  type BrowserWindow,
+  type IpcMainEvent,
+} from "electron";
+import type { AuthorityHost } from "./authority-host.ts";
+import { createAuthorityPortRequestHandler } from "./authority-port-broker.ts";
+import type { AppUpdates } from "./installation/updates.ts";
+import { MAX_PICTURES_AT_ONCE, type MarkPictures } from "./mark-pictures.ts";
+import type { PreviewFiles } from "./preview-protocol.ts";
+import {
+  AUTHORITY_PORT_REQUEST_CHANNEL,
   SHELL_CALL_CHANNELS,
   type AgentSetup,
   type ShellCalls,
@@ -28,25 +34,31 @@ export interface RegisterIpcHandlersOptions {
   readonly previews: PreviewFiles;
   readonly getMainWindow: () => BrowserWindow | undefined;
   readonly revealWindow: () => void;
-  readonly assertShellSender: (event: IpcMainInvokeEvent) => void;
+  readonly assertShellSender: (event: Pick<IpcMainEvent, "senderFrame">) => void;
+  readonly getAuthorityLostReason: () => string | undefined;
   readonly agentSetup: AgentSetup;
   readonly updates: AppUpdates;
   readonly onRestartToUpdate: () => Promise<void>;
 }
 
+type MainShellCalls = Omit<ShellCalls, "cancelAuthorityCall">;
+
 const LINK_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 const decodeUriParams = Schema.decodeUnknownSync(Schema.Struct({ uri: DocumentUriSchema }));
 const decodeLinkParams = Schema.decodeUnknownSync(Schema.Struct({ url: Schema.String }));
-const decodePictureParams = Schema.decodeUnknownSync(
+export const decodePictureParams = Schema.decodeUnknownSync(
   Schema.Struct({
-    areas: Schema.Array(
-      Schema.Struct({
-        x: Schema.Finite,
-        y: Schema.Finite,
-        width: Schema.Finite,
-        height: Schema.Finite,
-      }),
+    areas: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          x: Schema.Finite,
+          y: Schema.Finite,
+          width: Schema.Finite,
+          height: Schema.Finite,
+        }),
+      ).check(Schema.isMaxLength(MAX_PICTURES_AT_ONCE)),
     ),
+    maxWidth: Schema.optional(PictureMaxWidthSchema),
   }),
 );
 
@@ -57,6 +69,7 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
     getMainWindow,
     revealWindow,
     assertShellSender,
+    getAuthorityLostReason,
     agentSetup,
     updates,
     onRestartToUpdate,
@@ -76,18 +89,18 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
     });
   };
 
-  const cancellableCalls = new CancellableCalls();
-  for (const method of FORWARDED_AUTHORITY_METHODS) {
-    handleFromShell(`${FORWARDED_AUTHORITY_CHANNEL_PREFIX}${method}`, ([params, callOptions]) =>
-      cancellableCalls.run(callOptions, async (signal) =>
-        (await authorityClient()).call(method, params as AuthorityParams<typeof method>, {
-          signal,
-        }),
-      ),
-    );
-  }
+  ipcMain.on(
+    AUTHORITY_PORT_REQUEST_CHANNEL,
+    createAuthorityPortRequestHandler({
+      authority,
+      getMainWindow,
+      assertShellSender,
+      getAuthorityLostReason,
+      createMessageChannel: () => new MessageChannelMain(),
+    }),
+  );
 
-  const shellCalls: ShellCalls = {
+  const shellCalls: MainShellCalls = {
     revealWindow: () => Promise.resolve(revealWindow()),
     openFileDialog: async () => {
       const selected = await choosePath("openFile");
@@ -113,7 +126,8 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
     },
     takePictures: async (params) => {
       const { pictures } = await authority;
-      return pictures.take(decodePictureParams(params).areas);
+      const { areas, maxWidth } = decodePictureParams(params);
+      return pictures.take(areas, { maxWidth });
     },
     getPreviewUrl: (params) => previews.urlFor(decodeUriParams(params).uri),
     openLink: async (params) => {
@@ -130,13 +144,10 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
     },
     cancelUpdate: () => updates.cancel(),
     restartToUpdate: () => onRestartToUpdate(),
-    cancelAuthorityCall: async (cancellationId) => {
-      cancellableCalls.cancel(cancellationId);
-    },
   };
   for (const [method, channel] of Object.entries(SHELL_CALL_CHANNELS)) {
     handleFromShell(channel, (args): unknown =>
-      Reflect.apply(shellCalls[method as keyof ShellCalls], shellCalls, args),
+      Reflect.apply(shellCalls[method as keyof MainShellCalls], shellCalls, args),
     );
   }
 }

@@ -1,5 +1,8 @@
 # Architecture
 
+For a visual overview of the layers, process boundaries, data flows, and
+invariants, open [architecture.html](architecture.html).
+
 ## Topology
 
 - **Pure core:** Text, changeset, and synchronization logic shared by the
@@ -9,7 +12,9 @@
   I/O never stalls typing and headless clients or tests run without a window.
 - **Renderer:** Interactive UI, optimistic local replica, and measured layout.
   Reads file listings and contents through the authority rather than directly
-  from the filesystem.
+  from the filesystem. In the desktop app, editor RPC and events travel directly
+  between preload and the authority over a brokered `MessagePort`, while
+  shell-only capabilities go through the Electron main process.
 - **Local agent bridge:** Presents the authority to local coding agents as an
   MCP server, connecting over local IPC. An agent starts it once and keeps it for
   as long as the agent runs, so a small relay stands between the two and

@@ -20,6 +20,10 @@ const MessageToHostSchema = Schema.Union([
     requestId: Schema.String,
     path: Schema.String,
   }),
+  Schema.Struct({
+    kind: Schema.Literal("mark_availability"),
+    canSendMarks: Schema.Boolean,
+  }),
 ]);
 
 const MessageFromHostSchema = Schema.Union([
@@ -29,6 +33,10 @@ const MessageFromHostSchema = Schema.Union([
     requestId: Schema.String,
     problem: Schema.optional(Schema.String),
   }),
+  Schema.Struct({
+    kind: Schema.Literal("attach_renderer_port"),
+    allowedMethods: Schema.optional(Schema.Array(Schema.String)),
+  }),
 ]);
 
 export type MessageToHost = typeof MessageToHostSchema.Type;
@@ -37,23 +45,53 @@ export type MessageFromHost = typeof MessageFromHostSchema.Type;
 export const isMessageToHost = Schema.is(MessageToHostSchema);
 const isMessageFromHost = Schema.is(MessageFromHostSchema);
 
-export interface HostPort {
+export interface AuthorityMessagePort {
   postMessage(message: unknown): void;
   on(event: "message", listener: (event: { readonly data?: unknown }) => void): void;
+  on(event: "close", listener: () => void): void;
+  start(): void;
+  close(): void;
+}
+
+export interface HostPort {
+  postMessage(message: unknown): void;
+  on(
+    event: "message",
+    listener: (event: {
+      readonly data?: unknown;
+      readonly ports?: readonly AuthorityMessagePort[];
+    }) => void,
+  ): void;
+}
+
+export interface HostChannelHandlers {
+  readonly onShutdown: () => void;
+  readonly onAttachRendererPort?: (
+    port: AuthorityMessagePort,
+    allowedMethods: ReadonlySet<string> | undefined,
+  ) => void;
 }
 
 export class HostChannel {
   private readonly port: HostPort;
   private readonly waitingForTrash = new Map<string, (problem: string | undefined) => void>();
 
-  constructor(port: HostPort, onShutdown: () => void) {
+  constructor(port: HostPort, handlers: HostChannelHandlers) {
     this.port = port;
-    port.on("message", ({ data }) => {
+    port.on("message", ({ data, ports }) => {
       if (!isMessageFromHost(data)) {
         return;
       }
       if (data.kind === "shutdown") {
-        onShutdown();
+        handlers.onShutdown();
+        return;
+      }
+      if (data.kind === "attach_renderer_port") {
+        const rendererPort = ports?.[0];
+        if (rendererPort) {
+          const allowedMethods = data.allowedMethods ? new Set(data.allowedMethods) : undefined;
+          handlers.onAttachRendererPort?.(rendererPort, allowedMethods);
+        }
         return;
       }
       this.waitingForTrash.get(data.requestId)?.(data.problem);
@@ -63,6 +101,10 @@ export class HostChannel {
 
   announceReady(endpoint: LocalIpcEndpoint, secret?: string): void {
     this.send({ kind: "ready", endpoint, ...(secret === undefined ? {} : { secret }) });
+  }
+
+  announceMarkAvailability(canSendMarks: boolean): void {
+    this.send({ kind: "mark_availability", canSendMarks });
   }
 
   moveToTrash(entryPath: string): Promise<void> {

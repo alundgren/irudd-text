@@ -1,13 +1,32 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { Tool } from "effect/ai";
-import { WindowActionSchema, type AuthorityIpcClient } from "@irudd-text/authority";
+import {
+  DEFAULT_PICTURE_MAX_WIDTH,
+  DocumentUriSchema,
+  MAX_PICTURE_MAX_WIDTH,
+  MIN_PICTURE_MAX_WIDTH,
+  PictureMaxWidthSchema,
+  PictureRegionSchema,
+  WindowActionSchema,
+  type AuthorityIpcClient,
+  type PictureRegion,
+} from "@irudd-text/authority";
+import type { DocumentUri } from "@irudd-text/core";
 import { McpToolFailureSchema, toToolFailure } from "./tool-failure.ts";
 
 const WindowLookTool = Tool.make("window_look", {
-  description:
-    "Take a picture of the whole irudd-text window as it is now, once it has stopped moving, also when it lies behind other windows or is minimised. Returns the absolute path of a PNG file to open.",
-  parameters: Tool.EmptyParams,
+  description: [
+    "Take a picture of the irudd-text window or one named region of it as it is now, once it has stopped moving, also when it lies behind other windows or is minimised. Returns the absolute path of a PNG file to open.",
+    'region: "window" (whole window, default when uri is omitted), "sheet" (a shown file card with its header, default when uri is given), "editor" (a file\'s text editor pane), "preview" (a file\'s Markdown, HTML or picture preview pane, or the close-up preview), or "file_list" (the file list sidebar when open).',
+    "uri: picks which shown file to picture when two share the window (for sheet, editor or preview); without it, pictures the active file.",
+    `maxWidth: caps the output PNG width in pixels (${MIN_PICTURE_MAX_WIDTH} to ${MAX_PICTURE_MAX_WIDTH}, default ${DEFAULT_PICTURE_MAX_WIDTH}) without upscaling.`,
+  ].join("\n"),
+  parameters: Schema.Struct({
+    region: Schema.optionalKey(PictureRegionSchema),
+    uri: Schema.optionalKey(DocumentUriSchema),
+    maxWidth: Schema.optionalKey(PictureMaxWidthSchema),
+  }),
   success: Schema.Struct({ picturePath: Schema.String }),
   failure: McpToolFailureSchema,
 }).annotate(Tool.Readonly, true);
@@ -41,9 +60,23 @@ export const WINDOW_TOOLS = [WindowLookTool, WindowActTool] as const;
 
 export function createWindowHandlers(client: AuthorityIpcClient) {
   return {
-    window_look: () =>
+    window_look: ({
+      region,
+      uri,
+      maxWidth,
+    }: {
+      readonly region?: PictureRegion;
+      readonly uri?: DocumentUri;
+      readonly maxWidth?: number;
+    }) =>
       Effect.tryPromise({
-        try: async () => ({ picturePath: await client.call("takeWindowPicture", {}) }),
+        try: async () => ({
+          picturePath: await client.call("takeWindowPicture", {
+            ...(region === undefined ? {} : { region }),
+            ...(uri === undefined ? {} : { uri }),
+            ...(maxWidth === undefined ? {} : { maxWidth }),
+          }),
+        }),
         catch: toToolFailure,
       }),
 

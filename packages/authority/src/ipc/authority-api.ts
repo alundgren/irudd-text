@@ -13,7 +13,11 @@ import {
   ArrangementSchema,
   WindowSettingsSchema,
 } from "../desk/desk-schemas.ts";
-import { WindowActionSchema, WindowOutcomeSchema } from "../window/window-actions.ts";
+import {
+  WindowActionSchema,
+  WindowOutcomeSchema,
+  WindowPictureOptionsSchema,
+} from "../window/window-actions.ts";
 
 export interface AuthorityCall<Params, Result> {
   readonly params: Schema.Decoder<Params>;
@@ -296,9 +300,9 @@ const AUTHORITY_CALLS = {
     run: ({ window }, action) => window.act(action),
   }),
   takeWindowPicture: defineCall({
-    params: Schema.Struct({}),
+    params: WindowPictureOptionsSchema,
     result: Schema.String,
-    run: ({ window }) => window.takePicture(),
+    run: ({ window }, params) => window.takePicture(params),
   }),
   windowAnswered: defineCall({
     params: Schema.Struct({ requestId: Schema.String, outcome: WindowOutcomeSchema }),

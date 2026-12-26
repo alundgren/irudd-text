@@ -19,6 +19,13 @@ import {
   type AuthorityParams,
   type AuthorityResult,
 } from "./authority-api.ts";
+import type { AuthorityMessagePort } from "./host-channel.ts";
+import {
+  attachRendererPortSession,
+  createRendererAttachments,
+  type RendererAttachments,
+  type RendererPortSession,
+} from "./port-server.ts";
 import {
   CancelFrameSchema,
   HelloFrameSchema,
@@ -31,9 +38,11 @@ const MAX_FRAME_BYTES = 16 * 1024 * 1024;
 const HANDSHAKE_TIMEOUT_MS = 2_000;
 const INTRODUCTION: AuthorityMethod = "introduceAgent";
 
+type ClientRole = "agent" | "renderer" | "host";
+
 interface ConnectionContext {
   readonly actorId: ActorId;
-  readonly role: "agent" | "renderer";
+  readonly role: ClientRole;
   readonly socket: net.Socket;
   readonly runningRequests: Map<string, AbortController>;
 }
@@ -80,7 +89,6 @@ function sendJsonLine(socket: net.Socket, payload: unknown): void {
   pendingSocketWrites.set(socket, queued);
   queueMicrotask(() => flushSocketWrites(socket));
 }
-
 function formatErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -114,6 +122,10 @@ export async function dispatchAuthorityMethod(
 export interface AuthorityIpcServer {
   readonly endpoint: LocalIpcEndpoint;
   readonly secret: string;
+  readonly attachRendererPort: (
+    port: AuthorityMessagePort,
+    allowedMethods?: ReadonlySet<string>,
+  ) => void;
   readonly close: () => Promise<void>;
 }
 
@@ -189,7 +201,7 @@ function attachSocketConnection(options: {
   readonly getHandshakeSecret: () => string | undefined;
   readonly allocateConnectionId: () => number;
   readonly sockets: Set<net.Socket>;
-  readonly rendererSockets: Set<net.Socket>;
+  readonly renderers: RendererAttachments;
   readonly eventCleanups: Map<net.Socket, () => void>;
 }): void {
   const {
@@ -198,7 +210,7 @@ function attachSocketConnection(options: {
     getHandshakeSecret,
     allocateConnectionId,
     sockets,
-    rendererSockets,
+    renderers,
     eventCleanups,
   } = options;
   sockets.add(socket);
@@ -246,14 +258,13 @@ function attachSocketConnection(options: {
     }
     clearTimeout(handshakeTimer);
     const actorId =
-      hello.role === "renderer"
-        ? HUMAN_ACTOR_ID
-        : `agent:${sanitizeClientLabel(hello.clientName)}:${allocateConnectionId()}`;
+      hello.role === "agent"
+        ? `agent:${sanitizeClientLabel(hello.clientName)}:${allocateConnectionId()}`
+        : HUMAN_ACTOR_ID;
     context = { actorId, role: hello.role, socket, runningRequests };
     if (hello.role === "renderer") {
-      rendererSockets.add(socket);
-      authority.window.attach();
-    } else {
+      renderers.attach(socket);
+    } else if (hello.role === "agent") {
       authority.desk.agentConnected(actorId, hello.clientName, hello.t3Chat);
     }
     if (hello.subscribeEvents) {
@@ -329,8 +340,8 @@ function attachSocketConnection(options: {
     if (context?.role === "agent") {
       authority.agentDisconnected(context.actorId);
     }
-    if (rendererSockets.delete(socket) && rendererSockets.size === 0) {
-      authority.window.detach();
+    if (context?.role === "renderer") {
+      renderers.detach(socket);
     }
   });
 
@@ -347,7 +358,8 @@ export async function startAuthorityIpcServer(
   await clearStaleUnixSocket(endpoint.socketPath);
 
   const sockets = new Set<net.Socket>();
-  const rendererSockets = new Set<net.Socket>();
+  const renderers = createRendererAttachments(authority);
+  const portSessions = new Set<RendererPortSession>();
   const eventCleanups = new Map<net.Socket, () => void>();
   let handshakeSecret: string | undefined;
   let nextConnectionNumber = 1;
@@ -359,7 +371,7 @@ export async function startAuthorityIpcServer(
       getHandshakeSecret: () => handshakeSecret,
       allocateConnectionId: () => nextConnectionNumber++,
       sockets,
-      rendererSockets,
+      renderers,
       eventCleanups,
     });
   });
@@ -384,7 +396,32 @@ export async function startAuthorityIpcServer(
   return {
     endpoint,
     secret: handshakeSecret,
+    attachRendererPort: (port, allowedMethods) => {
+      let session: RendererPortSession | undefined;
+      let closedDuringAttach = false;
+      session = attachRendererPortSession({
+        authority,
+        port,
+        allowedMethods,
+        renderers,
+        dispatch: dispatchAuthorityMethod,
+        onClosed: () => {
+          if (session) {
+            portSessions.delete(session);
+          } else {
+            closedDuringAttach = true;
+          }
+        },
+      });
+      if (!closedDuringAttach) {
+        portSessions.add(session);
+      }
+    },
     close: async () => {
+      for (const session of portSessions) {
+        session.close();
+      }
+      portSessions.clear();
       for (const cleanup of eventCleanups.values()) {
         cleanup();
       }
@@ -393,7 +430,7 @@ export async function startAuthorityIpcServer(
         socket.destroy();
       }
       sockets.clear();
-      rendererSockets.clear();
+      renderers.clear();
       await new Promise<void>((resolve) => {
         server.close(() => resolve());
       });

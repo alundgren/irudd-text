@@ -81,7 +81,22 @@ export {
   type StructuredBufferEdit,
   type UnsavedWork,
 } from "./ipc/authority-api.ts";
-export { isMessageToHost, type MessageFromHost, type MessageToHost } from "./ipc/host-channel.ts";
+export {
+  HostChannel,
+  isMessageToHost,
+  type AuthorityMessagePort,
+  type HostChannelHandlers,
+  type HostPort,
+  type MessageFromHost,
+  type MessageToHost,
+} from "./ipc/host-channel.ts";
+export {
+  attachRendererPortSession,
+  createRendererAttachments,
+  type AttachRendererPortOptions,
+  type RendererAttachments,
+  type RendererPortSession,
+} from "./ipc/port-server.ts";
 export { isT3Chat, type T3Chat } from "./chats/t3-chat.ts";
 export { IPC_PROTOCOL_VERSION } from "./ipc/protocol.ts";
 export {
@@ -121,12 +136,20 @@ export {
   type WindowSettings,
 } from "./desk/desk-schemas.ts";
 export {
+  DEFAULT_PICTURE_MAX_WIDTH,
+  MAX_PICTURE_MAX_WIDTH,
+  MIN_PICTURE_MAX_WIDTH,
+  PictureMaxWidthSchema,
+  PictureRegionSchema,
   WindowActionSchema,
+  WindowPictureOptionsSchema,
   type DrawerPage,
   type FinderPage,
+  type PictureRegion,
   type PlaceInFileList,
   type WindowAction,
   type WindowOutcome,
+  type WindowPictureOptions,
   type WindowRequest,
 } from "./window/window-actions.ts";
 export { RecoveryStore, type PersistedRecoveryBuffer } from "./persistence/recovery-store.ts";

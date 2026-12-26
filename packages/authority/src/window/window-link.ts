@@ -2,11 +2,13 @@ import crypto from "node:crypto";
 import type { DocumentUri, ViewportSnapshot } from "@irudd-text/core";
 import { AuthorityError } from "../authority-error.ts";
 import type { AuthorityEvent } from "../authority/authority-types.ts";
-import type {
-  PlaceInFileList,
-  WindowAction,
-  WindowOutcome,
-  WindowRequest,
+import {
+  DEFAULT_PICTURE_MAX_WIDTH,
+  type PlaceInFileList,
+  type WindowAction,
+  type WindowOutcome,
+  type WindowPictureOptions,
+  type WindowRequest,
 } from "./window-actions.ts";
 
 const LONGEST_ACTION_MS = 8_000;
@@ -57,8 +59,14 @@ export class WindowLink {
     await this.ask(this.withCurrentUris(action));
   }
 
-  async takePicture(): Promise<string> {
-    const { picturePath } = await this.ask({ kind: "take_picture" });
+  async takePicture(options: WindowPictureOptions = {}): Promise<string> {
+    const request: Extract<WindowRequest, { readonly kind: "take_picture" }> = {
+      kind: "take_picture",
+      ...(options.region === undefined ? {} : { region: options.region }),
+      ...(options.uri === undefined ? {} : { uri: this.options.currentUriOf(options.uri) }),
+      maxWidth: options.maxWidth ?? DEFAULT_PICTURE_MAX_WIDTH,
+    };
+    const { picturePath } = await this.ask(request);
     if (picturePath === undefined) {
       throw new AuthorityError({
         code: "window_refused",

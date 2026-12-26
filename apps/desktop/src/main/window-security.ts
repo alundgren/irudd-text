@@ -1,4 +1,4 @@
-import { BrowserWindow, session, type IpcMainInvokeEvent } from "electron";
+import { BrowserWindow, session, type IpcMainEvent } from "electron";
 import { PREVIEW_SCHEME } from "../ipc.contract.ts";
 import { windowIconPath } from "./app-icon.ts";
 import { APP_NAME } from "./installation/installation-files.ts";
@@ -29,7 +29,7 @@ export function installDefaultSessionPermissions(shellUrl: string): void {
 export function createShellSenderGuard(options: {
   readonly shellUrl: string;
   readonly getMainWindow: () => BrowserWindow | undefined;
-}): (event: IpcMainInvokeEvent) => void {
+}): (event: Pick<IpcMainEvent, "senderFrame">) => void {
   return (event) => {
     const senderUrl = event.senderFrame?.url;
     const mainFrame = options.getMainWindow()?.webContents.mainFrame;
