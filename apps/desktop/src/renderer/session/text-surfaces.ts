@@ -20,6 +20,8 @@ import type { MountSurfaceOptions, MountedEditorSurface } from "./open-file.ts";
 const LINE_HEIGHT_PER_TEXT_SIZE = 1.57;
 const SPACE_BELOW_TEXT = 160;
 const MAX_LINES_CHECKED = 4_000;
+const INITIAL_TEXT_PROBE_CHARS = 16_384;
+const TEXT_PROBE_CHUNK_CHARS = 65_536;
 const PICTURE_RESOLUTION = 0.5;
 
 export interface AttachedTextSurface {
@@ -60,10 +62,20 @@ interface SurfaceEntry {
 }
 
 function hasOnlyText(text: Text): boolean {
-  for (let line = 1; line <= Math.min(text.lines, MAX_LINES_CHECKED); line++) {
-    if (text.line(line).text.includes("\0")) {
+  const lastCheckedLine = Math.min(text.lines, MAX_LINES_CHECKED);
+  const endOffset = lastCheckedLine > 0 ? text.line(lastCheckedLine).to : 0;
+  if (endOffset === 0) {
+    return true;
+  }
+  let offset = 0;
+  let chunkSize = INITIAL_TEXT_PROBE_CHARS;
+  while (offset < endOffset) {
+    const next = Math.min(endOffset, offset + chunkSize);
+    if (text.slice(offset, next).includes("\0")) {
       return false;
     }
+    offset = next;
+    chunkSize = TEXT_PROBE_CHUNK_CHARS;
   }
   return true;
 }

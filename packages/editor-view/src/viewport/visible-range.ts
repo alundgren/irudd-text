@@ -1,4 +1,4 @@
-const DEFAULT_OVERSCAN_LINES = 8;
+const DEFAULT_OVERSCAN_LINES = 4;
 
 export interface VisibleLineRange {
   readonly firstVisibleLine: number;

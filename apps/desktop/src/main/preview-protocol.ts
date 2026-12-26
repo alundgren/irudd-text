@@ -83,13 +83,21 @@ export class PreviewFiles {
     }
     const client = await this.authorityClient();
     const { folders } = await client.call("getEditorState", {});
-    const rootPath =
-      folders
-        .map((folder) => folder.rootPath)
-        .filter((candidate) => isInside(candidate, filePath))
-        .sort((left, right) => right.length - left.length)[0] ?? path.dirname(filePath);
-    const relativePath = path.relative(rootPath, filePath).split(path.sep).map(encodeURIComponent);
-    return `${PREVIEW_SCHEME}://${this.idForRoot(rootPath)}/${relativePath.join("/")}`;
+    let rootPath: string | undefined;
+    for (const folder of folders) {
+      if (
+        isInside(folder.rootPath, filePath) &&
+        (!rootPath || folder.rootPath.length > rootPath.length)
+      ) {
+        rootPath = folder.rootPath;
+      }
+    }
+    const chosenRoot = rootPath ?? path.dirname(filePath);
+    const relativePath = path
+      .relative(chosenRoot, filePath)
+      .split(path.sep)
+      .map(encodeURIComponent);
+    return `${PREVIEW_SCHEME}://${this.idForRoot(chosenRoot)}/${relativePath.join("/")}`;
   }
 
   private idForRoot(rootPath: string): string {

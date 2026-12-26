@@ -189,12 +189,17 @@ function openOnDisk(
   readonly sqlite: DatabaseSync;
   readonly writeProblem?: string | undefined;
 } {
-  const existedBeforeOpen = fs.existsSync(databasePath);
+  const existedBeforeOpen = !hasNoDatabaseFiles(databasePath);
   fs.mkdirSync(path.dirname(databasePath), { recursive: true });
   const sqlite = new DatabaseSync(databasePath);
   try {
     sqlite.exec("PRAGMA busy_timeout = 5000;");
     const knownVersion = readKnownVersion(sqlite);
+    if (!existedBeforeOpen && knownVersion === 0) {
+      const writeProblem = configureJournal(sqlite);
+      runTransaction(sqlite, () => applyMigrations(sqlite, 0));
+      return { sqlite, writeProblem };
+    }
     verifyQuickCheck(sqlite);
     if (knownVersion < MIGRATIONS.length) {
       runTransaction(sqlite, () => applyMigrations(sqlite, knownVersion));

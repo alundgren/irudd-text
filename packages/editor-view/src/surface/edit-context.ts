@@ -1,6 +1,7 @@
 import { createSelection } from "@irudd-text/core";
 import {
   computeEditWindow,
+  selectionFitsInWindow,
   shouldRecenterWindow,
   toDocumentOffset,
   toWindowOffset,
@@ -48,13 +49,20 @@ export interface CompositionRange {
   readonly to: number;
 }
 
+const BOUNDS_SYNC_DEBOUNCE_MS = 50;
+
 export interface EditContextBindingOptions {
   readonly host: HTMLElement;
+  readonly boundsHost?: HTMLElement | undefined;
   readonly controller: EditorController;
   readonly renderer: PooledLineRenderer;
   readonly defaultLineHeight: number;
   readonly onCompositionChange: (range: CompositionRange | undefined) => void;
-  readonly onSyncNeeded: (forceEditContextSync: boolean, reportViewportNow: boolean) => void;
+  readonly onSyncNeeded: (
+    forceEditContextSync: boolean,
+    reportViewportNow: boolean,
+    deferBoundsUpdate?: boolean,
+  ) => void;
 }
 
 function sameRect(left: DOMRect | undefined, right: DOMRect): boolean {
@@ -69,6 +77,7 @@ function sameRect(left: DOMRect | undefined, right: DOMRect): boolean {
 
 export class EditContextBinding {
   private readonly host: EditContextHostElement;
+  private readonly boundsHost: HTMLElement;
   private readonly controller: EditorController;
   private readonly renderer: PooledLineRenderer;
   private readonly defaultLineHeight: number;
@@ -76,15 +85,18 @@ export class EditContextBinding {
   private readonly onSyncNeeded: (
     forceEditContextSync: boolean,
     reportViewportNow: boolean,
+    deferBoundsUpdate?: boolean,
   ) => void;
   private readonly editContext: EditContextLike | undefined;
   private editWindow: EditContextWindow;
   private lastControlBounds: DOMRect | undefined;
   private lastSelectionBounds: DOMRect | undefined;
+  private boundsSyncTimer: ReturnType<typeof setTimeout> | undefined;
   private cleanupListeners: (() => void) | undefined;
 
   constructor(options: EditContextBindingOptions) {
     this.host = options.host as EditContextHostElement;
+    this.boundsHost = options.boundsHost ?? options.host;
     this.controller = options.controller;
     this.renderer = options.renderer;
     this.defaultLineHeight = options.defaultLineHeight;
@@ -118,7 +130,7 @@ export class EditContextBinding {
     return this.editWindow;
   }
 
-  sync(forceTextSync: boolean, measuredCaretRect?: DOMRect): void {
+  sync(forceTextSync: boolean, deferBoundsUpdate = false): void {
     if (!this.editContext || this.controller.isComposing) {
       return;
     }
@@ -136,14 +148,45 @@ export class EditContextBinding {
     if (this.editContext.selectionStart !== selStart || this.editContext.selectionEnd !== selEnd) {
       this.editContext.updateSelection(selStart, selEnd);
     }
-    const controlBounds = this.host.getBoundingClientRect();
+    if (deferBoundsUpdate) {
+      this.scheduleBoundsSync();
+      return;
+    }
+    this.clearBoundsSyncTimer();
+    this.syncBounds();
+  }
+
+  private scheduleBoundsSync(): void {
+    this.clearBoundsSyncTimer();
+    this.boundsSyncTimer = setTimeout(() => {
+      this.boundsSyncTimer = undefined;
+      if (!this.controller.isComposing) {
+        this.syncBounds();
+      }
+    }, BOUNDS_SYNC_DEBOUNCE_MS);
+  }
+
+  private clearBoundsSyncTimer(): void {
+    if (this.boundsSyncTimer !== undefined) {
+      clearTimeout(this.boundsSyncTimer);
+      this.boundsSyncTimer = undefined;
+    }
+  }
+
+  private syncBounds(): void {
+    if (!this.editContext) {
+      return;
+    }
+    const controlBounds = this.boundsHost.getBoundingClientRect();
     if (!sameRect(this.lastControlBounds, controlBounds)) {
       this.lastControlBounds = controlBounds;
       this.editContext.updateControlBounds(controlBounds);
     }
-    const caretRect =
-      measuredCaretRect ??
-      this.renderer.measureOffsetRect(this.controller.text, this.controller.selection.head);
+    const caretRect = this.renderer.measureCaretClientRect(
+      this.controller.text,
+      this.controller.selection.head,
+      controlBounds,
+    );
     if (caretRect && !sameRect(this.lastSelectionBounds, caretRect)) {
       this.lastSelectionBounds = caretRect;
       this.editContext.updateSelectionBounds(caretRect);
@@ -151,6 +194,7 @@ export class EditContextBinding {
   }
 
   destroy(): void {
+    this.clearBoundsSyncTimer();
     this.cleanupListeners?.();
     this.cleanupListeners = undefined;
     if (this.controller.isComposing) {
@@ -166,16 +210,37 @@ export class EditContextBinding {
     const onTextUpdate = (rawEvent: Event): void => {
       const event = rawEvent as TextUpdateEventLike;
       const normalizedText = event.text.replace(/\r\n/g, "\n");
-      const docFrom = toDocumentOffset(event.updateRangeStart, this.editWindow);
-      const docTo = toDocumentOffset(event.updateRangeEnd, this.editWindow);
+      let docFrom = toDocumentOffset(event.updateRangeStart, this.editWindow);
+      let docTo = toDocumentOffset(event.updateRangeEnd, this.editWindow);
+      let nextStartOffset = this.editWindow.startOffset;
+
+      const currentSelection = this.controller.selection;
+      if (!selectionFitsInWindow(currentSelection, this.editWindow)) {
+        const fullFrom = Math.min(currentSelection.anchor, currentSelection.head);
+        const fullTo = Math.max(currentSelection.anchor, currentSelection.head);
+        const clampedFrom = toDocumentOffset(
+          toWindowOffset(fullFrom, this.editWindow),
+          this.editWindow,
+        );
+        const clampedTo = toDocumentOffset(
+          toWindowOffset(fullTo, this.editWindow),
+          this.editWindow,
+        );
+        if (docFrom === clampedFrom && docTo === clampedTo) {
+          nextStartOffset -= docFrom - fullFrom;
+          docFrom = fullFrom;
+          docTo = fullTo;
+        }
+      }
 
       const nextWindowText =
         this.editWindow.text.slice(0, event.updateRangeStart) +
         normalizedText +
         this.editWindow.text.slice(event.updateRangeEnd);
-      const nextEndOffset = this.editWindow.startOffset + nextWindowText.length;
+      const nextEndOffset = nextStartOffset + nextWindowText.length;
       const tentativeWindow: EditContextWindow = {
         ...this.editWindow,
+        startOffset: nextStartOffset,
         endOffset: nextEndOffset,
         text: nextWindowText,
       };
@@ -195,11 +260,15 @@ export class EditContextBinding {
         return;
       }
 
+      const startLine = this.controller.text.lineAt(
+        Math.min(this.controller.text.length, nextStartOffset),
+      ).number;
       const endLine = this.controller.text.lineAt(
         Math.min(this.controller.text.length, nextEndOffset),
       ).number;
       this.editWindow = {
         ...tentativeWindow,
+        startLine,
         endLine,
       };
       if (this.controller.isComposing) {
@@ -209,10 +278,12 @@ export class EditContextBinding {
         });
       }
       this.renderer.ensureOffsetVisible(this.controller.text, this.controller.selection.head);
-      this.onSyncNeeded(false, false);
+      this.onSyncNeeded(false, false, !this.controller.isComposing);
     };
 
     const onCompositionStart = (): void => {
+      this.clearBoundsSyncTimer();
+      this.syncBounds();
       this.controller.beginComposition();
       const head = this.controller.selection.head;
       this.onCompositionChange({ from: head, to: head });

@@ -54,13 +54,18 @@ function followHostMessages(
   });
 }
 
-function waitForProcessReady(child: UtilityProcess): Promise<LocalIpcEndpoint> {
-  return new Promise<LocalIpcEndpoint>((resolve, reject) => {
+interface ReadyAuthority {
+  readonly endpoint: LocalIpcEndpoint;
+  readonly secret?: string | undefined;
+}
+
+function waitForProcessReady(child: UtilityProcess): Promise<ReadyAuthority> {
+  return new Promise<ReadyAuthority>((resolve, reject) => {
     let settled = false;
 
     const onMessage = (message: unknown): void => {
       if (isMessageToHost(message) && message.kind === "ready") {
-        finish(() => resolve(message.endpoint));
+        finish(() => resolve({ endpoint: message.endpoint, secret: message.secret }));
       }
     };
 
@@ -137,9 +142,9 @@ export async function startAuthorityHost(options: {
   child.stderr?.setEncoding("utf8");
   child.stderr?.on("data", onStartupStderr);
 
-  let endpoint: LocalIpcEndpoint;
+  let ready: ReadyAuthority;
   try {
-    endpoint = await waitForProcessReady(child);
+    ready = await waitForProcessReady(child);
   } catch (error) {
     child.stderr?.removeListener("data", onStartupStderr);
     child.kill();
@@ -164,8 +169,10 @@ export async function startAuthorityHost(options: {
     }
   });
 
+  const { endpoint, secret } = ready;
   const client = new AuthorityIpcClient({
     endpoint,
+    secret,
     clientName: "desktop-shell",
     role: "host",
     subscribeEvents: false,

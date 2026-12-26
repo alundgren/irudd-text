@@ -2,6 +2,48 @@ import type { Text } from "@irudd-text/core";
 import { codeUnitStepAt, snapToCodePointBoundary } from "../code-point.ts";
 import type { LineContentRow } from "./highlights.ts";
 
+export interface TextNodePosition {
+  readonly node: globalThis.Text;
+  readonly offset: number;
+}
+
+export function locateTextOffset(
+  content: HTMLElement,
+  targetOffset: number,
+  preferStartOfNext = false,
+): TextNodePosition | undefined {
+  let remaining = Math.max(0, targetOffset);
+  let lastText: globalThis.Text | undefined;
+  for (let child = content.firstChild; child !== null; child = child.nextSibling) {
+    const textNode =
+      child.nodeType === Node.TEXT_NODE
+        ? (child as globalThis.Text)
+        : child.firstChild?.nodeType === Node.TEXT_NODE
+          ? (child.firstChild as globalThis.Text)
+          : undefined;
+    if (!textNode) {
+      continue;
+    }
+    const length = textNode.data.length;
+    if (preferStartOfNext ? remaining < length : remaining <= length) {
+      return { node: textNode, offset: remaining };
+    }
+    remaining -= length;
+    lastText = textNode;
+  }
+  return lastText ? { node: lastText, offset: lastText.data.length } : undefined;
+}
+
+function firstNonEmptyRect(rects: DOMRectList): DOMRect | undefined {
+  for (let index = 0; index < rects.length; index++) {
+    const rect = rects[index]!;
+    if (rect.width > 0) {
+      return rect;
+    }
+  }
+  return rects.length > 0 ? rects[0]! : undefined;
+}
+
 export function drawnScaleOf(element: HTMLElement): number {
   const laidOutWidth = element.offsetWidth;
   const drawnWidth = element.getBoundingClientRect().width;
@@ -22,24 +64,27 @@ export function measureTextOffsetRect(options: {
     return undefined;
   }
   const column = Math.max(0, Math.min(lineInfo.text.length, clamped - lineInfo.from));
-  const textNode = row.content.firstChild;
-  if (!textNode || textNode.nodeType !== Node.TEXT_NODE) {
+  const hasNextChar = column < lineInfo.text.length;
+  const startPos = locateTextOffset(row.content, column, hasNextChar);
+  if (!startPos) {
     const rect = row.content.getBoundingClientRect();
     return new DOMRect(rect.left, rect.top, 0, lineHeight);
   }
-  const domRange = document.createRange();
-  if (column < lineInfo.text.length) {
+  const domRange = row.content.ownerDocument.createRange();
+  if (hasNextChar) {
     const step = codeUnitStepAt(lineInfo.text, column);
-    domRange.setStart(textNode, column);
-    domRange.setEnd(textNode, column + step);
-    const rects = domRange.getClientRects();
-    if (rects.length > 0) {
-      const first = rects[0]!;
-      return new DOMRect(first.left, first.top, first.width, lineHeight);
+    const endPos = locateTextOffset(row.content, column + step, false);
+    if (endPos) {
+      domRange.setStart(startPos.node, startPos.offset);
+      domRange.setEnd(endPos.node, endPos.offset);
+      const first = firstNonEmptyRect(domRange.getClientRects());
+      if (first) {
+        return new DOMRect(first.left, first.top, first.width, lineHeight);
+      }
     }
   }
-  domRange.setStart(textNode, column);
-  domRange.setEnd(textNode, column);
+  domRange.setStart(startPos.node, startPos.offset);
+  domRange.setEnd(startPos.node, startPos.offset);
   const rects = domRange.getClientRects();
   if (rects.length > 0) {
     const first = rects[0]!;
@@ -64,11 +109,7 @@ export function hitTestTextPointToOffset(options: {
   const lineNumber = Math.max(1, Math.min(text.lines, Math.floor(relativeY / drawnLineHeight) + 1));
   const lineInfo = text.line(lineNumber);
   const row = activeByLine.get(lineNumber);
-  if (!row) {
-    return lineInfo.from;
-  }
-  const textNode = row.content.firstChild;
-  if (!textNode || textNode.nodeType !== Node.TEXT_NODE || lineInfo.text.length === 0) {
+  if (!row || lineInfo.text.length === 0 || !row.content.firstChild) {
     return lineInfo.from;
   }
 

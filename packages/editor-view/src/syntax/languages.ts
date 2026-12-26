@@ -1,6 +1,7 @@
 import { PLAIN_TEXT, createRuleLanguage, type TokenRule } from "./rule-tokenizer.ts";
 import type { Language } from "./tokens.ts";
 
+const WHITESPACE: TokenRule = { pattern: /[ \t]+/ };
 const NUMBER: TokenRule = {
   pattern: /\b(?:0[xob][\da-f_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:e[+-]?\d+)?)n?\b/i,
   kind: "number",
@@ -19,6 +20,7 @@ const SCRIPT = createRuleLanguage(
   "script",
   {
     "": [
+      WHITESPACE,
       { pattern: /\/\/.*/, kind: "comment" },
       { pattern: /\/\*/, kind: "comment", goTo: "comment" },
       { pattern: /`/, kind: "string", goTo: "template" },
@@ -45,6 +47,7 @@ const SCRIPT = createRuleLanguage(
 
 const JSON_LANGUAGE = createRuleLanguage("json", {
   "": [
+    WHITESPACE,
     { pattern: /"(?:[^"\\]|\\.)*"(?=\s*:)/, kind: "name" },
     DOUBLE_QUOTED,
     { pattern: /\/\/.*/, kind: "comment" },
@@ -151,6 +154,7 @@ const MARKDOWN: Language = {
 
 const HASH_COMMENTED = createRuleLanguage("config", {
   "": [
+    WHITESPACE,
     { pattern: /#.*/, kind: "comment" },
     DOUBLE_QUOTED,
     SINGLE_QUOTED,

@@ -7,6 +7,7 @@ import { findStickyHeaders, maxStickyHeaders, type StickyHeader } from "./sticky
 import type { FileTreeRow } from "./tree-rows.ts";
 
 const OVERSCAN_ROWS = 12;
+const MAX_POOLED_ROWS = 128;
 
 export interface FileTreeViewOptions {
   readonly container: HTMLElement;
@@ -58,6 +59,8 @@ export class FileTreeView {
   private readonly resizeObserver: ResizeObserver;
   private readonly scrollSpace = new ScrollSpace();
   private readonly renderedRows = new Map<string, RowElement>();
+  private readonly rowPool: RowElement[] = [];
+  private readonly rowByElement = new WeakMap<Element, RowElement>();
   private readonly keyActions: ReadonlyMap<string, () => void>;
 
   private viewportHeight = 0;
@@ -369,6 +372,9 @@ export class FileTreeView {
       if (!wantedKeys.has(key)) {
         this.renderedRows.delete(key);
         rendered.element.remove();
+        if (this.rowPool.length < MAX_POOLED_ROWS) {
+          this.rowPool.push(rendered);
+        }
       }
     }
     const tabStopKey = focused?.row.key ?? this.findTabStop(visibleRows)?.row.key;
@@ -381,8 +387,12 @@ export class FileTreeView {
 
   private paintRow(placed: PlacedRow, tabStopKey: string | undefined): HTMLElement {
     const { row } = placed;
-    const rendered = this.renderedRows.get(row.key) ?? new RowElement();
-    this.renderedRows.set(row.key, rendered);
+    let rendered = this.renderedRows.get(row.key);
+    if (!rendered) {
+      rendered = this.rowPool.pop() ?? new RowElement();
+      this.rowByElement.set(rendered.element, rendered);
+      this.renderedRows.set(row.key, rendered);
+    }
     rendered.show(row, {
       active: this.isActive(row),
       open: row.kind === "entry" && this.openUris.has(row.entry.uri),
@@ -508,7 +518,11 @@ export class FileTreeView {
 
   private findRenderedRow(target: EventTarget | null): RowElement | undefined {
     const element = target instanceof Element ? target.closest(".tree-row") : null;
-    return [...this.renderedRows.values()].find((rendered) => rendered.element === element);
+    if (!element) {
+      return undefined;
+    }
+    const rendered = this.rowByElement.get(element);
+    return rendered && this.renderedRows.get(rendered.row.key) === rendered ? rendered : undefined;
   }
 
   private findFile(target: EventTarget | null): DocumentUri | undefined {

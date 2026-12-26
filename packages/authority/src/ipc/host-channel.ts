@@ -10,7 +10,11 @@ const LocalIpcEndpointSchema = Schema.Struct({
 });
 
 const MessageToHostSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("ready"), endpoint: LocalIpcEndpointSchema }),
+  Schema.Struct({
+    kind: Schema.Literal("ready"),
+    endpoint: LocalIpcEndpointSchema,
+    secret: Schema.optional(Schema.String),
+  }),
   Schema.Struct({
     kind: Schema.Literal("move_to_trash"),
     requestId: Schema.String,
@@ -95,8 +99,8 @@ export class HostChannel {
     });
   }
 
-  announceReady(endpoint: LocalIpcEndpoint): void {
-    this.send({ kind: "ready", endpoint });
+  announceReady(endpoint: LocalIpcEndpoint, secret?: string): void {
+    this.send({ kind: "ready", endpoint, ...(secret === undefined ? {} : { secret }) });
   }
 
   announceMarkAvailability(canSendMarks: boolean): void {

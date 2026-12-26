@@ -418,6 +418,79 @@ describe("state database", () => {
     });
   });
 
+  it("upgrades a user_version 2 database with rowid recovery_edits to WITHOUT ROWID without losing edits", async () => {
+    const filePath = path.join(root, "legacy-v2.txt");
+    await fs.writeFile(filePath, "on disk\n", "utf8");
+    await fs.mkdir(stateDir, { recursive: true });
+    const raw = new DatabaseSync(databasePath());
+    raw.exec(`
+      CREATE TABLE folders (
+        folder_id TEXT PRIMARY KEY,
+        root_uri TEXT NOT NULL UNIQUE,
+        root_path TEXT NOT NULL,
+        opened_at_ms INTEGER NOT NULL,
+        expanded_paths TEXT NOT NULL DEFAULT '[]'
+      );
+      CREATE TABLE recovery_buffers (
+        uri TEXT PRIMARY KEY,
+        content TEXT NOT NULL,
+        last_saved_content TEXT NOT NULL,
+        line_ending TEXT NOT NULL,
+        has_bom INTEGER NOT NULL,
+        dirty INTEGER NOT NULL,
+        rev INTEGER NOT NULL,
+        updated_at_ms INTEGER NOT NULL
+      );
+      CREATE TABLE recovery_edits (
+        uri TEXT NOT NULL,
+        rev INTEGER NOT NULL,
+        changes TEXT NOT NULL,
+        PRIMARY KEY (uri, rev)
+      );
+      CREATE TABLE window_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE questions (question_id TEXT PRIMARY KEY, asked_at_ms INTEGER NOT NULL, body TEXT NOT NULL);
+      PRAGMA user_version = 2;
+    `);
+    const fileUri = filePathToDocumentUri(filePath);
+    raw
+      .prepare(
+        `INSERT INTO recovery_buffers
+          (uri, content, last_saved_content, line_ending, has_bom, dirty, rev, updated_at_ms)
+         VALUES (:uri, :content, :lastSaved, :lineEnding, :hasBom, :dirty, :rev, :updatedAtMs)`,
+      )
+      .run({
+        uri: fileUri,
+        content: "on disk\n",
+        lastSaved: "on disk\n",
+        lineEnding: "\n",
+        hasBom: 0,
+        dirty: 1,
+        rev: 0,
+        updatedAtMs: Date.now(),
+      });
+    raw
+      .prepare("INSERT INTO recovery_edits (uri, rev, changes) VALUES (:uri, :rev, :changes)")
+      .run({
+        uri: fileUri,
+        rev: 1,
+        changes: JSON.stringify([{ from: 0, to: 0, insert: "saved-" }]),
+      });
+    raw.close();
+
+    await withAuthority(async (authority) => {
+      const opened = await authority.openFile(filePath);
+      expect(opened.recoveredFromStore).toBe(true);
+      expect(authority.getBufferSnapshot(opened.uri)?.content).toBe("saved-on disk\n");
+    });
+    const upgraded = new DatabaseSync(databasePath());
+    expect(upgraded.prepare("PRAGMA user_version").get()).toEqual({ user_version: 3 });
+    const schema = upgraded
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'recovery_edits'")
+      .get() as { readonly sql: string };
+    expect(schema.sql).toContain("WITHOUT ROWID");
+    upgraded.close();
+  });
+
   it("refuses a database from a newer version without changing it", async () => {
     await leaveUnsavedWork(path.join(root, "notes.txt"));
     const raw = new DatabaseSync(databasePath());
@@ -576,7 +649,7 @@ describe("state database", () => {
   it("detects missing tables when user_version is already current and keeps the file", async () => {
     await fs.mkdir(stateDir, { recursive: true });
     const raw = new DatabaseSync(databasePath());
-    raw.exec("PRAGMA user_version = 2");
+    raw.exec("PRAGMA user_version = 3");
     raw.close();
 
     await withAuthority(async (authority) => {

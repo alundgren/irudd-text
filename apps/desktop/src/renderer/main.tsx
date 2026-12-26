@@ -8,11 +8,16 @@ import { runWindowRequest } from "./app/window-requests.ts";
 import { menuActionForKeyChord } from "../shell-shortcuts.ts";
 import { IS_MAC } from "./shared/shortcut-text.ts";
 
+const EXTENDED_FONTS_DELAY_MS = 200;
 const FONTS_FILES_ARE_DRAWN_WITH = ['14px "JetBrains Mono Variable"', '14px "Archivo Variable"'];
 
 function nextFrameDrawn(): Promise<void> {
   return new Promise((resolve) => {
-    requestAnimationFrame(() => setTimeout(resolve, 0));
+    requestAnimationFrame(() => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => resolve();
+      channel.port2.postMessage(undefined);
+    });
   });
 }
 
@@ -50,7 +55,9 @@ async function start(): Promise<void> {
   } finally {
     await nextFrameDrawn();
     await window.iruddDesktop.revealWindow();
-    void import("./theme/fonts-extended.css").catch(() => undefined);
+    setTimeout(() => {
+      void import("./theme/fonts-extended.css").catch(() => undefined);
+    }, EXTENDED_FONTS_DELAY_MS);
   }
 }
 

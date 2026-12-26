@@ -51,6 +51,7 @@ const isCancelFrame = Schema.is(CancelFrameSchema);
 const decodeHelloFrame = Schema.decodeUnknownSync(HelloFrameSchema);
 const decodeRequestFrame = Schema.decodeUnknownSync(RequestFrameSchema);
 const paramDecoders = new Map<AuthorityMethod, (input: unknown) => unknown>();
+const pendingSocketWrites = new WeakMap<net.Socket, string[]>();
 
 function paramDecoderFor<Method extends AuthorityMethod>(
   method: Method,
@@ -63,12 +64,31 @@ function paramDecoderFor<Method extends AuthorityMethod>(
   return decode as (input: unknown) => AuthorityParams<Method>;
 }
 
-function sendJsonLine(socket: net.Socket, payload: unknown): void {
+function flushSocketWrites(socket: net.Socket): void {
+  const queued = pendingSocketWrites.get(socket);
+  if (!queued || queued.length === 0) {
+    return;
+  }
+  pendingSocketWrites.delete(socket);
   if (!socket.destroyed && socket.writable) {
-    socket.write(`${JSON.stringify(payload)}\n`);
+    socket.write(queued.length === 1 ? queued[0]! : queued.join(""));
   }
 }
 
+function sendJsonLine(socket: net.Socket, payload: unknown): void {
+  if (socket.destroyed || !socket.writable) {
+    return;
+  }
+  const line = `${JSON.stringify(payload)}\n`;
+  let queued = pendingSocketWrites.get(socket);
+  if (queued) {
+    queued.push(line);
+    return;
+  }
+  queued = [line];
+  pendingSocketWrites.set(socket, queued);
+  queueMicrotask(() => flushSocketWrites(socket));
+}
 function formatErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -101,6 +121,7 @@ export async function dispatchAuthorityMethod(
 
 export interface AuthorityIpcServer {
   readonly endpoint: LocalIpcEndpoint;
+  readonly secret: string;
   readonly attachRendererPort: (
     port: AuthorityMessagePort,
     allowedMethods?: ReadonlySet<string>,
@@ -218,6 +239,7 @@ function attachSocketConnection(options: {
         code: "invalid_hello",
         message: "Invalid handshake frame.",
       });
+      flushSocketWrites(socket);
       socket.destroy();
       return;
     }
@@ -230,6 +252,7 @@ function attachSocketConnection(options: {
         code: "unauthorized",
         message: "Handshake rejected.",
       });
+      flushSocketWrites(socket);
       socket.destroy();
       return;
     }
@@ -372,6 +395,7 @@ export async function startAuthorityIpcServer(
 
   return {
     endpoint,
+    secret: handshakeSecret,
     attachRendererPort: (port, allowedMethods) => {
       let session: RendererPortSession | undefined;
       let closedDuringAttach = false;

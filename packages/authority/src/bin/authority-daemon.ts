@@ -68,7 +68,7 @@ async function main(): Promise<void> {
         announceMarkAvailability(event.presence.canSendMarks);
       }
     });
-    host.announceReady(endpoint);
+    host.announceReady(endpoint, server.secret);
     announceMarkAvailability(authority.desk.presence.canSendMarks);
   } else {
     process.stderr.write(`irudd-text authority listening on ${endpoint.socketPath}\n`);

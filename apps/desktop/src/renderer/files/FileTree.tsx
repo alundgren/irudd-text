@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { useDesk, useDeskState, useArrangement } from "../app/desk-context.ts";
+import { LazyPagePane, LazySheetViewChoice } from "../app/lazy-views.ts";
 import { FileTreeView } from "./file-tree-view.ts";
 import { FileMenu } from "./FileMenu.tsx";
 import { dragFromList } from "../sheets/hand-gestures.ts";
@@ -23,9 +24,17 @@ export function FileTree(): ReactNode {
       onPressFile: (uri, event) => dragFromList(desk, uri, event),
     });
     shown.current = view;
+    const warmPreviewViews = (): void => {
+      void LazyPagePane.preload().catch(() => undefined);
+      void LazySheetViewChoice.preload().catch(() => undefined);
+    };
+    container.addEventListener("pointerdown", warmPreviewViews, { once: true, passive: true });
+    container.addEventListener("keydown", warmPreviewViews, { once: true, passive: true });
     const stopListening = desk.tree.subscribe(() => view.render());
     view.render();
     return () => {
+      container.removeEventListener("pointerdown", warmPreviewViews);
+      container.removeEventListener("keydown", warmPreviewViews);
       stopListening();
       view.dispose();
       container.remove();

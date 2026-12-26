@@ -38,15 +38,19 @@ export type Block = Placed &
   );
 
 const FENCE = /^( {0,3})(`{3,}|~{3,})\s*([^\s`]*)[^`]*$/;
+const INDENTED_CODE = /^(?: {4}|\t)/;
 const HEADING = /^ {0,3}(#{1,6})(?:\s+(.*?))?(?:\s+#+)?\s*$/;
 const RULE = /^ {0,3}(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/;
 const LIST_ITEM = /^( {0,3})([-*+]|\d{1,9}[.)])(\s+|$)(.*)$/;
+const PARAGRAPH_LIST_START = /^\s*(?:[-*+]|\d{1,9}[.)])\s+\S/;
 const QUOTE = /^ {0,3}> ?(.*)$/;
 const TABLE_DIVIDER = /^ {0,3}\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 const LINK_DEFINITION = /^ {0,3}\[([^\]]+)\]:\s*<?([^\s>]+)>?(?:\s+["'(].*["')])?\s*$/;
 const UNDERLINE = /^ {0,3}(=+|-+)\s*$/;
 const HTML_START = /^ {0,3}<(?:!--|\/?[a-z][\w-]*(?:\s|>|\/>|$))/i;
 const TASK = /^\[([ xX])\]\s+/;
+const NON_WHITESPACE = /\S/;
+const DIGIT = /\d/;
 const MAX_NESTING = 12;
 
 interface Source {
@@ -95,19 +99,53 @@ function parseInside(source: Source, lines: readonly string[], at: number): read
   });
 }
 
+function isClosingFence(line: string, markerChar: string, minCount: number): boolean {
+  let index = 0;
+  while (index < 3 && index < line.length && line[index] === " ") {
+    index++;
+  }
+  let count = 0;
+  while (index < line.length && line[index] === markerChar) {
+    count++;
+    index++;
+  }
+  if (count < minCount) {
+    return false;
+  }
+  while (index < line.length) {
+    const code = line.charCodeAt(index);
+    if (code !== 32 && code !== 9 && code !== 13) {
+      return false;
+    }
+    index++;
+  }
+  return true;
+}
+
+function stripUpToSpaces(line: string, maxSpaces: number): string {
+  if (maxSpaces === 0) {
+    return line;
+  }
+  let removed = 0;
+  while (removed < maxSpaces && removed < line.length && line[removed] === " ") {
+    removed++;
+  }
+  return removed === 0 ? line : line.slice(removed);
+}
+
 const readFence: ReadAt = (source, at) => {
   const fence = FENCE.exec(source.lines[at]!);
   if (!fence) {
     return undefined;
   }
   const indent = fence[1]!.length;
-  const closing = new RegExp(`^ {0,3}\\${fence[2]![0]}{${fence[2]!.length},}\\s*$`);
-  const leadingSpace = new RegExp(`^ {0,${indent}}`);
-  const end = findLine(source.lines, at + 1, (line) => closing.test(line));
+  const markerChar = fence[2]![0]!;
+  const markerLen = fence[2]!.length;
+  const end = findLine(source.lines, at + 1, (line) => isClosingFence(line, markerChar, markerLen));
   const next = Math.min(source.lines.length, end + 1);
   const text = source.lines
     .slice(at + 1, end)
-    .map((line) => line.replace(leadingSpace, ""))
+    .map((line) => stripUpToSpaces(line, indent))
     .join("\n");
   return {
     block: { ...placedAt(source, at, next), kind: "code", language: fence[3]!, text },
@@ -116,13 +154,13 @@ const readFence: ReadAt = (source, at) => {
 };
 
 const readIndentedCode: ReadAt = (source, at) => {
-  if (!/^(?: {4}|\t)/.test(source.lines[at]!)) {
+  if (!INDENTED_CODE.test(source.lines[at]!)) {
     return undefined;
   }
   let next = at;
   while (
     next < source.lines.length &&
-    (isBlank(source.lines[next]) || /^(?: {4}|\t)/.test(source.lines[next]!))
+    (isBlank(source.lines[next]) || INDENTED_CODE.test(source.lines[next]!))
   ) {
     next++;
   }
@@ -131,7 +169,7 @@ const readIndentedCode: ReadAt = (source, at) => {
   }
   const text = source.lines
     .slice(at, next)
-    .map((line) => line.replace(/^(?: {4}|\t)/, ""))
+    .map((line) => line.replace(INDENTED_CODE, ""))
     .join("\n");
   return { block: { ...placedAt(source, at, next), kind: "code", language: "", text }, next };
 };
@@ -182,7 +220,7 @@ const readQuote: ReadAt = (source, at) => {
 };
 
 function listKind(marker: string): string {
-  return /\d/.test(marker) ? marker.at(-1)! : marker;
+  return DIGIT.test(marker) ? marker.at(-1)! : marker;
 }
 
 function endOfItem(source: Source, at: number, indent: number): number {
@@ -191,12 +229,12 @@ function endOfItem(source: Source, at: number, indent: number): number {
     const line = source.lines[next]!;
     if (isBlank(line)) {
       const following = findLine(source.lines, next + 1, (later) => !isBlank(later));
-      if ((source.lines[following]?.search(/\S/) ?? -1) < indent) {
+      if ((source.lines[following]?.search(NON_WHITESPACE) ?? -1) < indent) {
         break;
       }
       next = following;
     } else if (
-      line.search(/\S/) < indent &&
+      line.search(NON_WHITESPACE) < indent &&
       (isBlank(source.lines[next - 1]) || startsBlock(source, next))
     ) {
       break;
@@ -357,8 +395,7 @@ function startsBlock(source: Source, at: number): boolean {
     RULE.test(line) ||
     QUOTE.test(line) ||
     HTML_START.test(line) ||
-    /^ {0,3}(?:[-*+]|1[.)])\s+\S/.test(line) ||
-    /^\s*(?:[-*+]|\d{1,9}[.)])\s+\S/.test(line)
+    PARAGRAPH_LIST_START.test(line)
   );
 }
 
@@ -437,6 +474,9 @@ export function parseMarkdown(markdown: string): readonly Block[] {
   const body = frontMatterEnd === -1 ? lines : lines.with(0, "").fill("", 0, frontMatterEnd + 1);
   const links = new Map<string, string>();
   for (const line of body) {
+    if (!line.includes("]:")) {
+      continue;
+    }
     const definition = LINK_DEFINITION.exec(line);
     if (definition && !links.has(linkLabel(definition[1]!))) {
       links.set(linkLabel(definition[1]!), definition[2]!);

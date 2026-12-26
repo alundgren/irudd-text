@@ -173,6 +173,7 @@ const EditorStateSnapshotSchema = Schema.Struct({
   folders: Schema.Array(FolderRecordSchema),
   buffers: Schema.Array(OpenBufferSummarySchema),
   activeUri: Schema.optional(DocumentUriSchema),
+  activeSnapshot: Schema.optional(BufferSnapshotSchema),
   windowAttached: Schema.Boolean,
   viewport: Schema.optional(ViewportSnapshotSchema),
   arrangement: Schema.optional(ArrangementSchema),
@@ -475,10 +476,13 @@ const AUTHORITY_CALLS = {
     run: (authority, snapshot) => authority.updateViewport(snapshot),
   }),
   getEditorState: defineCall({
-    params: Schema.Struct({}),
+    params: Schema.Struct({
+      includeActiveSnapshot: Schema.optional(Schema.Boolean),
+    }),
     result: EditorStateSnapshotSchema,
     safeToRepeat: true,
-    run: (authority) => authority.getEditorState(),
+    run: (authority, { includeActiveSnapshot }) =>
+      authority.getEditorState({ includeActiveSnapshot }),
   }),
   loadDesk: defineCall({
     params: Schema.Struct({}),

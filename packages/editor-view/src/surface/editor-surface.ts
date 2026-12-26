@@ -47,9 +47,16 @@ export class EditorSurface {
   private focused = false;
   private rafId: number | undefined;
   private pendingForceSync = false;
+  private pendingKeepBlink = true;
+  private pendingDeferBounds = true;
   private batchDepth = 0;
   private batchedRender:
-    | { forceEditContextSync: boolean; reportViewportNow: boolean; keepBlink: boolean }
+    | {
+        forceEditContextSync: boolean;
+        reportViewportNow: boolean;
+        keepBlink: boolean;
+        deferBoundsUpdate: boolean;
+      }
     | undefined;
   private batchedViewportOnly = false;
   private pendingScrollLeft: number | undefined;
@@ -71,20 +78,22 @@ export class EditorSurface {
     this.textElement.tabIndex = 0;
     this.textElement.setAttribute("role", "textbox");
     this.textElement.setAttribute("aria-multiline", "true");
-    this.describeText(options);
     this.textElement.style.outline = "none";
     this.textElement.style.caretColor = "transparent";
     this.textElement.style.setProperty("caret-animation", "manual");
+
+    this.describeText(options);
     this.editContextBinding = new EditContextBinding({
       host: this.textElement,
+      boundsHost: this.host,
       controller: this.controller,
       renderer: this.renderer,
       defaultLineHeight: lineHeight,
       onCompositionChange: (range) => {
         this.compositionRange = range;
       },
-      onSyncNeeded: (forceEditContextSync, reportViewportNow) => {
-        this.renderAndSync(forceEditContextSync, reportViewportNow);
+      onSyncNeeded: (forceEditContextSync, reportViewportNow, deferBoundsUpdate) => {
+        this.renderAndSync(forceEditContextSync, reportViewportNow, false, deferBoundsUpdate);
       },
     });
 
@@ -163,6 +172,7 @@ export class EditorSurface {
             pending.forceEditContextSync,
             pending.reportViewportNow || viewportOnly,
             pending.keepBlink,
+            pending.deferBoundsUpdate,
           );
         } else if (viewportOnly) {
           this.scheduleViewportReport(true);
@@ -219,10 +229,12 @@ export class EditorSurface {
   }
 
   refresh(): void {
+    this.renderer.invalidateGeometry();
     this.renderAndSync(true, true);
   }
 
   restoreScroll(top: number, left: number): void {
+    this.renderer.invalidateGeometry();
     this.renderer.prepareHeight(this.controller.text);
     this.host.scrollTop = top;
     this.pendingScrollLeft = left;
@@ -246,24 +258,35 @@ export class EditorSurface {
     this.renderer.destroy();
   }
 
-  private scheduleRender(forceEditContextSync: boolean, keepBlink = false): void {
+  private scheduleRender(
+    forceEditContextSync: boolean,
+    keepBlink = false,
+    deferBoundsUpdate = false,
+  ): void {
     if (forceEditContextSync) {
       this.pendingForceSync = true;
     }
+    this.pendingKeepBlink = this.pendingKeepBlink && keepBlink;
+    this.pendingDeferBounds = this.pendingDeferBounds && deferBoundsUpdate;
     if (this.rafId !== undefined) {
       return;
     }
     this.rafId = requestAnimationFrame(() => {
       this.rafId = undefined;
       const force = this.pendingForceSync;
+      const keep = this.pendingKeepBlink;
+      const deferBounds = this.pendingDeferBounds;
       this.pendingForceSync = false;
-      this.renderAndSync(force, false, keepBlink);
+      this.pendingKeepBlink = true;
+      this.pendingDeferBounds = true;
+      this.renderAndSync(force, false, keep, deferBounds);
     });
   }
 
   private bindHostListeners(): void {
     const onFocus = (): void => {
       this.focused = true;
+      this.renderer.invalidateGeometry();
       this.renderAndSync(false, false);
     };
     const onBlur = (): void => {
@@ -272,7 +295,7 @@ export class EditorSurface {
       this.renderAndSync(false, true);
     };
     const onScroll = (): void => {
-      this.scheduleRender(false, true);
+      this.scheduleRender(false, true, true);
     };
     const onMouseDown = (event: MouseEvent): void => {
       const isOnText =
@@ -343,6 +366,9 @@ export class EditorSurface {
       }
     };
     const onCopy = (event: ClipboardEvent): void => {
+      if (!this.focused) {
+        return;
+      }
       const selected = this.controller.getSelectedText();
       if (selected.length === 0) {
         return;
@@ -351,6 +377,9 @@ export class EditorSurface {
       event.clipboardData?.setData("text/plain", selected);
     };
     const onCut = (event: ClipboardEvent): void => {
+      if (!this.focused) {
+        return;
+      }
       const selected = this.controller.getSelectedText();
       if (selected.length === 0) {
         return;
@@ -361,6 +390,9 @@ export class EditorSurface {
       this.renderAndSync(true, false);
     };
     const onPaste = (event: ClipboardEvent): void => {
+      if (!this.focused) {
+        return;
+      }
       const pasted = event.clipboardData?.getData("text/plain");
       if (!pasted) {
         return;
@@ -374,6 +406,7 @@ export class EditorSurface {
     const resizeObserver =
       typeof ResizeObserver === "function"
         ? new ResizeObserver(() => {
+            this.renderer.invalidateGeometry();
             this.scheduleRender(false);
           })
         : undefined;
@@ -450,14 +483,21 @@ export class EditorSurface {
     forceEditContextSync: boolean,
     reportViewportNow: boolean,
     keepBlink = false,
+    deferBoundsUpdate = false,
   ): void {
     if (this.batchDepth > 0) {
       if (this.batchedRender) {
         this.batchedRender.forceEditContextSync ||= forceEditContextSync;
         this.batchedRender.reportViewportNow ||= reportViewportNow;
         this.batchedRender.keepBlink &&= keepBlink;
+        this.batchedRender.deferBoundsUpdate &&= deferBoundsUpdate;
       } else {
-        this.batchedRender = { forceEditContextSync, reportViewportNow, keepBlink };
+        this.batchedRender = {
+          forceEditContextSync,
+          reportViewportNow,
+          keepBlink,
+          deferBoundsUpdate,
+        };
       }
       return;
     }
@@ -473,7 +513,7 @@ export class EditorSurface {
       keepBlink,
       scrollLeft,
     });
-    this.editContextBinding.sync(forceEditContextSync, this.renderer.lastMeasuredCaretRect);
+    this.editContextBinding.sync(forceEditContextSync, deferBoundsUpdate);
     this.emitSelectionIfChanged();
     this.scheduleViewportReport(reportViewportNow);
   }

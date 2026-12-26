@@ -80,14 +80,14 @@ async function openFromEnvironment(host: AuthorityHost): Promise<void> {
   }
 }
 
-function startAuthority(markMenus: MarkMenus): Promise<AuthorityHost> {
+function startAuthority(
+  onMarkAvailabilityChange: (canSendMarks: boolean) => void,
+): Promise<AuthorityHost> {
   return startAuthorityHost({
     daemonEntryPath: DAEMON_ENTRY,
     env: RUNTIME_PROFILE.authorityEnv,
     moveToTrash: (entryPath) => shell.trashItem(entryPath),
-    onMarkAvailabilityChange: (canSendMarks) => {
-      markMenus.setShown(canSendMarks);
-    },
+    onMarkAvailabilityChange,
     onUnexpectedExit: (code) => {
       const message = `Authority process exited unexpectedly (code ${code}).`;
       authorityLostReason = message;
@@ -182,20 +182,19 @@ async function boot(): Promise<void> {
   });
 
   await app.whenReady();
-  const sendMenuAction = (action: MenuAction): void => {
-    sendToRenderer("menuAction", action);
-  };
-  const applicationMenu = Menu.buildFromTemplate(buildApplicationMenuTemplate(sendMenuAction));
-  const markMenus = new MarkMenus(applicationMenu);
-  authorityStarting = startAuthority(markMenus);
+  let markMenus: MarkMenus | undefined;
+  let lastCanSendMarks: boolean | undefined;
+  authorityStarting = startAuthority((canSendMarks) => {
+    lastCanSendMarks = canSendMarks;
+    markMenus?.setShown(canSendMarks);
+  });
   const authority = prepareAuthority(authorityStarting);
   authority.catch(() => undefined);
   installDefaultSessionPermissions(SHELL_URL);
-  await sendRequestsNowhere();
   const previews = new PreviewFiles(async () => (await authority).host.client);
   previews.install();
-  showIconInDock();
 
+  const networkBlocked = sendRequestsNowhere();
   const installation = await readManagedInstallation(headlessTest);
   const updates = new AppUpdates(
     installation,
@@ -223,7 +222,6 @@ async function boot(): Promise<void> {
       getMainWindow: () => mainWindow,
     }),
   });
-  Menu.setApplicationMenu(applicationMenu);
 
   mainWindow = createLockedMainWindow({
     preloadPath: PRELOAD_PATH,
@@ -240,7 +238,10 @@ async function boot(): Promise<void> {
   if (!headlessTest) {
     revealWindow = openFilledOnceDrawn(mainWindow);
   }
-  installTextMenu(mainWindow, () => markMenus.areShown, sendMenuAction);
+  const sendMenuAction = (action: MenuAction): void => {
+    sendToRenderer("menuAction", action);
+  };
+  installTextMenu(mainWindow, () => markMenus?.areShown ?? false, sendMenuAction);
   runShortcutsPressedInPreviews(mainWindow, sendMenuAction);
   keepCallsOffTheNetwork(mainWindow.webContents);
   mainWindow.webContents.on("did-finish-load", () => {
@@ -249,7 +250,16 @@ async function boot(): Promise<void> {
       sendToRenderer("authorityLost", authorityLostReason);
     }
   });
-  await Promise.all([authority, mainWindow.loadURL(SHELL_URL)]);
+  await networkBlocked;
+  const windowLoaded = mainWindow.loadURL(SHELL_URL);
+  const applicationMenu = Menu.buildFromTemplate(buildApplicationMenuTemplate(sendMenuAction));
+  markMenus = new MarkMenus(applicationMenu);
+  if (lastCanSendMarks !== undefined) {
+    markMenus.setShown(lastCanSendMarks);
+  }
+  showIconInDock();
+  Menu.setApplicationMenu(applicationMenu);
+  await Promise.all([authority, windowLoaded]);
 
   void updates
     .prune()

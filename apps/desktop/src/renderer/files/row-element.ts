@@ -65,9 +65,67 @@ function describesFailure(row: NoticeRow): boolean {
   return row.notice === "error" || row.notice === "more-failed";
 }
 
+function hasSameEntryMetadata(left: EntryRow, right: EntryRow): boolean {
+  return (
+    left.path === right.path &&
+    left.expanded === right.expanded &&
+    left.loading === right.loading &&
+    left.positionInSet === right.positionInSet &&
+    left.setSize === right.setSize &&
+    left.entry.kind === right.entry.kind &&
+    left.entry.isSymlink === right.entry.isSymlink &&
+    left.names.length === right.names.length &&
+    left.names.every((name, index) => name === right.names[index])
+  );
+}
+
+function hasSameRowMetadata(left: FileTreeRow | undefined, right: FileTreeRow): boolean {
+  if (!left || left.kind !== right.kind || left.depth !== right.depth) {
+    return false;
+  }
+  return left.kind === "notice" && right.kind === "notice"
+    ? left.notice === right.notice && left.text === right.text
+    : left.kind === "entry" && right.kind === "entry" && hasSameEntryMetadata(left, right);
+}
+
+function hasSameAppearance(left: RowAppearance | undefined, right: RowAppearance): boolean {
+  return (
+    left !== undefined &&
+    left.active === right.active &&
+    left.open === right.open &&
+    left.focused === right.focused &&
+    left.tabStop === right.tabStop &&
+    left.parked === right.parked
+  );
+}
+
+function applyAppearanceChanges(
+  element: HTMLElement,
+  previous: RowAppearance | undefined,
+  next: RowAppearance,
+): void {
+  if (previous?.tabStop !== next.tabStop) {
+    element.tabIndex = next.tabStop ? 0 : -1;
+  }
+  if (previous?.active !== next.active) {
+    element.classList.toggle("is-active", next.active);
+  }
+  if (previous?.open !== next.open) {
+    element.classList.toggle("is-open", next.open);
+  }
+  if (previous?.focused !== next.focused) {
+    element.classList.toggle("is-focused", next.focused);
+  }
+  if (previous?.parked !== next.parked) {
+    element.classList.toggle("is-parked", next.parked);
+  }
+}
+
 export class RowElement {
   readonly element: HTMLDivElement;
   private shownRow: FileTreeRow | undefined;
+  private shownAppearance: RowAppearance | undefined;
+  private hasAriaRole = false;
 
   constructor() {
     this.element = document.createElement("div");
@@ -79,28 +137,53 @@ export class RowElement {
   }
 
   show(row: FileTreeRow, appearance: RowAppearance): void {
+    const previousRow = this.shownRow;
+    const previousAppearance = this.shownAppearance;
+    const sameMetadata = hasSameRowMetadata(previousRow, row);
+    if (sameMetadata && hasSameAppearance(previousAppearance, appearance)) {
+      this.shownRow = row;
+      return;
+    }
+
     const { element } = this;
-    if (!hasSameContents(this.shownRow, row)) {
-      if (row.kind === "entry") {
-        element.replaceChildren(...createEntryContents(row));
-      } else {
-        element.textContent = row.text;
-        element.title = row.text;
-      }
+    if (!hasSameContents(previousRow, row)) {
+      this.updateContents(row);
     }
     this.shownRow = row;
-    element.style.paddingLeft = `${BASE_PADDING_PX + row.depth * INDENT_STEP_PX}px`;
-    element.tabIndex = appearance.tabStop ? 0 : -1;
-    element.classList.toggle("is-active", appearance.active);
-    element.classList.toggle("is-open", appearance.open);
-    element.classList.toggle("is-focused", appearance.focused);
-    element.classList.toggle("is-parked", appearance.parked);
-    element.classList.toggle("tree-row-muted", row.kind === "notice" && !describesFailure(row));
-    element.classList.toggle("tree-row-error", row.kind === "notice" && describesFailure(row));
-    this.describeToAssistiveTechnology(row, appearance);
+    this.shownAppearance = appearance;
+
+    if (previousRow?.depth !== row.depth) {
+      element.style.paddingLeft = `${BASE_PADDING_PX + row.depth * INDENT_STEP_PX}px`;
+    }
+    applyAppearanceChanges(element, previousAppearance, appearance);
+    if (!sameMetadata) {
+      element.classList.toggle("tree-row-muted", row.kind === "notice" && !describesFailure(row));
+      element.classList.toggle("tree-row-error", row.kind === "notice" && describesFailure(row));
+      this.describeToAssistiveTechnology(row, appearance);
+    } else if (previousAppearance?.active !== appearance.active && row.kind === "entry") {
+      setOptionalAttribute(element, "aria-selected", String(appearance.active));
+    }
+  }
+
+  private updateContents(row: FileTreeRow): void {
+    const { element } = this;
+    if (row.kind === "entry") {
+      element.replaceChildren(...createEntryContents(row));
+      element.removeAttribute("title");
+    } else {
+      element.textContent = row.text;
+      element.title = row.text;
+    }
   }
 
   setFileState(active: boolean, open: boolean): void {
+    const previous = this.shownAppearance;
+    if (previous && previous.active === active && previous.open === open) {
+      return;
+    }
+    if (previous) {
+      this.shownAppearance = { ...previous, active, open };
+    }
     const { element } = this;
     element.classList.toggle("is-active", active);
     element.classList.toggle("is-open", open);
@@ -113,7 +196,10 @@ export class RowElement {
     const { element } = this;
     const entryRow = row.kind === "entry" ? row : undefined;
     const isDirectory = entryRow?.entry.kind === "directory";
-    setOptionalAttribute(element, "role", "treeitem");
+    if (!this.hasAriaRole) {
+      element.setAttribute("role", "treeitem");
+      this.hasAriaRole = true;
+    }
     setOptionalAttribute(element, "aria-label", entryRow?.names.join("/"));
     setOptionalAttribute(element, "aria-level", row.depth + 1);
     setOptionalAttribute(element, "aria-posinset", entryRow?.positionInSet);

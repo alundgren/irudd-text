@@ -39,6 +39,14 @@ describe("finding a file by name", () => {
     expect(namesFor("", 2)).toEqual(PATHS.slice(0, 2));
     expect(namesFor("zzz")).toEqual([]);
   });
+
+  it("treats capitals after digits or non-ASCII lowercase as word starts", () => {
+    const ranked = findByName(["docs/abc.ts", "v2Client.ts"], "c", 10).map((found) => found.path);
+    expect(ranked[0]).toBe("v2Client.ts");
+
+    const accented = findByName(["docs/an.ts", "éName.ts"], "n", 10).map((found) => found.path);
+    expect(accented[0]).toBe("éName.ts");
+  });
 });
 
 describe("finding text in a file", () => {

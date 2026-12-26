@@ -8,12 +8,64 @@ import {
   type TokenKind,
 } from "../syntax/tokens.ts";
 import { gutterColumnsFor } from "./gutter.ts";
-import { highlightNameOf } from "./highlights.ts";
 import type { VisibleLineRange } from "./visible-range.ts";
+
+interface CachedFontMetrics {
+  readonly columnWidth: number;
+  readonly ascent: number;
+  readonly descent: number;
+}
 
 const ONLY_SINGLE_WIDTH = /^[\x20-\x7e]*$/;
 const PREVIEW_STATE_CONTEXT_LINES = 30;
-const cachedHighlightColours = new WeakMap<Document, ReadonlyMap<TokenKind, string>>();
+const TOKEN_CLASS_PREFIX = "irudd-tok-";
+const cachedTokenColours = new WeakMap<Document, ReadonlyMap<TokenKind, string>>();
+const cachedFontMetrics = new Map<string, CachedFontMetrics>();
+const observedFontDocuments = new WeakSet<Document>();
+
+function watchDocumentFonts(doc: Document): void {
+  if (observedFontDocuments.has(doc) || !doc.fonts) {
+    return;
+  }
+  observedFontDocuments.add(doc);
+  doc.fonts.addEventListener?.("loadingdone", () => {
+    cachedFontMetrics.clear();
+  });
+}
+
+function isFontLoaded(doc: Document, font: string): boolean {
+  if (!doc.fonts || typeof doc.fonts.check !== "function") {
+    return true;
+  }
+  try {
+    return doc.fonts.check(font);
+  } catch {
+    return true;
+  }
+}
+
+function metricsFor(
+  doc: Document,
+  context: CanvasRenderingContext2D,
+  font: string,
+): CachedFontMetrics {
+  watchDocumentFonts(doc);
+  const cached = cachedFontMetrics.get(font);
+  if (cached) {
+    return cached;
+  }
+  const columnWidth = context.measureText("0".repeat(100)).width / 100;
+  const { fontBoundingBoxAscent, fontBoundingBoxDescent } = context.measureText("0");
+  const metrics: CachedFontMetrics = {
+    columnWidth,
+    ascent: fontBoundingBoxAscent,
+    descent: fontBoundingBoxDescent,
+  };
+  if (columnWidth > 0 && isFontLoaded(doc, font)) {
+    cachedFontMetrics.set(font, metrics);
+  }
+  return metrics;
+}
 
 export interface FarPictureOptions {
   readonly text: Text;
@@ -39,6 +91,8 @@ export interface TextPictureOptions {
 interface Pen {
   readonly context: CanvasRenderingContext2D;
   readonly columnWidth: number;
+  readonly ascent: number;
+  readonly descent: number;
   readonly textLeft: number;
   readonly tab: string;
   readonly ink: string;
@@ -47,18 +101,21 @@ interface Pen {
 
 function coloursFor(host: HTMLElement): ReadonlyMap<TokenKind, string> {
   const doc = host.ownerDocument;
-  const cached = cachedHighlightColours.get(doc);
+  const cached = cachedTokenColours.get(doc);
   if (cached) {
     return cached;
   }
-  const colours = new Map(
-    TOKEN_KINDS.map((kind) => [
-      kind,
-      getComputedStyle(host, `::highlight(${highlightNameOf(kind)})`).color,
-    ]),
-  );
+  const probe = doc.createElement("span");
+  probe.style.display = "none";
+  host.appendChild(probe);
+  const colours = new Map<TokenKind, string>();
+  for (const kind of TOKEN_KINDS) {
+    probe.className = `${TOKEN_CLASS_PREFIX}${kind}`;
+    colours.set(kind, getComputedStyle(probe).color);
+  }
+  probe.remove();
   if (host.isConnected && [...colours.values()].some((colour) => colour !== "")) {
-    cachedHighlightColours.set(doc, colours);
+    cachedTokenColours.set(doc, colours);
   }
   return colours;
 }
@@ -76,11 +133,14 @@ function preparePen(
   }
   const style = getComputedStyle(host);
   context.setTransform(resolution, 0, 0, resolution, -scrolledLeft * resolution, 0);
-  context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-  const columnWidth = context.measureText("0".repeat(100)).width / 100;
+  const font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  context.font = font;
+  const { columnWidth, ascent, descent } = metricsFor(host.ownerDocument, context, font);
   return {
     context,
     columnWidth,
+    ascent,
+    descent,
     textLeft: gutterColumnsFor(text.lines) * columnWidth,
     tab: " ".repeat(Number(style.tabSize) || 1),
     ink: style.color,
@@ -126,8 +186,7 @@ export function drawTextPicture(
   if (!pen) {
     return;
   }
-  const { fontBoundingBoxAscent, fontBoundingBoxDescent } = pen.context.measureText("0");
-  const baseline = (lineHeight + fontBoundingBoxAscent - fontBoundingBoxDescent) / 2;
+  const baseline = (lineHeight + pen.ascent - pen.descent) / 2;
   const localTokens =
     !syntax && language ? tokenizeVisibleLines(text, clampedFirst, clampedLast, language) : null;
   for (let line = clampedFirst; line <= clampedLast; line++) {

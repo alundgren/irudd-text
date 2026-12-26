@@ -224,6 +224,7 @@ export class FileTreeModel {
   async openFoldersAbove(names: readonly string[]): Promise<number | undefined> {
     const { root } = this;
     let parent = root;
+    let changed = false;
     await this.waitForContents(parent);
     for (let depth = 1; depth < names.length; depth++) {
       parent = await this.findRestorable(names.slice(0, depth));
@@ -234,6 +235,7 @@ export class FileTreeModel {
         this.markExpanded(parent);
         this.onExpansionChange();
         this.onChange();
+        changed = true;
       }
       await this.waitForContents(parent);
     }
@@ -241,7 +243,9 @@ export class FileTreeModel {
     if (!parent || name === undefined || !(await this.findListed(parent, name))) {
       return undefined;
     }
-    this.onChange();
+    if (changed) {
+      this.onChange();
+    }
     return this.root === root ? rowOfEntry(parent, parent.indexOf(name) ?? 0) : undefined;
   }
 

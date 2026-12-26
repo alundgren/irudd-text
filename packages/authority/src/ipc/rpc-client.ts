@@ -60,6 +60,7 @@ export interface AuthorityCallOptions {
 
 export interface AuthorityClientOptions {
   readonly endpoint: LocalIpcEndpoint;
+  readonly secret?: string | undefined;
   readonly clientName: string;
   readonly role: "agent" | "renderer" | "host";
   readonly subscribeEvents?: boolean | undefined;
@@ -190,7 +191,10 @@ export class AuthorityIpcClient {
   }
 
   private openConnection(): Promise<void> {
-    const credentials = readEndpointCredentials(this.options.endpoint.secretPath);
+    const credentials =
+      this.options.secret !== undefined
+        ? { socketPath: this.options.endpoint.socketPath, secret: this.options.secret }
+        : readEndpointCredentials(this.options.endpoint.secretPath);
     if (!credentials) {
       return Promise.reject(new AuthorityUnavailableError());
     }

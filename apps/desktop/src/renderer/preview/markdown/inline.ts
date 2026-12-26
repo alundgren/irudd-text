@@ -16,6 +16,21 @@ interface Found {
 type Reader = (text: string, at: number, links: LinkTargets) => Found | undefined;
 
 const ESCAPABLE = /[!-/:-@[-`{-~]/;
+const BACKTICKS = /`+/y;
+const PADDED_CODE = /^ .*[^ ].* $|^ [^ ] $/;
+const ANGLE_ADDRESS = /<((?:https?:\/\/|mailto:)[^\s<>]+|[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)>/y;
+const ANGLE_SCHEME = /^(?:https?|mailto):/;
+const ANGLE_BR = /<br\s*\/?>/iy;
+const ANGLE_TAG = /<!--[\s\S]*?-->|<\/?[a-z][^<>]*>/iy;
+const BARE_ADDRESS = /https?:\/\/[^\s<>]*[^\s<>.,:;!?'")\]*_~]/y;
+const NAMED_CHARACTER = /&(?:#(\d{1,7})|#x([\da-f]{1,6})|(\w+));/iy;
+const WHITESPACE = /\s/;
+const EMPTY_LINKS: LinkTargets = new Map();
+const EMPHASIS_RUNS: Readonly<Record<string, RegExp>> = {
+  "*": /\*+/y,
+  _: /_+/y,
+  "~": /~+/y,
+};
 const NAMED_CHARACTERS: Readonly<Record<string, string>> = {
   amp: "&",
   lt: "<",
@@ -89,7 +104,7 @@ const readEscape: Reader = (text, at) => {
 };
 
 const readCode: Reader = (text, at) => {
-  const fence = matchAt(/`+/y, text, at)![0];
+  const fence = matchAt(BACKTICKS, text, at)![0];
   let search = at + fence.length;
   while (search < text.length) {
     const closing = text.indexOf(fence, search);
@@ -99,7 +114,7 @@ const readCode: Reader = (text, at) => {
     const isExact = text[closing + fence.length] !== "`" && text[closing - 1] !== "`";
     if (isExact) {
       const inside = text.slice(at + fence.length, closing).replace(/\n/g, " ");
-      const isPadded = /^ .*[^ ].* $|^ [^ ] $/.test(inside);
+      const isPadded = PADDED_CODE.test(inside);
       return {
         inline: { kind: "code", text: isPadded ? inside.slice(1, -1) : inside },
         end: closing + fence.length,
@@ -133,30 +148,26 @@ const readLink: Reader = (text, at, links) => {
 };
 
 const readAngle: Reader = (text, at) => {
-  const address = matchAt(
-    /<((?:https?:\/\/|mailto:)[^\s<>]+|[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)>/y,
-    text,
-    at,
-  );
+  const address = matchAt(ANGLE_ADDRESS, text, at);
   if (address) {
     const shown = address[1]!;
-    const href = /^(?:https?|mailto):/.test(shown) ? shown : `mailto:${shown}`;
+    const href = ANGLE_SCHEME.test(shown) ? shown : `mailto:${shown}`;
     return {
       inline: { kind: "link", href, children: [{ kind: "text", text: shown }] },
       end: at + address[0].length,
     };
   }
-  const lineBreak = matchAt(/<br\s*\/?>/iy, text, at);
+  const lineBreak = matchAt(ANGLE_BR, text, at);
   if (lineBreak) {
     return { inline: { kind: "break" }, end: at + lineBreak[0].length };
   }
-  const tag = matchAt(/<!--[\s\S]*?-->|<\/?[a-z][^<>]*>/iy, text, at);
+  const tag = matchAt(ANGLE_TAG, text, at);
   return tag ? { inline: { kind: "text", text: "" }, end: at + tag[0].length } : undefined;
 };
 
 const readBareAddress: Reader = (text, at) => {
   const before = text[at - 1];
-  const address = matchAt(/https?:\/\/[^\s<>]*[^\s<>.,:;!?'")\]*_~]/y, text, at)?.[0];
+  const address = matchAt(BARE_ADDRESS, text, at)?.[0];
   if (!address || (before !== undefined && WORD_CHARACTER.test(before))) {
     return undefined;
   }
@@ -167,7 +178,7 @@ const readBareAddress: Reader = (text, at) => {
 };
 
 const readNamedCharacter: Reader = (text, at) => {
-  const match = matchAt(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|(\w+));/iy, text, at);
+  const match = matchAt(NAMED_CHARACTER, text, at);
   if (!match) {
     return undefined;
   }
@@ -183,21 +194,22 @@ const readNamedCharacter: Reader = (text, at) => {
 function canOpen(text: string, at: number, marker: string): boolean {
   const before = text[at - 1] ?? " ";
   const after = text[at + marker.length] ?? " ";
-  return !/\s/.test(after) && !(marker.startsWith("_") && WORD_CHARACTER.test(before));
+  return !WHITESPACE.test(after) && !(marker.startsWith("_") && WORD_CHARACTER.test(before));
 }
 
 function findClosingMarker(text: string, from: number, marker: string): number {
   const character = marker[0]!;
+  const runPattern = EMPHASIS_RUNS[character]!;
   for (let index = from; index < text.length; index++) {
     if (text[index] === "\\") {
       index++;
     } else if (text[index] === "`") {
-      const code = readCode(text, index, new Map());
+      const code = readCode(text, index, EMPTY_LINKS);
       index = code ? code.end - 1 : index;
     } else if (text[index] === character) {
-      const run = matchAt(new RegExp(`\\${character}+`, "y"), text, index)![0].length;
+      const run = matchAt(runPattern, text, index)![0].length;
       const after = text[index + run] ?? " ";
-      const isWordEnd = !/\s/.test(text[index - 1] ?? " ");
+      const isWordEnd = !WHITESPACE.test(text[index - 1] ?? " ");
       const isSplitWord = character === "_" && WORD_CHARACTER.test(after);
       if (run >= marker.length && run !== 3 - marker.length && isWordEnd && !isSplitWord) {
         return index + (run > marker.length ? run - marker.length : 0);
@@ -210,7 +222,7 @@ function findClosingMarker(text: string, from: number, marker: string): number {
 
 const readEmphasis: Reader = (text, at, links) => {
   const character = text[at]!;
-  const run = matchAt(new RegExp(`\\${character}+`, "y"), text, at)![0];
+  const run = matchAt(EMPHASIS_RUNS[character]!, text, at)![0];
   const wanted = character === "~" ? 2 : Math.min(2, run.length);
   for (const length of wanted === 2 && character !== "~" ? [2, 1] : [wanted]) {
     const marker = character.repeat(length);

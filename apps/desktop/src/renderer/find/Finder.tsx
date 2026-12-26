@@ -9,28 +9,81 @@ import {
   CommandList,
 } from "@ui-sdk/react/command";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useDesk, useDeskState, useArrangement } from "../app/desk-context.ts";
 import { useFocusAfterDialog } from "../app/focus-after-dialog.ts";
 import { pathInFolder } from "../shared/file-names.ts";
-import { findByName, type NameFound } from "./find-by-name.ts";
+import {
+  findPreparedByName,
+  preparePaths,
+  type NameFound,
+  type PreparedPath,
+} from "./find-by-name.ts";
 
 const MOST_NAMES_SHOWN = 60;
 const MOST_LINES_SHOWN = 300;
-const SEARCH_AFTER_MS = 45;
+const SEARCH_AFTER_MS = 30;
 const NOTHING_FOUND: FolderSearchResult = { matches: [], truncated: false };
+const cachedPreparedFolderPaths = new WeakMap<readonly string[], readonly PreparedPath[]>();
+
+function getPreparedFolderPaths(paths: readonly string[]): readonly PreparedPath[] {
+  let prepared = cachedPreparedFolderPaths.get(paths);
+  if (!prepared) {
+    prepared = preparePaths(paths);
+    cachedPreparedFolderPaths.set(paths, prepared);
+  }
+  return prepared;
+}
+
+function drawMarkedSlice(
+  path: string,
+  from: number,
+  to: number,
+  letters: readonly number[],
+): ReactNode {
+  if (from >= to) {
+    return null;
+  }
+  if (letters.length === 0) {
+    return path.slice(from, to);
+  }
+  const parts: ReactNode[] = [];
+  let cursor = from;
+  let index = 0;
+  while (index < letters.length && letters[index]! < from) {
+    index++;
+  }
+  while (index < letters.length && letters[index]! < to) {
+    const runStart = letters[index]!;
+    if (runStart > cursor) {
+      parts.push(path.slice(cursor, runStart));
+    }
+    let runEnd = runStart + 1;
+    index++;
+    while (index < letters.length && letters[index]! === runEnd && runEnd < to) {
+      runEnd++;
+      index++;
+    }
+    parts.push(<mark key={runStart}>{path.slice(runStart, runEnd)}</mark>);
+    cursor = runEnd;
+  }
+  if (parts.length === 0) {
+    return path.slice(from, to);
+  }
+  if (cursor < to) {
+    parts.push(path.slice(cursor, to));
+  }
+  return parts;
+}
 
 function NameWithLetters({ path, letters }: NameFound): ReactNode {
   const nameStart = path.lastIndexOf("/") + 1;
-  const marked = new Set(letters);
-  const draw = (from: number, to: number): ReactNode =>
-    Array.from(path.slice(from, to), (letter, index) =>
-      marked.has(from + index) ? <mark key={index}>{letter}</mark> : letter,
-    );
   return (
     <>
-      <span className="found-name">{draw(nameStart, path.length)}</span>
-      <span className="found-folder">{draw(0, Math.max(0, nameStart - 1))}</span>
+      <span className="found-name">{drawMarkedSlice(path, nameStart, path.length, letters)}</span>
+      <span className="found-folder">
+        {drawMarkedSlice(path, 0, Math.max(0, nameStart - 1), letters)}
+      </span>
     </>
   );
 }
@@ -46,14 +99,23 @@ function FileNames({ onDone }: { readonly onDone: () => void }): ReactNode {
     () => new Map(sheets.map((sheet) => [pathInFolder(sheet.uri, rootUri), sheet.uri])),
     [rootUri, sheets],
   );
+  const preparedPaths = useMemo(() => {
+    const folderList = folderFiles?.paths;
+    if (!folderList || folderList.length === 0) {
+      return preparePaths([...uriByPath.keys()]);
+    }
+    const preparedFolder = getPreparedFolderPaths(folderList);
+    if (uriByPath.size === 0) {
+      return preparedFolder;
+    }
+    return [
+      ...preparePaths([...uriByPath.keys()]),
+      ...preparedFolder.filter((entry) => !uriByPath.has(entry.path)),
+    ];
+  }, [folderFiles, uriByPath]);
   const found = useMemo(
-    () =>
-      findByName(
-        [...new Set([...uriByPath.keys(), ...(folderFiles?.paths ?? [])])],
-        wanted,
-        MOST_NAMES_SHOWN,
-      ),
-    [folderFiles, uriByPath, wanted],
+    () => findPreparedByName(preparedPaths, wanted, MOST_NAMES_SHOWN),
+    [preparedPaths, wanted],
   );
   useEffect(() => {
     void desk.attempt(() => desk.listFolderFiles());
@@ -103,14 +165,17 @@ function useFolderSearch(wanted: string): FolderSearchResult & { readonly isSear
   const { bridge } = useDesk();
   const rootPath = useDeskState((state) => state.folder?.rootPath);
   const [answer, setAnswer] = useState({ query: "", result: NOTHING_FOUND });
+  const previousQuery = useRef("");
   const query = wanted.trim().length === 0 ? "" : wanted;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const previous = previousQuery.current;
+    previousQuery.current = query;
     if (rootPath === undefined || query.length === 0) {
       return undefined;
     }
     let isCurrent = true;
-    const timer = setTimeout(() => {
+    const runSearch = (): void => {
       bridge
         .searchFolder({ path: rootPath, query, limit: MOST_LINES_SHOWN })
         .catch(() => NOTHING_FOUND)
@@ -122,7 +187,15 @@ function useFolderSearch(wanted: string): FolderSearchResult & { readonly isSear
           },
           () => undefined,
         );
-    }, SEARCH_AFTER_MS);
+    };
+    const isInitialMultiChar = previous.length === 0 && query.length >= 2;
+    if (isInitialMultiChar) {
+      runSearch();
+      return () => {
+        isCurrent = false;
+      };
+    }
+    const timer = setTimeout(runSearch, SEARCH_AFTER_MS);
     return () => {
       isCurrent = false;
       clearTimeout(timer);
@@ -224,7 +297,11 @@ export function Finder(): ReactNode {
       <DialogBackdrop className="backdrop" />
       <DialogContent className="finder" finalFocus={focusAfter}>
         <DialogTitle className="unseen">{TITLES[page ?? "files"]}</DialogTitle>
-        {page === "text" ? <TextInFolder onDone={close} /> : <FileNames onDone={close} />}
+        {page === "text" ? (
+          <TextInFolder onDone={close} />
+        ) : page === "files" ? (
+          <FileNames onDone={close} />
+        ) : null}
       </DialogContent>
     </Dialog>
   );

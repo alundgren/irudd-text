@@ -81,9 +81,14 @@ import {
   type Sheet,
 } from "../sheets/arrangement.ts";
 import { areasOfMarks } from "./mark-areas.ts";
-import { LazyFileTree, LazyPagePane, LazySheetViewChoice } from "./lazy-views.ts";
+import {
+  LazyFileTree,
+  LazyPagePane,
+  LazySheetViewChoice,
+  LazyStashTextPreview,
+} from "./lazy-views.ts";
 
-const SAVE_AFTER_MS = 400;
+const SAVE_AFTER_MS = 200;
 const MOST_STEPS_BACK = 50;
 const FIRST_SETTINGS: WindowSettings = {
   textSize: 14,
@@ -181,10 +186,13 @@ export class DeskWindow {
   private readonly started = Promise.withResolvers<void>();
   private lastShown: Promise<void> = Promise.resolve();
   private stashLoaded: Promise<void> = Promise.resolve();
+  private wakeDeferredStash: (() => void) | undefined;
   private readonly notLoadedYet = new Set<DocumentUri>();
   private readonly loadingStashed = new Map<DocumentUri, Promise<void>>();
   private readonly closingInAuthority = new Map<DocumentUri, Promise<void>>();
   private ownArrangement: Arrangement | undefined;
+  private lastSavedStructure: Arrangement | undefined;
+  private saveQueued = false;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private isSwitchingFolder = false;
   private lastFolderSwitch: Promise<void> = Promise.resolve();
@@ -232,7 +240,7 @@ export class DeskWindow {
       bridge,
       folderId: () => this.state.get().folder?.folderId ?? null,
       agents: () => this.state.get().presence.agents,
-      onMarksChanged: () => this.saveArrangementSoon(),
+      onMarksChanged: () => this.saveArrangementDebounced(),
       areasToPicture: (uris) => areasOfMarks(this.panes, uris),
       reportProblem: this.reportProblem,
     });
@@ -254,7 +262,20 @@ export class DeskWindow {
     });
     this.arrangement.subscribe(() => {
       this.rememberPrevious();
-      queueMicrotask(() => void this.saveArrangementNow());
+      const current = this.arrangement.get();
+      const previous = this.lastSavedStructure;
+      this.lastSavedStructure = current;
+      const isOnlyShareChange =
+        previous !== undefined &&
+        previous.activeUri === current.activeUri &&
+        previous.sheets === current.sheets &&
+        previous.shown === current.shown &&
+        previous.share !== current.share;
+      if (isOnlyShareChange) {
+        this.saveArrangementDebounced();
+      } else {
+        this.saveArrangementSoon();
+      }
     });
   }
 
@@ -268,10 +289,17 @@ export class DeskWindow {
 
   async start(fontsLoaded: Promise<unknown> = Promise.resolve()): Promise<void> {
     this.restoresUnderWay++;
+    const editorStateRequest = this.bridge
+      .getEditorState({ includeActiveSnapshot: true })
+      .then((state) => {
+        if (state.activeSnapshot) {
+          this.session.acceptSnapshot(state.activeSnapshot.summary.uri, state.activeSnapshot);
+        }
+        return state;
+      });
     const [desk, { activeUri, buffers, recovery }] = await Promise.all([
       this.bridge.loadDesk({}),
-      this.bridge.getEditorState({}),
-      fontsLoaded,
+      editorStateRequest,
     ]);
     const folder = desk.folder ?? undefined;
     const settings = { ...FIRST_SETTINGS, ...desk.settings };
@@ -295,7 +323,7 @@ export class DeskWindow {
       .map((buffer) => buffer.uri)
       .filter((uri) => uri.startsWith("untitled:"));
     await Promise.all([
-      this.restoreArrangement(desk.arrangement, activeUri, unnamed),
+      this.restoreArrangement(desk.arrangement, activeUri, unnamed, fontsLoaded, true),
       fileTreeLoaded,
     ]);
     this.state.patch({ isReady: true });
@@ -304,6 +332,10 @@ export class DeskWindow {
   }
 
   openPath(path: string, target: JumpTarget = {}): Promise<void> {
+    if (previewKindOf(path as DocumentUri) !== undefined) {
+      void LazyPagePane.preload().catch(() => undefined);
+      void LazySheetViewChoice.preload().catch(() => undefined);
+    }
     return this.attempt(async () => {
       await this.bridge.openFile({ path, ...target });
     });
@@ -376,9 +408,20 @@ export class DeskWindow {
     const { folder } = this.state.get();
     if (folder) {
       const folderFiles = await this.bridge.listFolderFiles({ path: folder.rootPath });
-      if (this.state.get().folder?.folderId === folder.folderId) {
-        this.state.patch({ folderFiles });
+      const current = this.state.get();
+      if (current.folder?.folderId !== folder.folderId) {
+        return;
       }
+      const existing = current.folderFiles;
+      if (
+        existing &&
+        existing.truncated === folderFiles.truncated &&
+        existing.paths.length === folderFiles.paths.length &&
+        existing.paths.every((entry, index) => entry === folderFiles.paths[index])
+      ) {
+        return;
+      }
+      this.state.patch({ folderFiles });
     }
   }
 
@@ -480,6 +523,7 @@ export class DeskWindow {
   }
 
   putAway(uri: DocumentUri): void {
+    void LazyStashTextPreview.preload().catch(() => undefined);
     this.rearrange({ arrangement: putAway(this.arrangement.get(), uri), closed: [] });
     this.followWindow();
   }
@@ -546,6 +590,8 @@ export class DeskWindow {
     if (this.stage.isStashOpen) {
       return;
     }
+    this.wakeDeferredStash?.();
+    void LazyStashTextPreview.preload().catch(() => undefined);
     this.stopTyping();
     this.glass.choose("cursor");
     this.stashSearch.set(NO_SEARCH);
@@ -989,38 +1035,91 @@ export class DeskWindow {
     saved: SavedArrangement | null,
     askedUri: DocumentUri | undefined,
     unnamed: readonly DocumentUri[],
+    readyBeforeMount: Promise<unknown> = Promise.resolve(),
+    deferStashLoad = false,
   ): Promise<void> {
     const known = saved ?? NOTHING_OPEN;
     const missing = new Set<DocumentUri>();
-    await Promise.all(
-      known.shown.map(async (uri) => {
+    const initialCandidates = askedUri !== undefined ? [...known.shown, askedUri] : known.shown;
+    const preloadPreviews = initialCandidates.some((uri) => previewKindOf(uri) !== undefined)
+      ? Promise.all([
+          LazyPagePane.preload().catch(() => undefined),
+          LazySheetViewChoice.preload().catch(() => undefined),
+        ])
+      : undefined;
+    await Promise.all([
+      ...known.shown.map(async (uri) => {
         if (!(await this.openAndLoad(uri))) {
           missing.add(uri);
         }
       }),
-    );
+      preloadPreviews,
+      readyBeforeMount,
+    ]);
     const arrangement = restoredFrom(known, (uri) => !missing.has(uri), unnamed);
-    const initialUris =
-      askedUri !== undefined ? [...arrangement.shown, askedUri] : arrangement.shown;
-    if (initialUris.some((uri) => previewKindOf(uri) !== undefined)) {
-      await Promise.all([
-        LazyPagePane.preload().catch(() => undefined),
-        LazySheetViewChoice.preload().catch(() => undefined),
-      ]);
-    }
     this.earlier = [];
     this.currentUri = undefined;
     this.previousUri = undefined;
     this.stashSearch.set(NO_SEARCH);
+    this.markUnloadedStash(arrangement);
     flushSync(() => this.arrangement.set(arrangement));
     this.stage.startInWindow();
-    this.stashLoaded = this.loadStashSoon().catch(() => undefined);
+    this.stashLoaded = (deferStashLoad ? this.loadStashAfterPaint() : this.loadStashSoon()).catch(
+      () => undefined,
+    );
     if (askedUri !== undefined && !askedUri.startsWith("untitled:")) {
       await this.showOpened(askedUri, {});
       return;
     }
     this.session.makeActive(arrangement.activeUri);
     this.focusActiveText();
+  }
+
+  private markUnloadedStash(arrangement: Arrangement): void {
+    const { shown, sheets } = arrangement;
+    this.notLoadedYet.clear();
+    for (const { uri } of sheets) {
+      if (!shown.includes(uri) && !hasNoText(uri)) {
+        this.notLoadedYet.add(uri);
+      }
+    }
+  }
+
+  private async loadStashAfterPaint(): Promise<void> {
+    if (this.notLoadedYet.size === 0) {
+      return;
+    }
+    await new Promise<void>((resolve) => {
+      let done = false;
+      let frameId: number | undefined;
+      let timerId: ReturnType<typeof setTimeout> | undefined;
+      const finish = (): void => {
+        if (done) {
+          return;
+        }
+        done = true;
+        if (frameId !== undefined && typeof cancelAnimationFrame === "function") {
+          cancelAnimationFrame(frameId);
+        }
+        if (timerId !== undefined) {
+          clearTimeout(timerId);
+        }
+        if (this.wakeDeferredStash === finish) {
+          this.wakeDeferredStash = undefined;
+        }
+        resolve();
+      };
+      this.wakeDeferredStash = finish;
+      if (typeof requestAnimationFrame === "function") {
+        frameId = requestAnimationFrame(() => {
+          frameId = undefined;
+          timerId = setTimeout(finish, 0);
+        });
+      } else {
+        timerId = setTimeout(finish, 0);
+      }
+    });
+    await this.loadStashSoon();
   }
 
   private async openAndLoad(uri: DocumentUri): Promise<boolean> {
@@ -1038,13 +1137,6 @@ export class DeskWindow {
   }
 
   private async loadStashSoon(): Promise<void> {
-    const { shown, sheets } = this.arrangement.get();
-    this.notLoadedYet.clear();
-    for (const { uri } of sheets) {
-      if (!shown.includes(uri) && !hasNoText(uri)) {
-        this.notLoadedYet.add(uri);
-      }
-    }
     while (this.notLoadedYet.size > 0) {
       const next = this.notLoadedYet.values().next().value;
       if (next === undefined) {
@@ -1148,6 +1240,7 @@ export class DeskWindow {
   private async answerRequest(requestId: string, request: WindowRequest): Promise<void> {
     await this.started.promise;
     await this.lastFolderSwitch;
+    this.wakeDeferredStash?.();
     await this.stashLoaded;
     await this.lastShown;
     const outcome = await this.runRequest(this, request).catch((error: unknown) => ({
@@ -1187,6 +1280,7 @@ export class DeskWindow {
     if (before?.folderId === folder.folderId || this.wantedFolderId !== folder.folderId) {
       return;
     }
+    this.wakeDeferredStash?.();
     await this.stashLoaded;
     this.backToOwnFiles();
     await this.saveArrangementNow();
@@ -1442,14 +1536,32 @@ export class DeskWindow {
   }
 
   private saveArrangementSoon(): void {
-    if (this.saveTimer === undefined && this.state.get().isReady) {
-      this.saveTimer = setTimeout(() => {
-        void this.saveArrangementNow();
-      }, SAVE_AFTER_MS);
+    if (!this.state.get().isReady) {
+      return;
+    }
+    clearTimeout(this.saveTimer);
+    this.saveTimer = undefined;
+    if (!this.saveQueued) {
+      this.saveQueued = true;
+      queueMicrotask(() => {
+        if (this.saveQueued) {
+          void this.saveArrangementNow();
+        }
+      });
     }
   }
 
+  private saveArrangementDebounced(): void {
+    if (this.saveQueued || this.saveTimer !== undefined || !this.state.get().isReady) {
+      return;
+    }
+    this.saveTimer = setTimeout(() => {
+      void this.saveArrangementNow();
+    }, SAVE_AFTER_MS);
+  }
+
   async saveArrangementNow(): Promise<void> {
+    this.saveQueued = false;
     clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
     const { folder, isReady, authorityLost } = this.state.get();

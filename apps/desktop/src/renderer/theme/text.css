@@ -47,9 +47,8 @@
   opacity: 1;
 }
 
-.text-host[data-current-line] {
-  background: linear-gradient(var(--current-line), var(--current-line)) 0
-    var(--irudd-current-line-top) / 100% var(--irudd-line-height) no-repeat local;
+.text-host .irudd-editor-row[data-current-line] {
+  background: var(--current-line);
 }
 
 .text-host .irudd-editor-caret {
@@ -63,30 +62,30 @@
   cursor: crosshair;
 }
 
-::highlight(irudd-keyword) {
+.irudd-tok-keyword {
   color: var(--keyword);
 }
 
-::highlight(irudd-string) {
+.irudd-tok-string {
   color: var(--string);
 }
 
-::highlight(irudd-comment) {
+.irudd-tok-comment {
   color: var(--soft);
 }
 
-::highlight(irudd-number) {
+.irudd-tok-number {
   color: var(--agent);
 }
 
-::highlight(irudd-name),
-::highlight(irudd-tag),
-::highlight(irudd-link),
-::highlight(irudd-heading) {
+.irudd-tok-name,
+.irudd-tok-tag,
+.irudd-tok-link,
+.irudd-tok-heading {
   color: var(--name);
 }
 
-::highlight(irudd-attribute) {
+.irudd-tok-attribute {
   color: var(--keyword);
 }
 

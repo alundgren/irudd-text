@@ -10,7 +10,7 @@ export interface PreviewUrlState {
   readonly isResolving: boolean;
 }
 
-export function usePreviewUrlState(uri: DocumentUri): PreviewUrlState {
+export function usePreviewUrlState(uri: DocumentUri, enabled = true): PreviewUrlState {
   const { bridge, lastTextChange } = useDesk();
   const [resolved, setResolved] = useState<{
     readonly uri: DocumentUri;
@@ -19,6 +19,9 @@ export function usePreviewUrlState(uri: DocumentUri): PreviewUrlState {
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
+    if (!enabled) {
+      return undefined;
+    }
     let isWanted = true;
     void bridge.getPreviewUrl({ uri }).then(
       (found) => {
@@ -35,9 +38,12 @@ export function usePreviewUrlState(uri: DocumentUri): PreviewUrlState {
     return () => {
       isWanted = false;
     };
-  }, [bridge, uri]);
+  }, [bridge, enabled, uri]);
 
   useEffect(() => {
+    if (!enabled) {
+      return undefined;
+    }
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = lastTextChange.subscribe(() => {
       if (LIVE_FILES.test(lastTextChange.get().uri ?? "")) {
@@ -49,8 +55,11 @@ export function usePreviewUrlState(uri: DocumentUri): PreviewUrlState {
       clearTimeout(timer);
       unsubscribe();
     };
-  }, [lastTextChange]);
+  }, [enabled, lastTextChange]);
 
+  if (!enabled) {
+    return { url: undefined, isResolving: false };
+  }
   const isResolving = resolved?.uri !== uri;
   const baseUrl = isResolving ? undefined : resolved.url;
   return {
@@ -59,6 +68,6 @@ export function usePreviewUrlState(uri: DocumentUri): PreviewUrlState {
   };
 }
 
-export function usePreviewUrl(uri: DocumentUri): string | undefined {
-  return usePreviewUrlState(uri).url;
+export function usePreviewUrl(uri: DocumentUri, enabled = true): string | undefined {
+  return usePreviewUrlState(uri, enabled).url;
 }

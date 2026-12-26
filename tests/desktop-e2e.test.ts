@@ -567,4 +567,121 @@ describe("Electron 46 desktop shell E2E", () => {
       await app.close();
     }
   });
+
+  it.concurrent("keeps tokenized hit-testing, textbox focus, right-click editability, multi-line IME replacement, and scrolled current-line highlight accurate", async () => {
+    const root = await makeTempDir("irudd-desktop-editor-fixes-");
+    const filePath = path.join(root, "sample.ts");
+    const tokenLine = 'const foo = bar("text", 42); // note';
+    const longLine = `const wide = "${"x".repeat(320)}";`;
+    const extraLines = Array.from(
+      { length: 16 },
+      (_, index) => `const line${index + 1} = ${index};`,
+    );
+    await fs.writeFile(filePath, [tokenLine, longLine, ...extraLines].join("\n"), "utf8");
+
+    const { app, agentClient } = await launchDesktopE2e(path.join(root, "state"), {
+      openFilePath: filePath,
+    });
+
+    try {
+      const page = await app.firstWindow();
+      await page.waitForSelector(READY_WINDOW_SELECTOR);
+      const sheet = sheetOf(page, "sample.ts");
+      await waitForCondition(
+        async () =>
+          (await sheet.locator(".irudd-editor-line-text").first().textContent()) === tokenLine,
+      );
+
+      const firstLineText = sheet.locator(".irudd-editor-line-text").first();
+      await firstLineText.click({ position: { x: 2, y: 10 } });
+
+      const focusedA11y = await page.evaluate(() => {
+        const active = document.activeElement as HTMLElement | null;
+        return {
+          role: active?.getAttribute("role"),
+          label: active?.getAttribute("aria-label"),
+          ariaHidden: active?.getAttribute("aria-hidden"),
+        };
+      });
+      expect(focusedA11y).toEqual({
+        role: "textbox",
+        label: "sample.ts",
+        ariaHidden: null,
+      });
+
+      const editablePromise = app.evaluate(({ BrowserWindow }) => {
+        const win = BrowserWindow.getAllWindows()[0]!;
+        const saved = win.webContents.listeners("context-menu") as Array<
+          (...args: unknown[]) => void
+        >;
+        win.webContents.removeAllListeners("context-menu");
+        return new Promise<boolean>((resolve) => {
+          const restore = (): void => {
+            for (const listener of saved) {
+              win.webContents.on("context-menu", listener);
+            }
+          };
+          win.webContents.once("context-menu", (_event, params: Electron.ContextMenuParams) => {
+            restore();
+            resolve(params.isEditable);
+          });
+        });
+      });
+      await firstLineText.click({ button: "right", position: { x: 20, y: 10 } });
+      expect(await editablePromise).toBe(true);
+
+      const metrics = await firstLineText.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+      });
+      const charWidth = metrics.width / tokenLine.length;
+      const boundaryColumns = [5, 12, 15, 16, 22, 24, 26, 29];
+      for (const col of boundaryColumns) {
+        await page.mouse.click(
+          metrics.left + (col + 0.3) * charWidth,
+          metrics.top + metrics.height / 2,
+        );
+        await page.keyboard.type("|");
+        const snap = await agentClient.call("getBufferSnapshot", {
+          uri: (await agentClient.call("getEditorState", {})).activeUri!,
+        });
+        const firstLine = snap!.content.split("\n")[0]!;
+        expect(firstLine).toBe(`${tokenLine.slice(0, col)}|${tokenLine.slice(col)}`);
+        await page.keyboard.press("Backspace");
+      }
+
+      const secondLineText = sheet.locator(".irudd-editor-line-text").nth(1);
+      await secondLineText.click({ position: { x: 10, y: 10 } });
+      await page.keyboard.press("End");
+      const currentRowCoversViewport = await sheet.locator(".text-host").evaluate((host) => {
+        const hostRect = host.getBoundingClientRect();
+        const row = host.querySelector(".irudd-editor-row[data-current-line]");
+        if (!row || host.scrollLeft <= 0) {
+          return false;
+        }
+        const rowRect = row.getBoundingClientRect();
+        return rowRect.left <= hostRect.left && rowRect.right >= hostRect.right - 2;
+      });
+      expect(currentRowCoversViewport).toBe(true);
+
+      await firstLineText.click({ position: { x: 2, y: 10 } });
+      await page.keyboard.press(`${MOD_KEY}+a`);
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Input.imeSetComposition", {
+        text: "é",
+        selectionStart: 1,
+        selectionEnd: 1,
+      });
+      await cdp.send("Input.insertText", { text: "é" });
+      await waitForCondition(async () => {
+        const snap = await agentClient.call("getBufferSnapshot", {
+          uri: (await agentClient.call("getEditorState", {})).activeUri!,
+        });
+        return snap?.content === "é";
+      });
+    } finally {
+      agentClient.close();
+      await app.close();
+    }
+  });
 });

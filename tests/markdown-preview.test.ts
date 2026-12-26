@@ -245,4 +245,20 @@ describe("keeping what is already on the page", () => {
       }
     }
   });
+
+  it("updates nested line numbers when a blank line moves inside a list or quote", () => {
+    const looseBefore = "- one\n\n\n- two\n\n- three";
+    const looseAfter = "- one\n\n- two\n\n\n- three";
+    const keyedBefore = keyBlocks([], parseMarkdown(looseBefore));
+    const parsedAfter = parseMarkdown(looseAfter);
+    const keyedAfter = keyBlocks(keyedBefore, parsedAfter);
+    expect(keyedAfter.map(({ block }) => block)).toEqual(parsedAfter);
+
+    const quoteBefore = "> first\n>\n>\n> second\n>\n> third";
+    const quoteAfter = "> first\n>\n> second\n>\n>\n> third";
+    const keyedQuoteBefore = keyBlocks([], parseMarkdown(quoteBefore));
+    const parsedQuoteAfter = parseMarkdown(quoteAfter);
+    const keyedQuoteAfter = keyBlocks(keyedQuoteBefore, parsedQuoteAfter);
+    expect(keyedQuoteAfter.map(({ block }) => block)).toEqual(parsedQuoteAfter);
+  });
 });

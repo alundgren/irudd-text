@@ -161,11 +161,11 @@ export class Folders {
     if (!this.watcher) {
       return;
     }
-    const key = directoryKey(inspected.rootPath);
+    const key = comparablePath(inspected.rootPath);
     if (this.watches.has(key)) {
       return;
     }
-    const watchRoot = this.resolveWatchRoot(inspected.rootPath, rootPath);
+    const watchRoot = this.resolveWatchRoot(key, rootPath);
     const stop = this.watcher.watchDirectory(
       inspected.rootPath,
       () => {
@@ -180,14 +180,19 @@ export class Folders {
     this.watches.set(key, stop);
   }
 
-  private resolveWatchRoot(directoryPath: string, explicitRoot?: string): string | undefined {
+  private resolveWatchRoot(targetKey: string, explicitRoot?: string): string | undefined {
     if (explicitRoot !== undefined && path.isAbsolute(explicitRoot)) {
+      const explicitKey = comparablePath(explicitRoot);
+      for (const folder of this.known.values()) {
+        if (comparablePath(folder.rootPath) === explicitKey) {
+          return folder.rootPath;
+        }
+      }
       return canonicalizeFilePath(explicitRoot);
     }
-    const targetKey = directoryKey(directoryPath);
     let bestMatch: string | undefined;
     for (const folder of this.known.values()) {
-      const folderKey = directoryKey(folder.rootPath);
+      const folderKey = comparablePath(folder.rootPath);
       const prefix = folderKey.endsWith(path.sep) ? folderKey : `${folderKey}${path.sep}`;
       if (targetKey === folderKey || targetKey.startsWith(prefix)) {
         if (bestMatch === undefined || folder.rootPath.length > bestMatch.length) {
