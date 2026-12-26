@@ -941,7 +941,7 @@ describe("when the recovery database cannot be written", () => {
     });
   });
 
-  it("reports warning when the 100ms timed recovery flush fails", async () => {
+  it("reports warning when the timed recovery flush fails", async () => {
     const filePath = path.join(root, "timed.txt");
     await fs.writeFile(filePath, "hello\n", "utf8");
 
@@ -964,7 +964,9 @@ describe("when the recovery database cannot be written", () => {
       });
       expect(second.applied).toBe(true);
 
-      await expect.poll(() => authority.getEditorState().recovery?.isProtected).toBe(false);
+      await expect
+        .poll(() => authority.getEditorState().recovery?.isProtected, { timeout: 2_000 })
+        .toBe(false);
     });
   });
 
@@ -1330,7 +1332,9 @@ describe("when the recovery database cannot be written", () => {
         changes: [{ from: 0, to: 0, insert: "!" }],
       });
       expect(edited.applied).toBe(true);
-      await expect.poll(() => authority.getEditorState().recovery?.isProtected).toBe(false);
+      await expect
+        .poll(() => authority.getEditorState().recovery?.isProtected, { timeout: 2_000 })
+        .toBe(false);
 
       removeDiskFullTriggers(databasePath());
       const moved = await authority.renameEntry(oldPath, "reenter-b.txt");

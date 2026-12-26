@@ -80,6 +80,7 @@ export class EditorSurface {
     this.textElement.setAttribute("aria-multiline", "true");
     this.textElement.style.outline = "none";
     this.textElement.style.caretColor = "transparent";
+    this.textElement.style.setProperty("caret-animation", "manual");
 
     this.describeText(options);
     this.editContextBinding = new EditContextBinding({

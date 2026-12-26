@@ -109,13 +109,24 @@ function sharing(page: Page): Locator {
 }
 
 async function expectOnlyTheDrawnCaretIsVisible(sheet: Locator): Promise<void> {
-  const carets = await sheet.locator(".text-host").evaluate((host) => ({
-    browserCaretColor: getComputedStyle(host.querySelector('[role="textbox"]')!).caretColor,
-    drawnCaretCount: Array.from(host.querySelectorAll<HTMLElement>(".irudd-editor-caret")).filter(
-      (caret) => caret.style.display !== "none",
-    ).length,
-  }));
-  expect(carets).toEqual({ browserCaretColor: "rgba(0, 0, 0, 0)", drawnCaretCount: 1 });
+  const carets = await sheet.locator(".text-host").evaluate((host) => {
+    const textboxStyle = getComputedStyle(host.querySelector('[role="textbox"]')!);
+    const shownCarets = Array.from(
+      host.querySelectorAll<HTMLElement>(".irudd-editor-caret"),
+    ).filter((caret) => caret.style.display !== "none");
+    return {
+      browserCaretColor: textboxStyle.caretColor,
+      browserCaretAnimation: textboxStyle.getPropertyValue("caret-animation").trim(),
+      drawnCaretCount: shownCarets.length,
+      drawnCaretTag: shownCarets[0]?.tagName ?? null,
+    };
+  });
+  expect(carets).toEqual({
+    browserCaretColor: "rgba(0, 0, 0, 0)",
+    browserCaretAnimation: "manual",
+    drawnCaretCount: 1,
+    drawnCaretTag: "CANVAS",
+  });
 }
 
 async function expectCaretStaysInViewOnLongLine(page: Page, sheet: Locator): Promise<void> {
