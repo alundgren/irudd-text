@@ -1,6 +1,10 @@
 import type { DocumentUri } from "../packages/core/src/index.ts";
 import { describe, expect, it } from "vite-plus/test";
-import { SLIDING, springTowards, type Moving } from "../apps/desktop/src/renderer/sheets/motion.ts";
+import {
+  SETTLING_RATE,
+  springTowards,
+  type Moving,
+} from "../apps/desktop/src/renderer/sheets/motion.ts";
 import {
   cardBoxAt,
   cardIndexAt,
@@ -158,27 +162,23 @@ describe("finding a file in the stash", () => {
 });
 
 describe("things that move", () => {
-  function secondsUntilStill(step: (seconds: number) => boolean): number {
-    for (let frame = 1; frame < 600; frame++) {
-      if (!step(1 / 60)) {
-        return frame / 60;
+  const LONGEST_SETTLING_SECONDS = 0.4;
+
+  it.each([60, 120])(
+    "settles a dropped sheet soon, without swinging past its place, at %i Hz",
+    (framesPerSecond) => {
+      const moving: Moving = { value: 800, speed: 0 };
+      let furthestPast = 0;
+      let frames = 1;
+
+      while (springTowards(moving, 0, SETTLING_RATE, 1 / framesPerSecond, 0.5) && frames < 600) {
+        furthestPast = Math.min(furthestPast, moving.value);
+        frames++;
       }
-    }
-    return Infinity;
-  }
 
-  it("settles a dropped sheet within a second, without swinging past its place", () => {
-    const moving: Moving = { value: 300, speed: 0 };
-    let furthestPast = 0;
-
-    const seconds = secondsUntilStill((frame) => {
-      const isMoving = springTowards(moving, 0, SLIDING, frame);
-      furthestPast = Math.min(furthestPast, moving.value);
-      return isMoving;
-    });
-
-    expect(moving.value).toBe(0);
-    expect(furthestPast).toBeGreaterThan(-1);
-    expect(seconds).toBeLessThan(1);
-  });
+      expect(moving.value).toBe(0);
+      expect(furthestPast).toBeGreaterThan(-1);
+      expect(frames / framesPerSecond).toBeLessThan(LONGEST_SETTLING_SECONDS);
+    },
+  );
 });

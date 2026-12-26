@@ -1,20 +1,41 @@
-import { SLIDING, easeTowards, springTowards, still } from "./motion.ts";
+import { easeTowards, easedPart, springTowards, type Moving } from "./motion.ts";
 import { HEADER_HEIGHT, type SheetSize } from "./window-layout.ts";
-
-const NEAR = 0.5;
-const NEAR_ZOOM = 0.001;
-const NEAR_TILT = 0.02;
 
 export interface Stance extends SheetSize {
   readonly left: number;
   readonly top: number;
+  readonly height: number;
   readonly zoom: number;
   readonly tilt: number;
 }
 
-export interface LaidOutAt {
-  readonly zoom: number;
+interface SeenBox extends SheetSize {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
   readonly height: number;
+  readonly tilt: number;
+}
+
+const NEAR: Readonly<Record<keyof SeenBox, number>> = {
+  left: 0.5,
+  top: 0.5,
+  width: 0.5,
+  height: 0.5,
+  whole: 0.5,
+  paper: 0.5,
+  notes: 0.5,
+  tilt: 0.02,
+};
+const PARTS_OF_BOX = Object.keys(NEAR) as readonly (keyof SeenBox)[];
+
+function seenBoxOf({ zoom, height, ...stance }: Stance): SeenBox {
+  return { ...stance, width: stance.whole * zoom, height: height * zoom };
+}
+
+function stanceSeenAs({ width, height, ...box }: SeenBox): Stance {
+  const zoom = width / box.whole;
+  return { ...box, height: height / zoom, zoom };
 }
 
 interface HeaderParts {
@@ -30,22 +51,29 @@ function hasSameValues<Values extends object>(one: Values, other: Values): boole
 export class StandingSheet {
   readonly element: HTMLElement;
   now: Stance | undefined;
-  laidOut: LaidOutAt = { zoom: 1, height: 0 };
+  heightInPlace: number | undefined;
+  laidOutZoom = 1;
   isPicture = false;
   isInPlace = false;
+  isDropped = false;
+  isReplacing = false;
   private compact = false;
-  private drawn: { readonly now: Stance; readonly laidOut: LaidOutAt } | undefined;
+  private drawn:
+    | {
+        readonly now: Stance;
+        readonly laidOutZoom: number;
+        readonly textHeight: number | undefined;
+      }
+    | undefined;
   private headerParts: HeaderParts | undefined;
-  private readonly speed = { left: 0, top: 0 };
-  private isSpringing = false;
+  private speeds: Partial<Record<keyof SeenBox, number>> = {};
 
   constructor(element: HTMLElement) {
     this.element = element;
   }
 
-  isDrawnAs({ zoom, height }: LaidOutAt, isPicture: boolean): boolean {
-    const { laidOut } = this;
-    return laidOut.zoom === zoom && laidOut.height === height && this.isPicture === isPicture;
+  isDrawnAs(zoom: number, isPicture: boolean): boolean {
+    return this.laidOutZoom === zoom && this.isPicture === isPicture;
   }
 
   get isCompact(): boolean {
@@ -59,56 +87,53 @@ export class StandingSheet {
     }
   }
 
-  letSpring(): void {
-    this.isSpringing = true;
-    Object.assign(this.speed, { left: 0, top: 0 });
+  startAt(stance: Stance, downwards = 0): void {
+    this.now = stance;
+    this.speeds = { top: downwards };
   }
 
-  stopSpringing(): void {
-    this.isSpringing = false;
+  layOutAs(stance: Stance): void {
+    this.now = stance;
+    this.speeds = { ...this.speeds, whole: 0, paper: 0, notes: 0 };
   }
 
-  moveSideways(distance: number): void {
-    this.now = this.now && { ...this.now, left: this.now.left + distance };
-  }
-
-  easeTo(goal: Stance, part: number, seconds: number): boolean {
+  moveBy(across: number, down: number): void {
     const { now } = this;
-    if (!now) {
-      this.now = goal;
-      return true;
-    }
-    this.isSpringing &&= part < 1;
-    const ease = (key: keyof Stance, near: number): number =>
-      now[key] === goal[key] ? goal[key] : easeTowards(now[key], goal[key], part, near);
-    const move = (key: "left" | "top"): number =>
-      this.isSpringing ? this.spring(key, now[key], goal[key], seconds) : ease(key, NEAR);
-    this.now = {
-      left: move("left"),
-      top: move("top"),
-      whole: ease("whole", NEAR),
-      paper: ease("paper", NEAR),
-      notes: ease("notes", NEAR),
-      zoom: ease("zoom", NEAR_ZOOM),
-      tilt: ease("tilt", NEAR_TILT),
-    };
-    const isMoving = (Object.keys(goal) as (keyof Stance)[]).some(
-      (key) => this.now?.[key] !== goal[key],
-    );
-    this.isSpringing &&= isMoving;
-    return isMoving;
+    this.now = now && { ...now, left: now.left + across, top: now.top + down };
+  }
+
+  jumpTo(goal: Stance): void {
+    this.now = goal;
+    this.heightInPlace = goal.height;
+    this.speeds = {};
+  }
+
+  follow(goal: Stance, rate: number, seconds: number): boolean {
+    const part = easedPart(seconds, rate);
+    this.speeds = {};
+    return this.moveBox(goal, (now, wanted, key) => easeTowards(now, wanted, part, NEAR[key]));
+  }
+
+  settle(goal: Stance, rate: number, seconds: number): boolean {
+    return this.moveBox(goal, (now, wanted, key) => {
+      const moving: Moving = { value: now, speed: this.speeds[key] ?? 0 };
+      springTowards(moving, wanted, rate, seconds, NEAR[key]);
+      this.speeds[key] = moving.speed;
+      return moving.value;
+    });
   }
 
   draw(): void {
-    const { element, now, laidOut, drawn } = this;
+    const { element, now, laidOutZoom, drawn } = this;
     if (!now) {
       return;
     }
-    const isLaidOutAsBefore = drawn !== undefined && hasSameValues(drawn.laidOut, laidOut);
+    const { textHeight } = this;
+    const isLaidOutAsBefore = drawn?.laidOutZoom === laidOutZoom && drawn.textHeight === textHeight;
     if (isLaidOutAsBefore && hasSameValues(drawn.now, now)) {
       return;
     }
-    this.drawn = { now, laidOut };
+    this.drawn = { now, laidOutZoom, textHeight };
     const { left, top, zoom, paper } = now;
     const { style } = element;
     const x = zoom === 1 ? Math.round(left) : left;
@@ -119,34 +144,56 @@ export class StandingSheet {
     style.transform = `translate(${x}px, ${y}px)${now.tilt === 0 ? "" : ` ${turn}`}${scale}`;
     const isSameSize =
       isLaidOutAsBefore &&
-      (["zoom", "whole", "paper", "notes"] as const).every((key) => drawn.now[key] === now[key]);
+      (["zoom", "whole", "paper", "notes", "height"] as const).every(
+        (key) => drawn.now[key] === now[key],
+      );
     if (!isSameSize) {
       style.width = `${paper}px`;
-      style.height = `${laidOut.height}px`;
+      style.height = `${now.height}px`;
       style.setProperty("--notes-now", `${now.notes}px`);
       style.setProperty("--beyond-paper", `${now.whole - paper}px`);
-      this.keepHeaderReadable(paper, zoom);
+      this.keepHeaderReadable(now);
     }
   }
 
-  private spring(key: "left" | "top", from: number, goal: number, seconds: number): number {
-    const moving = { ...still(from), speed: this.speed[key] };
-    springTowards(moving, goal, SLIDING, seconds);
-    this.speed[key] = moving.speed;
-    return moving.value;
+  private get textHeight(): number | undefined {
+    const { now, heightInPlace } = this;
+    const isInPlace = now?.zoom === this.laidOutZoom && now.height === heightInPlace;
+    return this.isPicture || isInPlace ? undefined : heightInPlace;
   }
 
-  private keepHeaderReadable(paper: number, zoom: number): void {
-    const { laidOut } = this;
+  private moveBox(
+    goal: Stance,
+    move: (now: number, wanted: number, key: keyof SeenBox) => number,
+  ): boolean {
+    this.heightInPlace = goal.height;
+    if (!this.now) {
+      this.now = goal;
+      return true;
+    }
+    const wanted = seenBoxOf(goal);
+    const box: Record<keyof SeenBox, number> = { ...seenBoxOf(this.now) };
+    for (const key of PARTS_OF_BOX) {
+      box[key] = move(box[key], wanted[key], key);
+    }
+    const isMoving = PARTS_OF_BOX.some((key) => box[key] !== wanted[key]);
+    this.now = isMoving ? stanceSeenAs(box) : goal;
+    return isMoving;
+  }
+
+  private keepHeaderReadable({ paper, height, zoom }: Stance): void {
+    const { laidOutZoom, textHeight } = this;
     const parts = this.findHeaderParts();
     if (!parts) {
       return;
     }
     const { top, header, below } = parts;
-    const room = HEADER_HEIGHT / laidOut.zoom;
-    const isChangingSize = zoom !== laidOut.zoom;
+    const room = HEADER_HEIGHT / laidOutZoom;
+    const isChangingSize = zoom !== laidOutZoom;
     top.style.height = `${room}px`;
-    below.style.minHeight = isChangingSize ? `${laidOut.height}px` : "";
+    below.style.flex = textHeight === undefined ? "" : "none";
+    below.style.height = textHeight === undefined ? "" : `${textHeight - room}px`;
+    below.style.minHeight = isChangingSize && textHeight === undefined ? `${height}px` : "";
     below.style.transform = isChangingSize ? `translateY(${HEADER_HEIGHT / zoom - room}px)` : "";
     header.style.width = `${paper * zoom}px`;
     header.style.transform = zoom === 1 ? "" : `scale(${1 / zoom})`;

@@ -28,8 +28,10 @@
   --bar-key: #445463;
   --bar-key-shade: #394855;
   --bar-key-lit: linear-gradient(#536575, #465665);
+  --bar-key-off: #2f3c48;
   --bar-down: #18212a;
   --on-bar: #eef1f3;
+  --off-on-bar: #77848f;
   --list: #d0cabf;
   --list-ink: #38332c;
   --chosen: #22539f;
@@ -177,7 +179,7 @@ ul {
   background: var(--go-down);
 }
 
-.key:disabled {
+.key:is(:disabled, [aria-disabled="true"]) {
   background: var(--key-off);
   box-shadow: none;
   color: var(--off);
@@ -185,7 +187,7 @@ ul {
   translate: none;
 }
 
-.key.go:disabled {
+.key.go:is(:disabled, [aria-disabled="true"]) {
   background: var(--go-off);
   color: #7d7152;
 }
@@ -205,7 +207,7 @@ ul {
   background: rgb(45 35 20 / 0.14);
 }
 
-.small-key:disabled {
+.small-key:is(:disabled, [aria-disabled="true"]) {
   background: none;
 }
 

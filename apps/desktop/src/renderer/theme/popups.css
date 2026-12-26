@@ -22,6 +22,15 @@
   color: #fff;
 }
 
+.menu [role^="menuitem"][aria-disabled="true"] {
+  background: none;
+  color: var(--off);
+}
+
+.menu [role^="menuitem"][aria-disabled="true"]:is([data-highlighted], :focus-visible) {
+  background: rgb(45 35 20 / 0.07);
+}
+
 .menu .menu-danger:not([data-highlighted], :focus-visible, :hover) {
   color: var(--danger);
 }

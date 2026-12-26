@@ -68,6 +68,12 @@
   background: var(--go-down);
 }
 
+.top-bar .key[aria-disabled="true"] {
+  background: var(--bar-key-off);
+  box-shadow: none;
+  color: var(--off-on-bar);
+}
+
 .top-bar .choice {
   padding: 2px;
   background: var(--bar-down);

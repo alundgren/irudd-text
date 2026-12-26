@@ -177,6 +177,7 @@ export class DeskWindow {
   private readonly runRequest: WindowRequestRunner;
   private readonly started = Promise.withResolvers<void>();
   private lastShown: Promise<void> = Promise.resolve();
+  private creatingFile: Promise<void> | undefined;
   private stashLoaded: Promise<void> = Promise.resolve();
   private wakeDeferredStash: (() => void) | undefined;
   private readonly notLoadedYet = new Set<DocumentUri>();
@@ -355,7 +356,26 @@ export class DeskWindow {
   }
 
   createFile(): Promise<void> {
-    return this.attempt(() => this.bridge.createUntitled({}));
+    this.creatingFile ??= this.attempt(async () => {
+      const { activeUri } = this.arrangement.get();
+      if (activeUri?.startsWith("untitled:")) {
+        await this.session.fileAt(activeUri)?.controller.whenSettled();
+        if (this.arrangement.get().activeUri === activeUri && this.isNewAndEmpty(activeUri)) {
+          this.goTo(activeUri);
+          this.focusText(activeUri);
+          return;
+        }
+      }
+      await this.bridge.createUntitled({});
+      await this.lastShown;
+    }).finally(() => {
+      this.creatingFile = undefined;
+    });
+    return this.creatingFile;
+  }
+
+  isNewAndEmpty(uri: DocumentUri): boolean {
+    return uri.startsWith("untitled:") && !this.mustKeep(uri);
   }
 
   async giveName({ kind, path }: Naming, name: string): Promise<void> {
@@ -872,6 +892,7 @@ export class DeskWindow {
   private apply({ arrangement: wanted, closed }: Change): void {
     const arrangement = this.stage.isStashOpen ? wanted : fillWithLone(wanted);
     if (arrangement !== this.arrangement.get()) {
+      this.stage.leaveCloseUpUnlessShownIn(arrangement);
       flushSync(() => {
         this.arrangement.set(arrangement);
         this.stage.followArrangement();

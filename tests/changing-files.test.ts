@@ -122,12 +122,30 @@ describe("renaming", () => {
   });
 
   it("still notices changes on disk under the new name", async () => {
+    await authority.close();
+    const watched = new Map<string, () => void>();
+    startAuthority({
+      watchFile: (filePath, onChange) => {
+        watched.set(filePath, onChange);
+        return () => watched.delete(filePath);
+      },
+    });
     await authority.openFile(inFolder("notes.txt"));
     const renamed = await authority.renameEntry(inFolder("notes.txt"), "plans.txt");
+    expect([...watched.keys()]).toEqual([renamed.path]);
+
+    const contentNow = (): string | undefined => authority.getBufferSnapshot(renamed.uri)?.content;
+    const isRead = new Promise<void>((resolve) => {
+      authority.subscribe(() => {
+        if (contentNow() === "from outside\n") {
+          resolve();
+        }
+      });
+    });
     await fs.writeFile(renamed.path, "from outside\n");
-    await expect
-      .poll(() => authority.getBufferSnapshot(renamed.uri)?.content)
-      .toBe("from outside\n");
+    watched.get(renamed.path)!();
+    await isRead;
+    expect(contentNow()).toBe("from outside\n");
   });
 
   it("brings unsaved text back under the new name after a restart", async () => {

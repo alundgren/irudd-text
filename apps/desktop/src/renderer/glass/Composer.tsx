@@ -16,6 +16,7 @@ import { useMessagePlace } from "./message-place.ts";
 import { fileNameOf } from "../shared/file-names.ts";
 import { Icon } from "../shared/Icon.tsx";
 import { shortcutText } from "../shared/shortcut-text.ts";
+import { turnedOffWhen } from "../shared/turned-off.ts";
 
 function Receiver(): ReactNode {
   const { glass } = useDesk();
@@ -66,6 +67,7 @@ export function Composer(): ReactNode {
   const chosenAgentId = useGlass((state) => state.chosenAgentId);
   const receiver = receiverOf(agents, chosenAgentId);
   const isStashOpen = useStage((stage) => stage.isStashOpen);
+  const canSend = receiver && (drafts.length > 0 || message.trim().length > 0);
   const hasSomething = drafts.length > 0 || isWritingToAgent || message.length > 0;
   if (!canMark || !hasSomething || isStashOpen) {
     return null;
@@ -131,7 +133,7 @@ export function Composer(): ReactNode {
           <Button
             type="submit"
             className="key go"
-            disabled={isSending || !receiver}
+            {...turnedOffWhen(isSending || !canSend)}
             title={shortcutText("sendMarks")}
           >
             <Icon name="send" />

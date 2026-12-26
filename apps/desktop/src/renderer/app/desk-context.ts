@@ -39,6 +39,16 @@ export function useDrafts(): readonly Mark[] {
   return useCanMark() ? drafts : NO_MARKS;
 }
 
+export function useIsOnNewEmptyFile(): boolean {
+  const desk = useDesk();
+  const uri = useArrangement(({ activeUri }) => activeUri);
+  const isStashOpen = useStage((view) => view.isStashOpen);
+  const isNewAndEmpty = (): boolean => uri !== undefined && desk.isNewAndEmpty(uri);
+  const hasNoWords = useStore(desk.fileStatus, isNewAndEmpty);
+  const hasNoMarks = useGlass(isNewAndEmpty);
+  return !isStashOpen && hasNoWords && hasNoMarks;
+}
+
 export function useStage<Part>(select: (state: StageView) => Part): Part {
   return useStore(useDesk().stage.view, select);
 }
