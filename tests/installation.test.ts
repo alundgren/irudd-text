@@ -1,4 +1,15 @@
-import { chmod, lstat, mkdir, mkdtemp, readlink, rm, symlink, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readlink,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -19,6 +30,11 @@ import {
 } from "../apps/desktop/src/main/installation/installation-files.ts";
 import { runInstallationCommand } from "../apps/desktop/src/main/installation/installation-process.ts";
 import {
+  macBundleExecutablePath,
+  relaunchTargetForApplication,
+  scheduleMacBundleRelaunch,
+} from "../apps/desktop/src/main/installation/relaunch.ts";
+import {
   activateWindowsBuild,
   isWindowsLauncher,
 } from "../apps/desktop/src/main/installation/windows-installation.ts";
@@ -26,7 +42,26 @@ import {
 const COMMIT_A = "a".repeat(40);
 const COMMIT_B = "b".repeat(40);
 const COMMIT_C = "c".repeat(40);
+const RELAUNCH_WAIT_TIMEOUT_MS = 5_000;
+const RELAUNCH_WAIT_STEP_MS = 25;
 const CREATED_DIRS: string[] = [];
+
+async function waitForFileContent(filePath: string): Promise<string> {
+  const deadline = Date.now() + RELAUNCH_WAIT_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const content = await readFile(filePath, "utf8").catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        return undefined;
+      }
+      throw error;
+    });
+    if (content !== undefined) {
+      return content;
+    }
+    await new Promise((resolve) => setTimeout(resolve, RELAUNCH_WAIT_STEP_MS));
+  }
+  throw new Error(`Timed out waiting for ${filePath}`);
+}
 
 async function makeTempDir(prefix: string): Promise<string> {
   const dir = await mkdtemp(path.join(os.tmpdir(), prefix));
@@ -272,6 +307,107 @@ describe("installation files", () => {
     controller.abort();
     await expect(command).rejects.toThrow("canceled");
   });
+
+  it("selects macOS bundle or Windows executable relaunch targets", () => {
+    expect(relaunchTargetForApplication("/Users/me/Applications/irudd-text.app")).toEqual({
+      kind: "macBundle",
+      bundlePath: "/Users/me/Applications/irudd-text.app",
+    });
+    expect(macBundleExecutablePath("/Users/me/Applications/irudd-text.app")).toBe(
+      "/Users/me/Applications/irudd-text.app/Contents/MacOS/irudd-text",
+    );
+    expect(
+      relaunchTargetForApplication(
+        `C:\\Users\\me\\AppData\\Local\\irudd-text\\builds\\${COMMIT_A}\\irudd-text`,
+        "win32",
+      ),
+    ).toEqual({
+      kind: "executable",
+      executablePath: `C:\\Users\\me\\AppData\\Local\\irudd-text\\builds\\${COMMIT_A}\\irudd-text\\irudd-text.exe`,
+    });
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "waits for the exiting app before relaunching a macOS bundle through open",
+    async () => {
+      const dir = await makeTempDir("irudd-text-relaunch-");
+      const bundlePath = path.join(dir, "My Apps", MAC_BUNDLE_NAME);
+      const recordPath = path.join(dir, "launch.json");
+      const fakeOpen = path.join(dir, "fake-open.sh");
+      await writeFile(
+        fakeOpen,
+        [
+          "#!/bin/sh",
+          `exec "${process.execPath}" -e 'const fs = require("node:fs"); fs.writeFileSync(process.argv[1], JSON.stringify({ argv: process.argv.slice(2), electronRunAsNode: process.env.ELECTRON_RUN_AS_NODE ?? null }));' "${recordPath}" "$@"`,
+        ].join("\n"),
+      );
+      await chmod(fakeOpen, 0o755);
+
+      const exitingApp = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+        stdio: "ignore",
+      });
+      try {
+        expect(exitingApp.pid).toBeDefined();
+        await scheduleMacBundleRelaunch(bundlePath, {
+          parentPid: exitingApp.pid,
+          openCommand: fakeOpen,
+          pollIntervalMs: 25,
+          maxWaitPolls: 200,
+          env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+        });
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        await expect(lstat(recordPath)).rejects.toMatchObject({ code: "ENOENT" });
+
+        exitingApp.kill("SIGTERM");
+        const recorded = JSON.parse(await waitForFileContent(recordPath)) as {
+          readonly argv: readonly string[];
+          readonly electronRunAsNode: string | null;
+        };
+        expect(recorded.argv).toEqual(["-n", "--", bundlePath]);
+        expect(recorded.electronRunAsNode).toBeNull();
+      } finally {
+        if (exitingApp.exitCode === null) {
+          exitingApp.kill("SIGKILL");
+        }
+      }
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "stops waiting if the exiting app never terminates and rejects invalid relaunch inputs",
+    async () => {
+      await expect(scheduleMacBundleRelaunch("relative/irudd-text.app")).rejects.toThrow(
+        "absolute",
+      );
+      await expect(
+        scheduleMacBundleRelaunch("/Applications/irudd-text.app", { parentPid: 0 }),
+      ).rejects.toThrow("positive integer");
+
+      const dir = await makeTempDir("irudd-text-relaunch-timeout-");
+      const recordPath = path.join(dir, "launch.txt");
+      const fakeOpen = path.join(dir, "fake-open.sh");
+      await writeFile(fakeOpen, `#!/bin/sh\necho launched > "${recordPath}"\n`);
+      await chmod(fakeOpen, 0o755);
+
+      const stuckApp = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+        stdio: "ignore",
+      });
+      try {
+        await scheduleMacBundleRelaunch(path.join(dir, MAC_BUNDLE_NAME), {
+          parentPid: stuckApp.pid,
+          openCommand: fakeOpen,
+          pollIntervalMs: 20,
+          maxWaitPolls: 2,
+        });
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        await expect(lstat(recordPath)).rejects.toMatchObject({ code: "ENOENT" });
+      } finally {
+        if (stuckApp.exitCode === null) {
+          stuckApp.kill("SIGKILL");
+        }
+      }
+    },
+  );
 
   it.skipIf(process.platform !== "win32")(
     "activates Windows builds, installs desktop and MCP launchers, and rolls back on failure",
