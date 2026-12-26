@@ -1,20 +1,12 @@
 import { Button } from "@ui-sdk/react/button";
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { describeAgents } from "../glass/agent-status.ts";
 import { lastNameIn } from "../shared/file-names.ts";
 import { Icon } from "../shared/Icon.tsx";
 import { IconButton } from "../shared/IconButton.tsx";
 import { shortcutText } from "../shared/shortcut-text.ts";
 import { stashOf } from "../sheets/arrangement.ts";
 import { toggleFileList } from "./close-up.ts";
-import {
-  useArrangement,
-  useCanMark,
-  useDesk,
-  useDeskState,
-  useGlass,
-  useStage,
-} from "./desk-context.ts";
+import { useArrangement, useCanMark, useDesk, useDeskState, useStage } from "./desk-context.ts";
 import type { FolderMenuOpenRequest } from "./FolderMenuPopup.tsx";
 import { LazyFolderMenuPopup, LazyMarkTools } from "./lazy-views.ts";
 
@@ -94,9 +86,26 @@ function FolderMenu(): ReactNode {
 }
 
 function MarkToolsSlot(): ReactNode {
+  const desk = useDesk();
   const hasSheets = useArrangement(({ sheets }) => sheets.length > 0);
   const canMark = useCanMark();
-  return hasSheets && canMark ? <LazyMarkTools.Component /> : null;
+  if (!canMark) {
+    return null;
+  }
+  return (
+    <>
+      {hasSheets && <LazyMarkTools.Component />}
+      <IconButton
+        icon="send"
+        name="Write to the agent"
+        className="message-agent"
+        onPress={() => {
+          desk.leaveStash();
+          desk.glass.writeToAgent(true);
+        }}
+      />
+    </>
+  );
 }
 
 function StashButton(): ReactNode {
@@ -124,37 +133,6 @@ function StashButton(): ReactNode {
       <span key={count} className="stash-count" data-news={counted.isNews || undefined}>
         {count}
       </span>
-    </Button>
-  );
-}
-
-function AgentButton(): ReactNode {
-  const desk = useDesk();
-  const presence = useDeskState((state) => state.presence);
-  const questions = useGlass((state) => state.questions);
-  const canMark = useCanMark();
-  const unseen = useGlass((state) => state.unseenAnswerIds);
-  const status = describeAgents(presence, questions, unseen.size);
-  const writesOnPress = status.mood === "calm" && canMark;
-  const press = (): void => {
-    const [answerId] = unseen;
-    if (answerId !== undefined) {
-      desk.goToAnswer(answerId);
-    } else if (writesOnPress) {
-      desk.leaveStash();
-      desk.glass.writeToAgent(true);
-    } else {
-      desk.state.patch({ drawerPage: "agent" });
-    }
-  };
-  return (
-    <Button
-      className={status.mood === "news" ? "key go agent-button" : "key agent-button"}
-      data-mood={status.mood}
-      title={writesOnPress ? "Write to the agent" : status.words}
-      onClick={press}
-    >
-      <span aria-live="polite">{status.words}</span>
     </Button>
   );
 }
@@ -196,7 +174,6 @@ export function TopBar(): ReactNode {
         <StashButton />
       </div>
       <div className="bar-group bar-end">
-        <AgentButton />
         <IconButton
           icon="menu"
           name="Drawer"

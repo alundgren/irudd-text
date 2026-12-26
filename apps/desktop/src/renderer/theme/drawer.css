@@ -61,6 +61,12 @@
   font-weight: 700;
 }
 
+.drawer-note {
+  margin-bottom: 6px;
+  color: var(--soft);
+  font-size: 14px;
+}
+
 .drawer-page q {
   font-family: var(--reading-font);
   font-style: italic;

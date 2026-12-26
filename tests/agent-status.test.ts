@@ -1,55 +1,120 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { AgentPresence, Question } from "@irudd-text/authority";
-import { describeAgents } from "../apps/desktop/src/renderer/glass/agent-status.ts";
+import type { AgentPresence, KnownAgent, Question } from "@irudd-text/authority";
+import {
+  askAgainTargetOf,
+  nameOfAgent,
+  receiverOf,
+  workingNoticeOf,
+} from "../apps/desktop/src/renderer/glass/agent-status.ts";
 
-const READY = { agentId: "t3:1", name: "Helper", takesMarks: true };
-const CONNECTED = { agentId: "agent:1", name: "Terminal", takesMarks: false };
+const RESIDENT: KnownAgent = {
+  agentId: "t3:1",
+  name: "Helper",
+  chatTitle: "Fix room",
+  folderName: "irudd-text",
+  takesMarks: true,
+  place: "resident",
+};
+const OTHER_RESIDENT: KnownAgent = {
+  agentId: "t3:2",
+  name: "Codex",
+  chatTitle: "Refactor",
+  folderName: "irudd-text",
+  takesMarks: true,
+  place: "resident",
+};
+const VISITOR: KnownAgent = {
+  agentId: "t3:3",
+  name: "Antigravity",
+  chatTitle: "Popup",
+  folderName: "t3code",
+  takesMarks: true,
+  place: "visitor",
+};
+const ELSEWHERE: KnownAgent = {
+  agentId: "t3:4",
+  name: "Far",
+  chatTitle: "Other repo",
+  folderName: "other",
+  takesMarks: true,
+  place: "elsewhere",
+};
+const TERMINAL: KnownAgent = {
+  agentId: "agent:1",
+  name: "Terminal",
+  folderName: "irudd-text",
+  takesMarks: false,
+  place: "resident",
+};
 
 function presenceOf(...agents: AgentPresence["agents"]): AgentPresence {
-  return { canSendMarks: agents.some((agent) => agent.takesMarks), agents };
+  return {
+    canSendMarks: agents.some((agent) => agent.place !== "elsewhere" && agent.takesMarks),
+    agents,
+  };
 }
 
-function questionThat(status: Question["status"], agentName?: string): Question {
+function questionThat(
+  status: Question["status"],
+  options: {
+    readonly agentId?: string;
+    readonly agentName?: string;
+    readonly folderId?: string | null;
+  } = {},
+): Question {
   return {
     questionId: "q",
-    agentId: READY.agentId,
-    folderId: "f",
+    agentId: options.agentId ?? RESIDENT.agentId,
+    folderId: options.folderId === undefined ? "f" : options.folderId,
     askedAtMs: 0,
     message: "",
     marks: [],
     picturePaths: [],
     answers: [],
     status,
-    ...(agentName === undefined ? {} : { agentName }),
+    ...(options.agentName === undefined ? {} : { agentName: options.agentName }),
   };
 }
 
-describe("what the bar says about agents", () => {
-  it("offers to connect one when there is none", () => {
-    expect(describeAgents(presenceOf(), [], 0).words).toBe("Connect an agent");
+describe("agent room selection and working notices", () => {
+  it("picks the lone room receiver, ignores elsewhere, and never guesses between two", () => {
+    expect(receiverOf([TERMINAL, ELSEWHERE, RESIDENT], undefined)).toEqual(RESIDENT);
+    expect(receiverOf([TERMINAL, ELSEWHERE], undefined)).toBeUndefined();
+    expect(receiverOf([RESIDENT, OTHER_RESIDENT], undefined)).toBeUndefined();
+    expect(receiverOf([RESIDENT, OTHER_RESIDENT], OTHER_RESIDENT.agentId)).toEqual(OTHER_RESIDENT);
   });
 
-  it("only calls an agent ready when it can get marks", () => {
-    expect(describeAgents(presenceOf(CONNECTED, READY), [], 0).words).toBe("Helper is ready");
-    expect(describeAgents(presenceOf(CONNECTED), [], 0).words).toBe("Terminal is connected");
+  it("does not silently fall back when a picked agent leaves", () => {
+    expect(receiverOf([OTHER_RESIDENT], RESIDENT.agentId)).toBeUndefined();
+  });
+
+  it("names a different receiver for Ask again when the original is gone", () => {
+    expect(askAgainTargetOf([RESIDENT, OTHER_RESIDENT], RESIDENT.agentId)).toEqual({
+      agent: RESIDENT,
+      isDifferent: false,
+    });
+    expect(askAgainTargetOf([OTHER_RESIDENT], RESIDENT.agentId)).toEqual({
+      agent: OTHER_RESIDENT,
+      isDifferent: true,
+    });
+    expect(askAgainTargetOf([OTHER_RESIDENT, VISITOR], RESIDENT.agentId)).toBeUndefined();
+  });
+
+  it("shows the folder name for visitors", () => {
+    expect(nameOfAgent(RESIDENT)).toBe("Helper: Fix room");
+    expect(nameOfAgent(VISITOR)).toBe("Antigravity: Popup (t3code)");
+  });
+
+  it("scopes working notices to the current folder and reachable room agents", () => {
+    const presence = presenceOf(RESIDENT, ELSEWHERE);
+
+    expect(workingNoticeOf(presence, [questionThat("waiting")], "f")?.words).toBe("Sent to Helper");
     expect(
-      describeAgents(presenceOf(CONNECTED, { ...CONNECTED, agentId: "agent:2" }), [], 0).words,
-    ).toBe("2 agents are connected");
-  });
-
-  it("follows a question from sent to looking to answered", () => {
-    const presence = presenceOf(READY);
-
-    expect(describeAgents(presence, [questionThat("waiting")], 0).words).toBe("Sent to Helper");
-    expect(describeAgents(presence, [questionThat("looking", "Helper")], 0).words).toBe(
-      "Helper is looking",
-    );
-    expect(describeAgents(presence, [], 1).words).toBe("1 new answer");
-  });
-
-  it("does not claim a question is on its way to an agent that is gone", () => {
-    expect(describeAgents(presenceOf(CONNECTED), [questionThat("waiting")], 0).words).toBe(
-      "Terminal is connected",
-    );
+      workingNoticeOf(presence, [questionThat("looking", { agentName: "Helper" })], "f")?.words,
+    ).toBe("Helper is looking");
+    expect(
+      workingNoticeOf(presence, [questionThat("looking", { agentName: "Helper" })], "other-folder"),
+    ).toBeUndefined();
+    expect(workingNoticeOf(presenceOf(TERMINAL), [questionThat("waiting")], "f")).toBeUndefined();
   });
 });

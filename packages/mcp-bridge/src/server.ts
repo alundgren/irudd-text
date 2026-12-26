@@ -15,6 +15,7 @@ const NAME_BEFORE_INTRODUCTION = "Agent";
 export interface StdioBridgeOptions {
   readonly endpoint: LocalIpcEndpoint;
   readonly t3Chat?: T3Chat | undefined;
+  readonly workingFolder?: string | undefined;
 }
 
 export function createMcpStdioServerLayer(options: StdioBridgeOptions): {
@@ -26,6 +27,7 @@ export function createMcpStdioServerLayer(options: StdioBridgeOptions): {
     clientName: NAME_BEFORE_INTRODUCTION,
     role: "agent",
     t3Chat: options.t3Chat,
+    workingFolder: options.workingFolder,
   });
 
   const registrations = createEditorMcpRegistrations(client);

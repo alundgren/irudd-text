@@ -34,8 +34,8 @@ beforeAll(async () => {
   await page.getByRole("treeitem", { name: "plan.md" }).waitFor();
   await page.getByRole("button", { name: "Close plan.md" }).waitFor();
   const t3 = await installFakeT3Code(root);
-  await connectAgent(endpoint, "claude-code", t3.chat("chat-1"));
-  await page.getByRole("button", { name: "claude-code is ready" }).waitFor();
+  await connectAgent(endpoint, "claude-code", t3.chat("chat-1"), folder);
+  await page.getByRole("button", { name: "Write to the agent" }).waitFor();
 });
 
 afterAll(async () => {

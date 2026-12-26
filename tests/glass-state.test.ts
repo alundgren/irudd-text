@@ -5,8 +5,13 @@ import type { DesktopBridge } from "../apps/desktop/src/ipc.contract.ts";
 import { Glass } from "../apps/desktop/src/renderer/glass/glass.ts";
 
 const FILE = "file:///a.ts";
-const FIRST: KnownAgent = { agentId: "first", name: "First", takesMarks: true };
-const SECOND: KnownAgent = { agentId: "second", name: "Second", takesMarks: true };
+const FIRST: KnownAgent = { agentId: "first", name: "First", takesMarks: true, place: "resident" };
+const SECOND: KnownAgent = {
+  agentId: "second",
+  name: "Second",
+  takesMarks: true,
+  place: "resident",
+};
 
 function markAt(markId: string, from: number): Mark {
   return {
@@ -88,12 +93,13 @@ describe("the glass", () => {
 
   it("sends marks as they are once the pictures are taken", async () => {
     let finishPictures: (paths: readonly string[]) => void = () => undefined;
-    const { glass, asked } = startGlass(
+    const { glass, asked, setAgents } = startGlass(
       () =>
         new Promise((resolve) => {
           finishPictures = resolve;
         }),
     );
+    setAgents([FIRST]);
     glass.load([markAt("kept", 4), markAt("wiped", 5)], []);
     const sending = glass.send();
     await Promise.resolve();
@@ -107,19 +113,25 @@ describe("the glass", () => {
     expect(glass.state.get().drafts).toEqual([]);
   });
 
-  it("keeps sending to the agent it was written for when another one becomes busier", async () => {
+  it("requires an explicit pick when two agents are here, and never silently switches when it leaves", async () => {
     const { glass, asked, setAgents } = startGlass();
     glass.writeToAgent(true);
     glass.setMessage("Hello");
+    await glass.send();
+    expect(asked).toEqual([]);
+
+    glass.chooseAgent("first");
     setAgents([SECOND, FIRST]);
     await glass.send();
     expect(asked[0]?.agentId).toBe("first");
 
     glass.writeToAgent(true);
     glass.chooseAgent("first");
-    glass.setMessage("Hello again");
+    glass.setMessage("Still for first");
+    setAgents([SECOND]);
     await glass.send();
-    expect(asked[1]?.agentId).toBe("first");
+    expect(asked).toHaveLength(1);
+    expect(glass.state.get().message).toBe("Still for first");
   });
 
   it("puts the pen down and keeps the marks when no agent can get them", async () => {

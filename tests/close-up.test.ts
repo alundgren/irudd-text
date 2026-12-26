@@ -58,9 +58,9 @@ async function withFolderOpen(
     app.context().setDefaultTimeout(STEP_TIMEOUT_MS);
     const page = await app.firstWindow();
     await page.waitForSelector(READY_WINDOW_SELECTOR);
-    const { agent } = await connectAgentInT3Code(endpoint, root);
+    const { agent } = await connectAgentInT3Code(endpoint, root, folder);
     try {
-      await page.getByRole("button", { name: "helper is ready" }).waitFor();
+      await page.getByRole("button", { name: "Write to the agent" }).waitFor();
       await work(page, app, agent, folder);
     } finally {
       await agent.close();

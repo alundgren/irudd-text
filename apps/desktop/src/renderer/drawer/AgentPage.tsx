@@ -1,8 +1,9 @@
-import type { Question } from "@irudd-text/authority";
+import type { KnownAgent, Question } from "@irudd-text/authority";
 import { Button } from "@ui-sdk/react/button";
 import { useEffect, useState, type ReactNode } from "react";
 import type { AgentSetup } from "../../ipc.contract.ts";
-import { useCanMark, useDesk, useDeskState, useGlass } from "../app/desk-context.ts";
+import { useDesk, useDeskState, useGlass } from "../app/desk-context.ts";
+import { askAgainTargetOf, nameOfAgent } from "../glass/agent-status.ts";
 import { fileNameOf } from "../shared/file-names.ts";
 
 const OUTCOME_SHOWS_MS = 1_600;
@@ -47,7 +48,8 @@ function CopyText({ name, text }: { readonly name: string; readonly text: string
 
 function QuestionRow({ question }: { readonly question: Question }): ReactNode {
   const desk = useDesk();
-  const canMark = useCanMark();
+  const agents = useDeskState((state) => state.presence.agents);
+  const target = askAgainTargetOf(agents, question.agentId);
   const first = question.marks[0];
   const words =
     question.message ||
@@ -75,12 +77,19 @@ function QuestionRow({ question }: { readonly question: Question }): ReactNode {
         {question.agentName ? `, ${question.agentName}` : ""}
       </span>
       <div className="row-actions">
-        {canMark && (
+        {target && (
           <Button
             className="key small-key"
+            title={nameOfAgent(target.agent)}
             onClick={() => desk.glass.askAgain(question.questionId)}
           >
-            Ask again
+            {target.isDifferent
+              ? `Ask ${
+                  target.agent.name === question.agentName && target.agent.chatTitle !== undefined
+                    ? nameOfAgent(target.agent)
+                    : target.agent.name
+                }`
+              : "Ask again"}
           </Button>
         )}
         <Button
@@ -117,24 +126,77 @@ function ConnectAgent(): ReactNode {
   );
 }
 
+function AgentRow({
+  agent,
+  action,
+}: {
+  readonly agent: KnownAgent;
+  readonly action?: ReactNode;
+}): ReactNode {
+  const capability =
+    agent.place === "elsewhere"
+      ? agent.takesMarks
+        ? "Can get your marks here"
+        : "Reads and edits files"
+      : agent.takesMarks
+        ? "Gets your marks"
+        : "Reads and edits files";
+  return (
+    <li>
+      <b>{agent.name}</b>
+      {agent.chatTitle !== undefined && <span>{agent.chatTitle}</span>}
+      {agent.place !== "resident" && agent.folderName !== undefined && (
+        <span>{agent.place === "visitor" ? `From ${agent.folderName}` : agent.folderName}</span>
+      )}
+      <span>{capability}</span>
+      {action && <div className="row-actions">{action}</div>}
+    </li>
+  );
+}
+
 export function AgentPage(): ReactNode {
   const desk = useDesk();
   const agents = useDeskState((state) => state.presence.agents);
   const questions = useGlass((state) => state.questions);
   const [showsSetup, setShowsSetup] = useState(false);
   const hasAnswered = questions.some((question) => question.status === "answered");
+  const here = agents.filter((agent) => agent.place !== "elsewhere");
+  const elsewhere = agents.filter((agent) => agent.place === "elsewhere");
   return (
     <>
-      {agents.length > 0 && (
-        <ul className="rows">
-          {agents.map((agent) => (
-            <li key={agent.agentId}>
-              <b>{agent.name}</b>
-              {agent.chatTitle !== undefined && <span>{agent.chatTitle}</span>}
-              <span>{agent.takesMarks ? "Gets your marks" : "Reads and edits files"}</span>
-            </li>
-          ))}
-        </ul>
+      {here.length > 0 && (
+        <section aria-label="Here">
+          <h3>Here</h3>
+          <ul className="rows">
+            {here.map((agent) => (
+              <AgentRow key={agent.agentId} agent={agent} />
+            ))}
+          </ul>
+        </section>
+      )}
+      {elsewhere.length > 0 && (
+        <section aria-label="Somewhere else">
+          <h3>Somewhere else</h3>
+          <p className="drawer-note">Use one here, or ask it to look at irudd-text.</p>
+          <ul className="rows">
+            {elsewhere.map((agent) => (
+              <AgentRow
+                key={agent.agentId}
+                agent={agent}
+                action={
+                  agent.takesMarks ? (
+                    <Button
+                      className="key small-key"
+                      onClick={() => desk.glass.inviteAgent(agent.agentId)}
+                    >
+                      Use here
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ))}
+          </ul>
+        </section>
       )}
       {questions.length > 0 && (
         <section aria-label="What you asked">

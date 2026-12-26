@@ -10,7 +10,7 @@ import {
 } from "@irudd-text/core";
 import type { DesktopBridge, PictureArea } from "../../ipc.contract.ts";
 import { Store } from "../shared/store.ts";
-import { receiverOf } from "./agent-status.ts";
+import { askAgainTargetOf, receiverOf, receiversHere } from "./agent-status.ts";
 import { PAGE_WIDTH } from "../sheets/window-layout.ts";
 import type { Box } from "../sheets/window-layout.ts";
 import {
@@ -95,7 +95,7 @@ export class Glass {
   }
 
   replaceDrafts(drafts: readonly Mark[]): void {
-    this.state.patch({ drafts, writingMarkId: undefined });
+    this.state.patch({ drafts, writingMarkId: undefined, chosenAgentId: undefined });
   }
 
   choose(tool: Tool): void {
@@ -116,7 +116,7 @@ export class Glass {
     };
     const needsWords = drawing.words === undefined && (mark.kind === "text" || mark.kind === "box");
     this.state.patch({
-      chosenAgentId: this.receiver?.agentId,
+      chosenAgentId: this.state.get().chosenAgentId ?? this.receiver?.agentId,
       drafts: [...drafts, mark],
       writingMarkId: needsWords ? mark.markId : undefined,
     });
@@ -181,10 +181,14 @@ export class Glass {
   askAgain(questionId: string): void {
     const { questions } = this.state.get();
     const asked = questions.find((question) => question.questionId === questionId);
-    const receiver = receiverOf(this.options.agents(), asked?.agentId);
-    if (receiver) {
-      this.run(this.options.bridge.askAgain({ questionId, agentId: receiver.agentId }));
+    const target = askAgainTargetOf(this.options.agents(), asked?.agentId);
+    if (target) {
+      this.run(this.options.bridge.askAgain({ questionId, agentId: target.agent.agentId }));
     }
+  }
+
+  inviteAgent(agentId: string): void {
+    this.run(this.options.bridge.inviteAgent({ agentId }));
   }
 
   wipeEverythingAnswered(): void {
@@ -200,7 +204,10 @@ export class Glass {
   }
 
   writeToAgent(isWritingToAgent: boolean): void {
-    this.state.patch({ isWritingToAgent, chosenAgentId: this.receiver?.agentId });
+    this.state.patch({
+      isWritingToAgent,
+      chosenAgentId: this.state.get().chosenAgentId ?? this.receiver?.agentId,
+    });
   }
 
   chooseAgent(agentId: string): void {
@@ -208,7 +215,7 @@ export class Glass {
   }
 
   agentsChanged(): void {
-    if (!this.receiver) {
+    if (receiversHere(this.options.agents()).length === 0) {
       this.write(undefined);
       this.choose("cursor");
     }

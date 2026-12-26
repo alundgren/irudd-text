@@ -1,18 +1,24 @@
-import type { Scene } from "@irudd-text/authority";
+import type { Answer, Question, Scene } from "@irudd-text/authority";
+import type { DocumentUri } from "@irudd-text/core";
 import { Button } from "@ui-sdk/react/button";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { workingNoticeOf } from "../glass/agent-status.ts";
+import { markAnswered, sheetOfAnswer } from "../glass/glass.ts";
+import { fileNameOf } from "../shared/file-names.ts";
 import { Icon } from "../shared/Icon.tsx";
 import { MOST_SHOWN } from "../sheets/arrangement.ts";
-import { useDesk, useDeskState } from "./desk-context.ts";
+import { useArrangement, useDesk, useDeskState, useGlass, useStage } from "./desk-context.ts";
 import { useUpdates } from "./use-updates.ts";
 
 function Notice({
   children,
+  actions,
   isProblem = false,
   isScene = false,
   onHide,
 }: {
   readonly children: ReactNode;
+  readonly actions?: ReactNode;
   readonly isProblem?: boolean;
   readonly isScene?: boolean;
   readonly onHide?: (() => void) | undefined;
@@ -25,12 +31,176 @@ function Notice({
       data-scene={isScene || undefined}
     >
       {children}
-      {onHide && (
-        <button type="button" className="key icon-key small-key" aria-label="Hide" onClick={onHide}>
-          <Icon name="close" />
-        </button>
+      {(actions !== undefined || onHide !== undefined) && (
+        <div className="notice-actions">
+          {actions}
+          {onHide && (
+            <button
+              type="button"
+              className="key icon-key small-key"
+              aria-label="Hide"
+              onClick={onHide}
+            >
+              <Icon name="close" />
+            </button>
+          )}
+        </div>
       )}
     </div>
+  );
+}
+
+interface UnseenAnswerEntry {
+  readonly question: Question;
+  readonly answer: Answer;
+  readonly uri: DocumentUri | undefined;
+}
+
+function isMarkVisibleOnDesk(markId: string): boolean {
+  const viewport = document.querySelector("[data-desk]")?.getBoundingClientRect();
+  if (!viewport) {
+    return false;
+  }
+  const target =
+    document.querySelector(`[data-mark="${CSS.escape(markId)}"] .mark-number`) ??
+    document.querySelector(`[data-mark="${CSS.escape(markId)}"]`);
+  if (!target) {
+    return false;
+  }
+  const bounds = target.getBoundingClientRect();
+  if (bounds.width === 0 && bounds.height === 0) {
+    return false;
+  }
+  return (
+    bounds.right > viewport.left &&
+    bounds.left < viewport.right &&
+    bounds.bottom > viewport.top &&
+    bounds.top < viewport.bottom
+  );
+}
+
+function findOffscreenAnswers(
+  questions: readonly Question[],
+  unseen: ReadonlySet<string>,
+  shownUris: ReadonlySet<DocumentUri>,
+  isStashOpen: boolean,
+  openReplyId: string | undefined,
+  isReadable: (uri: DocumentUri) => boolean,
+): readonly UnseenAnswerEntry[] {
+  const offscreen: UnseenAnswerEntry[] = [];
+  for (const question of questions) {
+    for (const answer of question.answers) {
+      if (!unseen.has(answer.answerId)) {
+        continue;
+      }
+      const mark = markAnswered(question, answer);
+      const uri = sheetOfAnswer(question, answer);
+      if (mark === undefined) {
+        if (openReplyId !== question.questionId) {
+          offscreen.push({ question, answer, uri });
+        }
+        continue;
+      }
+      const isOnScreen =
+        !isStashOpen &&
+        uri !== undefined &&
+        shownUris.has(uri) &&
+        isReadable(uri) &&
+        isMarkVisibleOnDesk(mark.markId);
+      if (!isOnScreen) {
+        offscreen.push({ question, answer, uri });
+      }
+    }
+  }
+  return offscreen;
+}
+
+function AgentWorkingNotice(): ReactNode {
+  const presence = useDeskState((state) => state.presence);
+  const folderId = useDeskState((state) => state.folder?.folderId ?? null);
+  const questions = useGlass((state) => state.questions);
+  const [dismissedQuestionId, setDismissedQuestionId] = useState<string>();
+  const notice = workingNoticeOf(presence, questions, folderId);
+  if (!notice || notice.questionId === dismissedQuestionId) {
+    return null;
+  }
+  return (
+    <Notice onHide={() => setDismissedQuestionId(notice.questionId)}>
+      <span className="working-dot" aria-hidden="true" />
+      <p>{notice.words}</p>
+    </Notice>
+  );
+}
+
+function AnswerNotice(): ReactNode {
+  const desk = useDesk();
+  const agents = useDeskState((state) => state.presence.agents);
+  const questions = useGlass((state) => state.questions);
+  const unseen = useGlass((state) => state.unseenAnswerIds);
+  const isStashOpen = useStage((stage) => stage.isStashOpen);
+  const shown = useArrangement((arrangement) => arrangement.shown);
+  const openReplyId = useDeskState((state) => state.openReplyId);
+  const [dismissedKey, setDismissedKey] = useState<string>();
+  const [offscreen, setOffscreen] = useState<readonly UnseenAnswerEntry[]>([]);
+
+  useEffect(() => {
+    if (unseen.size === 0 || isStashOpen) {
+      setOffscreen([]);
+      return;
+    }
+    const shownSet = new Set(shown);
+    const compute = (): void => {
+      setOffscreen(
+        findOffscreenAnswers(questions, unseen, shownSet, isStashOpen, openReplyId, (uri) =>
+          desk.stage.isReadable(uri),
+        ),
+      );
+    };
+    const frame = requestAnimationFrame(compute);
+    const deskElement = document.querySelector("[data-desk]");
+    const onViewChange = (): void => compute();
+    deskElement?.addEventListener("scroll", onViewChange, { capture: true, passive: true });
+    window.addEventListener("resize", onViewChange, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      deskElement?.removeEventListener("scroll", onViewChange, { capture: true });
+      window.removeEventListener("resize", onViewChange);
+    };
+  }, [desk, isStashOpen, openReplyId, questions, shown, unseen]);
+
+  if (offscreen.length === 0) {
+    return null;
+  }
+  const noticeKey = offscreen.map((entry) => entry.answer.answerId).join(",");
+  if (noticeKey === dismissedKey) {
+    return null;
+  }
+  const first = offscreen[0]!;
+  const who =
+    first.question.agentName ??
+    agents.find((agent) => agent.agentId === first.question.agentId)?.name ??
+    "Agent";
+  return (
+    <Notice
+      onHide={() => setDismissedKey(noticeKey)}
+      actions={
+        <Button className="key go" onClick={() => desk.goToAnswer(first.answer.answerId)}>
+          Look
+        </Button>
+      }
+    >
+      <p>
+        {offscreen.length > 1 ? (
+          `${offscreen.length} new answers`
+        ) : first.uri !== undefined ? (
+          <>
+            {who} answered in <b>{fileNameOf(first.uri)}</b>
+          </>
+        ) : (
+          `${who} answered`
+        )}
+      </p>
+    </Notice>
   );
 }
 
@@ -150,6 +320,8 @@ export function Notices(): ReactNode {
         </Notice>
       )}
       <UpdateNotice />
+      <AgentWorkingNotice />
+      <AnswerNotice />
       {scenes.map((scene) => (
         <SceneNotice key={scene.sceneId} scene={scene} />
       ))}

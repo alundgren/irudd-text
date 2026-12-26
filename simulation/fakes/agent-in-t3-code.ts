@@ -6,8 +6,9 @@ export async function connectAgent(
   endpoint: LocalIpcEndpoint,
   name: string,
   chat?: T3Chat,
+  workingFolder?: string,
 ): Promise<InMemoryMcpClient> {
-  const agent = await createInMemoryStdioMcpClient(endpoint, chat);
+  const agent = await createInMemoryStdioMcpClient(endpoint, chat, workingFolder);
   await agent.request("initialize", {
     protocolVersion: "2025-11-25",
     capabilities: {},
@@ -21,7 +22,8 @@ export async function connectAgent(
 export async function connectAgentInT3Code(
   endpoint: LocalIpcEndpoint,
   root: string,
+  workingFolder = root,
 ): Promise<{ readonly agent: InMemoryMcpClient; readonly t3: FakeT3Code }> {
   const t3 = await installFakeT3Code(root);
-  return { agent: await connectAgent(endpoint, "helper", t3.chat("chat-1")), t3 };
+  return { agent: await connectAgent(endpoint, "helper", t3.chat("chat-1"), workingFolder), t3 };
 }

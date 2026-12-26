@@ -541,6 +541,11 @@ const AUTHORITY_CALLS = {
     result: Schema.Void,
     run: ({ desk }, { name }, actorId) => desk.agentIntroduced(actorId, name),
   }),
+  inviteAgent: defineCall({
+    params: Schema.Struct({ agentId: Schema.String }),
+    result: Schema.Void,
+    run: ({ desk }, { agentId }) => desk.inviteAgent(agentId),
+  }),
   readQuestion: defineCall({
     params: Schema.Struct({ questionId: Schema.optional(Schema.String) }),
     result: Schema.NullOr(QuestionForAgentSchema),

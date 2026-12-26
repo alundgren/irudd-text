@@ -12,8 +12,6 @@ function startDesk() {
     loadSettings: () => undefined,
     loadArrangement: () => undefined,
     saveQuestion: () => true,
-    loadChats: () => [],
-    saveChats: () => true,
   };
   const desk = new Desk({
     store: store as DeskOptions["store"],
@@ -25,7 +23,7 @@ function startDesk() {
     getText: () => undefined,
     listFolders: () => [],
     sendToChat: () => Promise.resolve(),
-    readChatTitle: () => Promise.resolve("A chat"),
+    readChatDetails: () => Promise.resolve({ title: "A chat", isClosed: false, isSubagent: false }),
   });
   return { desk, finishOpening: () => finishOpening(FILE) };
 }
@@ -35,6 +33,7 @@ describe("who works on a question", () => {
     const { desk, finishOpening } = startDesk();
     desk.agentConnected("agent:1", "First", { threadId: "1", cliPath: "/t3" });
     desk.agentConnected("agent:2", "Second");
+    desk.inviteAgent("t3:1");
     await Promise.resolve();
     const { questionId } = await desk.askQuestion({
       agentId: "t3:1",

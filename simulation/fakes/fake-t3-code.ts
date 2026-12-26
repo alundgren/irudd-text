@@ -7,8 +7,16 @@ export interface MessageInChat {
   readonly text: string;
 }
 
+export interface FakeThreadMeta {
+  readonly title?: string | undefined;
+  readonly settled?: boolean | undefined;
+  readonly archived?: boolean | undefined;
+  readonly relationshipToParent?: string | null | undefined;
+}
+
 export interface FakeT3Code {
   readonly chat: (threadId: string) => T3Chat;
+  readonly setThread: (threadId: string, meta: FakeThreadMeta) => Promise<void>;
   readonly messages: () => Promise<readonly MessageInChat[]>;
   readonly failWith: (problem: string | undefined) => Promise<void>;
   readonly answerAfter: (delayMs: number) => Promise<void>;
@@ -30,7 +38,10 @@ if (fs.existsSync(folder + "/problem.txt")) {
   process.exit(1);
 }
 if (action === "show") {
-  process.stdout.write(JSON.stringify({ thread: { threadId, title: "Chat " + threadId } }));
+  const metaPath = folder + "/threads.json";
+  const all = fs.existsSync(metaPath) ? JSON.parse(fs.readFileSync(metaPath, "utf8")) : {};
+  const meta = all[threadId] ?? {};
+  process.stdout.write(JSON.stringify({ thread: { threadId, title: "Chat " + threadId, ...meta } }));
 } else {
   const text = fs.readFileSync(0, "utf8");
   fs.appendFileSync(folder + "/messages.jsonl", JSON.stringify({ threadId, text }) + "\\n");
@@ -64,8 +75,13 @@ export async function installFakeT3Code(root: string): Promise<FakeT3Code> {
     const lines = await fs.readFile(path.join(folder, "runs.txt"), "utf8").catch(() => "");
     return lines.split("\n").filter(Boolean).map(Number);
   };
+  const threads: Record<string, FakeThreadMeta> = {};
   return {
     chat: (threadId) => ({ threadId, cliPath }),
+    setThread: async (threadId, meta) => {
+      threads[threadId] = meta;
+      await fs.writeFile(path.join(folder, "threads.json"), JSON.stringify(threads));
+    },
     finishedRuns: async () => (await runs()).filter(hasEnded).length,
     isRunning: async () => !(await runs()).every(hasEnded),
     messages: async () => {
