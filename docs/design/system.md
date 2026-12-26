@@ -139,8 +139,9 @@ and icons reach 3:1. Controls that can't be used now may be fainter.
 ## Cost
 
 Typing and moving sheets must stay smooth. Surfaces are plain gradients and
-shadows, without background blur. Movement uses position, scale and opacity. Only the caret and the dot of a busy agent keep
-moving.
+shadows, without background blur. Movement uses position, scale and opacity,
+plus the size of the slider behind a choice and of the stash's edge. Only the
+caret and the dot of a busy agent keep moving.
 
 ## Standing decisions
 
@@ -165,12 +166,12 @@ Settled. Reviewers don't raise these as gaps.
 
 ## Enforced rules
 
-| Rule                                                                     | Checked by            |
-| :----------------------------------------------------------------------- | :-------------------- |
-| Names passed to `Icon` exist in the icon set                             | `vp lint`             |
-| Controls keep the names people and agents find them by                   | `vp test run`         |
-| Nothing is cut off, covered, out of reach or written over other words    | `vp run look --check` |
-| One gold key at a time, no control that drags the window, no page errors | `vp run look --check` |
+| Rule                                                                        | Checked by            |
+| :-------------------------------------------------------------------------- | :-------------------- |
+| Names passed to `Icon` exist in the icon set                                | `vp lint`             |
+| Controls keep the names people and agents find them by                      | `vp test run`         |
+| Nothing is cut off, covered, out of reach or written over other words       | `vp run look --check` |
+| One gold key in each card, no control that drags the window, no page errors | `vp run look --check` |
 
 ## Judgment rules
 
