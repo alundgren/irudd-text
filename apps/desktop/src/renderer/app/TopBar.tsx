@@ -6,7 +6,14 @@ import { IconButton } from "../shared/IconButton.tsx";
 import { shortcutText } from "../shared/shortcut-text.ts";
 import { stashOf } from "../sheets/arrangement.ts";
 import { toggleFileList } from "./close-up.ts";
-import { useArrangement, useCanMark, useDesk, useDeskState, useStage } from "./desk-context.ts";
+import {
+  useArrangement,
+  useCanMark,
+  useDesk,
+  useDeskState,
+  useIsOnNewEmptyFile,
+  useStage,
+} from "./desk-context.ts";
 import type { FolderMenuOpenRequest } from "./FolderMenuPopup.tsx";
 import { LazyFolderMenuPopup, LazyMarkTools } from "./lazy-views.ts";
 
@@ -141,6 +148,7 @@ export function TopBar(): ReactNode {
   const desk = useDesk();
   const isInCloseUp = useStage((stage) => stage.closeUp !== undefined);
   const isShown = useDeskState((state) => state.settings.filesOpen) && !isInCloseUp;
+  const isOnNewEmptyFile = useIsOnNewEmptyFile();
   return (
     <header className="top-bar">
       <div className="bar-group">
@@ -165,6 +173,7 @@ export function TopBar(): ReactNode {
           icon="plus"
           name="New file"
           className="new-file"
+          isDisabled={isOnNewEmptyFile}
           hint={shortcutText("new")}
           onPress={() => void desk.createFile()}
         />

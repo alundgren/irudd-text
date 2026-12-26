@@ -181,6 +181,36 @@ it.concurrent("fills the window with a page for a while, zooms where you point, 
   });
 });
 
+it.concurrent("shows a file going from close-up to the stash when another takes its place", async ({
+  expect,
+}) => {
+  await withFolderOpen(async (page) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const shown = await open(page, "page.md");
+    await shown.getByRole("radio", { name: "Text" }).click();
+    await shown.locator(".irudd-editor-row").first().click();
+    await page.keyboard.type("more ");
+    await shown.getByText("Unsaved").waitFor();
+    await closeUp(shown).click();
+    await stillBoxOf(shown);
+    const wayOut = await shown.evaluateHandle((element) => {
+      const seen: boolean[] = [];
+      new MutationObserver(() => {
+        if (element.hasAttribute("data-leaving")) {
+          seen.push(document.querySelector(".stash-edge[data-shown]") !== null);
+        }
+      }).observe(element, { attributeFilter: ["data-leaving", "style"] });
+      return seen;
+    });
+    await page.keyboard.press("ControlOrMeta+n");
+    await stillBoxOf(sheet(page, "New file"));
+    const seen = await wayOut.jsonValue();
+    expect(seen.length).toBeGreaterThan(3);
+    expect(seen.at(-1)).toBe(true);
+    expect(await page.locator(".stash-edge[data-shown]").count()).toBe(0);
+  });
+});
+
 it.concurrent("keeps a mark on what it was drawn on in an HTML page that lays itself out anew", async ({
   expect,
 }) => {

@@ -1,15 +1,9 @@
 const LONGEST_FRAME_SECONDS = 0.032;
-const RESTING_DISTANCE = 0.5;
-const RESTING_SPEED = 10;
 
-export interface SpringFeel {
-  readonly pull: number;
-  readonly drag: number;
-}
-
-export const SLIDING: SpringFeel = { pull: 300, drag: 32 };
+export const SETTLING_RATE = 30;
+export const STASH_RATE = 16;
 const EASING_RATE = 18;
-export const HAND_RATE = 30;
+export const HAND_RATE = 34;
 
 export interface Moving {
   value: number;
@@ -35,13 +29,16 @@ export function easeTowards(value: number, goal: number, part: number, near: num
 export function springTowards(
   moving: Moving,
   target: number,
-  feel: SpringFeel,
+  rate: number,
   seconds: number,
+  near: number,
 ): boolean {
-  moving.speed += (-feel.pull * (moving.value - target) - feel.drag * moving.speed) * seconds;
-  moving.value += moving.speed * seconds;
-  const isResting =
-    Math.abs(moving.value - target) < RESTING_DISTANCE && Math.abs(moving.speed) < RESTING_SPEED;
+  const distance = moving.value - target;
+  const push = moving.speed + rate * distance;
+  const left = Math.exp(-rate * seconds);
+  moving.value = target + (distance + push * seconds) * left;
+  moving.speed = (moving.speed - rate * push * seconds) * left;
+  const isResting = Math.abs(moving.value - target) < near && Math.abs(moving.speed) < near * rate;
   if (isResting) {
     moving.value = target;
     moving.speed = 0;

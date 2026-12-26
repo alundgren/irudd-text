@@ -7,7 +7,8 @@ import {
   createMenuController,
 } from "@ui-sdk/react/menu";
 import { useLayoutEffect, useState, type ReactNode } from "react";
-import { useArrangement, useDesk } from "../app/desk-context.ts";
+import { useArrangement, useDesk, useStage } from "../app/desk-context.ts";
+import { MOST_SHOWN, partOf } from "./arrangement.ts";
 
 export type SheetMenuAnchor = HTMLElement | { readonly x: number; readonly y: number };
 
@@ -28,6 +29,15 @@ export function SheetMenuPopup({
 }): ReactNode {
   const desk = useDesk();
   const isShown = useArrangement(({ shown }) => shown.includes(uri));
+  const isStashOpen = useStage((stage) => stage.isStashOpen);
+  const partAlready = useArrangement((arrangement) => {
+    const part = partOf(arrangement, uri);
+    const wouldCloseStash = part === "full" || arrangement.shown.length === MOST_SHOWN;
+    return isStashOpen && wouldCloseStash ? undefined : part;
+  });
+  const canCloseOthers = useArrangement(({ sheets }) =>
+    sheets.some((other) => other.uri !== uri && desk.isSavedAndLoaded(other.uri)),
+  );
   const [controller] = useState(() => createMenuController<SheetMenuOpenRequest>());
   const actions: Readonly<Record<string, () => void>> = {
     away: () => desk.putAway(uri),
@@ -64,9 +74,15 @@ export function SheetMenuPopup({
       onAction={(action) => actions[action]?.()}
     >
       <MenuContent className="menu" sideOffset={0}>
-        <MenuItem value="full">Fill the window</MenuItem>
-        <MenuItem value="left">Show on the left</MenuItem>
-        <MenuItem value="right">Show on the right</MenuItem>
+        <MenuItem value="full" disabled={partAlready === "full"}>
+          Fill the window
+        </MenuItem>
+        <MenuItem value="left" disabled={partAlready === "left"}>
+          Show on the left
+        </MenuItem>
+        <MenuItem value="right" disabled={partAlready === "right"}>
+          Show on the right
+        </MenuItem>
         <MenuSeparator />
         {isShown && (
           <>
@@ -75,7 +91,9 @@ export function SheetMenuPopup({
           </>
         )}
         <MenuItem value="close">Close</MenuItem>
-        <MenuItem value="others">Close the other saved files</MenuItem>
+        <MenuItem value="others" disabled={!canCloseOthers}>
+          Close the other saved files
+        </MenuItem>
       </MenuContent>
     </Menu>
   );

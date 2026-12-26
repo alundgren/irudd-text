@@ -486,6 +486,10 @@ describe("Electron 46 desktop shell E2E", () => {
       await answer.waitFor({ state: "detached" });
 
       await page.getByRole("button", { name: "Write to the agent" }).click();
+      const send = page.getByRole("button", { name: "Send" });
+      expect(await send.isDisabled()).toBe(true);
+      await send.click({ force: true });
+      await page.locator(".composer textarea:focus").waitFor();
       await page.getByRole("textbox", { name: "Message to the agent" }).fill("What is this for?");
       await page.getByRole("button", { name: "Send" }).click();
       const questionId = await nextQuestionId(t3, 2);

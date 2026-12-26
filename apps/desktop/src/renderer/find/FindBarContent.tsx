@@ -17,7 +17,8 @@ export function FindBarContent(): ReactNode {
       find.close();
     }
   };
-  const found = spans.length === 0 ? "Not found" : `${currentIndex + 1} of ${spans.length}`;
+  const isNothingFound = spans.length === 0;
+  const found = isNothingFound ? "Not found" : `${currentIndex + 1} of ${spans.length}`;
   return (
     <div className="find-bar" role="search">
       <Input
@@ -31,8 +32,20 @@ export function FindBarContent(): ReactNode {
         onKeyDown={onKeyDown}
       />
       <span aria-live="polite">{wanted.length === 0 ? "" : found}</span>
-      <IconButton icon="previous" name="Previous" isSmall onPress={() => find.step(-1)} />
-      <IconButton icon="next" name="Next" isSmall onPress={() => find.step(1)} />
+      <IconButton
+        icon="previous"
+        name="Previous"
+        isSmall
+        isDisabled={isNothingFound}
+        onPress={() => find.step(-1)}
+      />
+      <IconButton
+        icon="next"
+        name="Next"
+        isSmall
+        isDisabled={isNothingFound}
+        onPress={() => find.step(1)}
+      />
       <IconButton icon="close" name="Close find" isSmall onPress={() => find.close()} />
     </div>
   );

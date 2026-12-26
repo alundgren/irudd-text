@@ -48,7 +48,7 @@
   will-change: transform;
 }
 
-.sheet:is([data-held], [data-in-front]) {
+.sheet:is([data-held], [data-in-front]:not([data-leaving])) {
   z-index: 6;
 }
 
