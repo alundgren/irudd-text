@@ -1,7 +1,6 @@
 import path from "node:path";
 import type { UpdateStatus } from "../../ipc.contract.ts";
 import {
-  APP_NAME,
   activateBuild,
   installationAppDirectory,
   installationBuildDirectory,
@@ -12,6 +11,7 @@ import {
   type Installation,
 } from "./installation-files.ts";
 import { runInstallationCommand, windowsPowerShell } from "./installation-process.ts";
+import { relaunchTargetForApplication, type RelaunchTarget } from "./relaunch.ts";
 
 const REMOTE_CHECK_TIMEOUT_MS = 30_000;
 const BUILD_TIMEOUT_MS = 20 * 60_000;
@@ -61,15 +61,12 @@ export class AppUpdates {
     return this.start((signal) => this.prepareUpdate(installation, signal));
   }
 
-  async activate(): Promise<string> {
+  async activate(): Promise<RelaunchTarget> {
     if (!this.installation || !this.prepared || this.value.phase !== "ready") {
       throw new Error("No update is ready.");
     }
     const application = await activateBuild(this.installation.root, this.prepared);
-    return path.join(
-      application,
-      this.installation.platform === "win32" ? `${APP_NAME}.exe` : `Contents/MacOS/${APP_NAME}`,
-    );
+    return relaunchTargetForApplication(application, this.installation.platform);
   }
 
   async cancel(): Promise<void> {
