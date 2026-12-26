@@ -41,8 +41,9 @@ function Receiver(): ReactNode {
   }
   return (
     <Menu onAction={(agentId) => glass.chooseAgent(agentId)}>
-      <MenuTrigger className="composer-receiver" title={name}>
-        To {name}
+      <MenuTrigger className="key small-key composer-receiver" title={name}>
+        <span>To {name}</span>
+        <Icon name="down" />
       </MenuTrigger>
       <MenuContent className="menu">
         {others.map((agent) => (
@@ -112,6 +113,7 @@ export function Composer(): ReactNode {
       )}
       <Textarea
         autoResize
+        className="well"
         rows={1}
         autoFocus={isWritingToAgent}
         aria-label="Message to the agent"
@@ -122,18 +124,20 @@ export function Composer(): ReactNode {
       />
       <div className="composer-actions">
         <Receiver />
-        <Button type="button" className="quiet" onClick={() => glass.wipeDrafts()}>
-          Wipe
-        </Button>
-        <Button
-          type="submit"
-          className="key go"
-          disabled={isSending}
-          title={shortcutText("sendMarks")}
-        >
-          <Icon name="send" />
-          Send
-        </Button>
+        <div className="composer-keys">
+          <Button type="button" className="key small-key" onClick={() => glass.wipeDrafts()}>
+            Wipe
+          </Button>
+          <Button
+            type="submit"
+            className="key go"
+            disabled={isSending}
+            title={shortcutText("sendMarks")}
+          >
+            <Icon name="send" />
+            Send
+          </Button>
+        </div>
       </div>
     </form>
   );

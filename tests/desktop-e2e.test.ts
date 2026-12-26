@@ -17,6 +17,8 @@ import {
 } from "../simulation/fakes/fake-t3-code.ts";
 import { callTool, type InMemoryMcpClient } from "../simulation/fakes/in-memory-mcp-client.ts";
 import { READY_WINDOW_SELECTOR, launchHiddenDesktopApp } from "../tools/hidden-desktop-app.ts";
+import { changeUntilSeen } from "../simulation/fakes/outside-changes.ts";
+import { moveMouse, whenStill } from "../tools/window-signals.ts";
 
 const tempRoots: string[] = [];
 const MOD_KEY = process.platform === "darwin" ? "Meta" : "Control";
@@ -90,14 +92,33 @@ async function nextQuestionId(t3: FakeT3Code, count: number): Promise<string> {
 async function markFirstLine(page: Page, sheet: Locator, words: string): Promise<void> {
   const line = sheet.locator(".irudd-editor-line-text").first();
   await line.hover();
+  await whenStill(page);
   const row = (await line.boundingBox())!;
   await page.getByRole("radio", { name: "Mark a box" }).click();
   await page.mouse.move(row.x, row.y + 2);
   await page.mouse.down();
-  await page.mouse.move(row.x + 150, row.y + row.height - 2, { steps: 4 });
+  await moveMouse(page, row.x + 150, row.y + row.height - 2, { steps: 4 });
   await page.mouse.up();
   await page.getByRole("textbox", { name: "Words for mark 1" }).fill(words);
   await page.keyboard.press("Enter");
+}
+
+function copyWithoutTheSystemClipboard(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const clipboardData = new DataTransfer();
+    const copying = new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData });
+    document.activeElement?.dispatchEvent(copying);
+    return clipboardData.getData("text/plain");
+  });
+}
+
+function pasteWithoutTheSystemClipboard(page: Page, text: string): Promise<void> {
+  return page.evaluate((pasted) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", pasted);
+    const pasting = new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData });
+    document.activeElement?.dispatchEvent(pasting);
+  }, text);
 }
 
 function sheetOf(page: Page, name: string): Locator {
@@ -167,7 +188,9 @@ async function expectTextStartsInOneColumn(sheet: Locator, line: number): Promis
 }
 
 describe("Electron 46 desktop shell E2E", () => {
-  it.concurrent("handles rapid edit+save, hit-test padding, Enter, undo after agent edit, IME queueing, disk conflict, and 5k-line virtualization", async () => {
+  it.concurrent("handles rapid edit+save, hit-test padding, Enter, undo after agent edit, IME queueing, disk conflict, and 5k-line virtualization", async ({
+    expect,
+  }) => {
     const root = await makeTempDir("irudd-desktop-e2e-");
     const stateDir = path.join(root, "state");
     const filePath = path.join(root, "hello.txt");
@@ -262,8 +285,12 @@ describe("Electron 46 desktop shell E2E", () => {
         );
       });
 
-      await fs.writeFile(filePath, "EXTERNAL_DISK_CHANGE\n", "utf8");
-      await sheet.getByRole("button", { name: "Take the one on disk" }).click();
+      const takeTheOneOnDisk = sheet.getByRole("button", { name: "Take the one on disk" });
+      await changeUntilSeen(
+        () => fs.writeFile(filePath, "EXTERNAL_DISK_CHANGE\n", "utf8"),
+        () => takeTheOneOnDisk.isVisible(),
+      );
+      await takeTheOneOnDisk.click();
       await waitForCondition(async () => {
         const firstLine = await sheet.locator(".irudd-editor-line-text").first().textContent();
         const isAsking = await sheet.getByRole("alert").isVisible();
@@ -305,13 +332,9 @@ describe("Electron 46 desktop shell E2E", () => {
 
       await page.keyboard.type("CLIP_OK");
       await page.keyboard.press(`${MOD_KEY}+a`);
-      await page.keyboard.press(`${MOD_KEY}+c`);
-      await waitForCondition(async () => {
-        const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
-        return copied === "CLIP_OK";
-      });
+      await expect.poll(() => copyWithoutTheSystemClipboard(page)).toBe("CLIP_OK");
       await page.keyboard.press("ArrowRight");
-      await page.keyboard.press(`${MOD_KEY}+v`);
+      await pasteWithoutTheSystemClipboard(page, "CLIP_OK");
       await waitForCondition(async () => {
         const snap = await agentClient.call("getBufferSnapshot", { uri: openedBig.uri });
         return snap?.content === "CLIP_OKCLIP_OK";
@@ -349,6 +372,8 @@ describe("Electron 46 desktop shell E2E", () => {
       await sheetOf(page, "two.ts").getByRole("button", { name: "Put in the stash" }).click();
       await page.keyboard.press(`${MOD_KEY}+p`);
       await page.getByRole("combobox", { name: "File name" }).fill("plan");
+      const foundPlan = page.getByRole("option", { name: "plan.md" });
+      await foundPlan.and(page.locator("[data-highlighted]")).waitFor();
       await page.keyboard.press("Enter");
       const plan = sheetOf(page, "plan.md");
       await plan.getByRole("heading", { name: "The plan" }).waitFor();
@@ -359,6 +384,7 @@ describe("Electron 46 desktop shell E2E", () => {
       await page.keyboard.press("End");
       await page.keyboard.type(" for today");
       await plan.getByRole("heading", { name: "The plan for today" }).waitFor();
+      await plan.getByText("Unsaved").waitFor();
 
       await page.keyboard.press(`${MOD_KEY}+w`);
       const question = page.getByRole("alertdialog", { name: "Close plan.md" });
@@ -374,7 +400,7 @@ describe("Electron 46 desktop shell E2E", () => {
       await longSheet.waitFor({ state: "detached" });
 
       await page.keyboard.press(`${MOD_KEY}+9`);
-      await page.waitForTimeout(600);
+      await whenStill(page);
       await sheetOf(page, "two.ts").locator("header").click({ button: "right" });
       await page.getByRole("menuitem", { name: "Show on the right" }).click();
       await sharing(page).waitFor();
@@ -382,7 +408,6 @@ describe("Electron 46 desktop shell E2E", () => {
         const { arrangement } = await first.agentClient.call("getEditorState", {});
         return arrangement?.shown.length === 2 && arrangement.share === 0.5;
       });
-      await page.waitForTimeout(600);
     } finally {
       first.agentClient.close();
       await first.app.close();
@@ -496,7 +521,9 @@ describe("Electron 46 desktop shell E2E", () => {
     }
   });
 
-  it.concurrent("offers marks only when an agent can get them, and keeps them when T3 Code is closed", async () => {
+  it.concurrent("offers marks only when an agent can get them, and keeps them when T3 Code is closed", async ({
+    expect,
+  }) => {
     const root = await makeTempDir("irudd-desktop-no-marks-");
     const filePath = path.join(root, "sum.ts");
     await fs.writeFile(filePath, "export const sum = 1;\nexport const rest = 2;\n");
@@ -539,12 +566,12 @@ describe("Electron 46 desktop shell E2E", () => {
       const t3 = await installFakeT3Code(root);
       await connect("helper", t3.chat("one"));
       await box.waitFor();
-      expect(await markItems()).toEqual([true, true]);
+      await expect.poll(markItems).toEqual([true, true]);
       await page.getByRole("button", { name: "Stash 0" }).click();
       await page.waitForSelector("[data-desk][data-stash-open]");
       await box.click();
       await page.waitForSelector("[data-desk]:not([data-stash-open])");
-      await page.waitForTimeout(600);
+      await whenStill(page);
       await markFirstLine(page, sheetOf(page, "sum.ts"), "Why one?");
       await composer.getByText("To helper: Chat one").waitFor();
 
@@ -568,7 +595,9 @@ describe("Electron 46 desktop shell E2E", () => {
     }
   });
 
-  it.concurrent("keeps tokenized hit-testing, textbox focus, right-click editability, multi-line IME replacement, and scrolled current-line highlight accurate", async () => {
+  it.concurrent("keeps tokenized hit-testing, textbox focus, right-click editability, multi-line IME replacement, and scrolled current-line highlight accurate", async ({
+    expect,
+  }) => {
     const root = await makeTempDir("irudd-desktop-editor-fixes-");
     const filePath = path.join(root, "sample.ts");
     const tokenLine = 'const foo = bar("text", 42); // note';
@@ -636,33 +665,38 @@ describe("Electron 46 desktop shell E2E", () => {
       });
       const charWidth = metrics.width / tokenLine.length;
       const boundaryColumns = [5, 12, 15, 16, 22, 24, 26, 29];
+      const readFirstLine = async (): Promise<string> => {
+        const snap = await agentClient.call("getBufferSnapshot", {
+          uri: (await agentClient.call("getEditorState", {})).activeUri!,
+        });
+        return snap!.content.split("\n")[0]!;
+      };
       for (const col of boundaryColumns) {
         await page.mouse.click(
           metrics.left + (col + 0.3) * charWidth,
           metrics.top + metrics.height / 2,
         );
         await page.keyboard.type("|");
-        const snap = await agentClient.call("getBufferSnapshot", {
-          uri: (await agentClient.call("getEditorState", {})).activeUri!,
-        });
-        const firstLine = snap!.content.split("\n")[0]!;
-        expect(firstLine).toBe(`${tokenLine.slice(0, col)}|${tokenLine.slice(col)}`);
+        await expect.poll(readFirstLine).toBe(`${tokenLine.slice(0, col)}|${tokenLine.slice(col)}`);
         await page.keyboard.press("Backspace");
+        await expect.poll(readFirstLine).toBe(tokenLine);
+        await expect.poll(() => firstLineText.textContent()).toBe(tokenLine);
       }
 
       const secondLineText = sheet.locator(".irudd-editor-line-text").nth(1);
       await secondLineText.click({ position: { x: 10, y: 10 } });
       await page.keyboard.press("End");
-      const currentRowCoversViewport = await sheet.locator(".text-host").evaluate((host) => {
-        const hostRect = host.getBoundingClientRect();
-        const row = host.querySelector(".irudd-editor-row[data-current-line]");
-        if (!row || host.scrollLeft <= 0) {
-          return false;
-        }
-        const rowRect = row.getBoundingClientRect();
-        return rowRect.left <= hostRect.left && rowRect.right >= hostRect.right - 2;
-      });
-      expect(currentRowCoversViewport).toBe(true);
+      const currentRowCoversViewport = () =>
+        sheet.locator(".text-host").evaluate((host) => {
+          const hostRect = host.getBoundingClientRect();
+          const row = host.querySelector(".irudd-editor-row[data-current-line]");
+          if (!row || host.scrollLeft <= 0) {
+            return false;
+          }
+          const rowRect = row.getBoundingClientRect();
+          return rowRect.left <= hostRect.left && rowRect.right >= hostRect.right - 2;
+        });
+      await expect.poll(currentRowCoversViewport).toBe(true);
 
       await firstLineText.click({ position: { x: 2, y: 10 } });
       await page.keyboard.press(`${MOD_KEY}+a`);

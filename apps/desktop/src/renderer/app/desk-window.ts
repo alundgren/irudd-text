@@ -89,6 +89,11 @@ import {
 } from "./lazy-views.ts";
 
 const SAVE_AFTER_MS = 200;
+
+function asksForLessMotion(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 const MOST_STEPS_BACK = 50;
 const FIRST_SETTINGS: WindowSettings = {
   textSize: 14,
@@ -227,7 +232,7 @@ export class DeskWindow {
       hasNotes: (uri) =>
         this.state.get().shownScene === undefined && this.glass.showsAnswersOn(uri),
       showAsPicture: (uri, isPicture) => this.showAsPicture(uri, isPicture),
-      isCalm: () => this.state.get().settings.calmMotion,
+      isCalm: () => this.state.get().settings.calmMotion || asksForLessMotion(),
       pageAt: (uri) => this.panes.at(uri, "page")?.element,
       onPageMoved: this.panes.moved,
       renderNow: (change) => flushSync(change),

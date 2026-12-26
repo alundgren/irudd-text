@@ -5,6 +5,7 @@ import path from "node:path";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { AuthorityService } from "@irudd-text/authority";
+import { changeUntilSeen } from "../simulation/fakes/outside-changes.ts";
 import { launchHiddenDesktopApp } from "../tools/hidden-desktop-app.ts";
 
 const ROW_HEIGHT = 27;
@@ -364,11 +365,13 @@ describe("file tree in the running app", () => {
     await page.locator(".tree-scroller").hover();
     await page.mouse.wheel(0, 120);
     await waitFor("the wheel scrolled and the scrollbar settled", async () => {
-      const { nativeTop } = await readTree(page);
-      return nativeTop > before.nativeTop && nativeTop < before.nativeTop + 119;
+      const { nativeTop, rows } = await readTree(page);
+      const moved = rows.find(({ label }) => label === reference.label);
+      const isWhereItBelongs =
+        moved !== undefined && Math.abs(moved.top - (reference.top - 120)) < 0.5;
+      const isScrollbarSettled = nativeTop > before.nativeTop && nativeTop < before.nativeTop + 119;
+      return isWhereItBelongs && isScrollbarSettled;
     });
-    const moved = (await readTree(page)).rows.find(({ label }) => label === reference.label);
-    expect(moved?.top).toBeCloseTo(reference.top - 120, 0);
   });
 
   it("shows ignored files and folders that appear, and opens the folders above a file", async () => {
@@ -379,12 +382,18 @@ describe("file tree in the running app", () => {
     await waitFor("ignored files are listed", async () =>
       (await labels(page)).includes("ignored.log"),
     );
+    let newFolders = 0;
+    await changeUntilSeen(
+      () => fs.mkdir(path.join(folder, `new${newFolders++}`)),
+      async () => (await labels(page)).includes("new0"),
+    );
     await fs.mkdir(path.join(folder, "build"));
-    await waitFor("the new folder appears", async () => (await labels(page)).includes("build"));
+    await waitFor("the ignored folder appears", async () => (await labels(page)).includes("build"));
 
     await page.keyboard.press(process.platform === "darwin" ? "Meta+p" : "Control+p");
     await page.getByRole("combobox", { name: "File name" }).fill("found");
-    await page.getByRole("option", { name: "found.txt" }).waitFor();
+    const found = page.getByRole("option", { name: "found.txt" });
+    await found.and(page.locator("[data-highlighted]")).waitFor();
     await page.keyboard.press("Enter");
     await waitFor("the opened file is marked in the tree", async () =>
       (await page.locator(".tree-row.is-active").allTextContents()).includes("found.txt"),

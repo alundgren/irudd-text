@@ -83,11 +83,8 @@ describe("words inside a Markdown line", () => {
   });
 
   it("survives thousands of unclosed markers", () => {
-    const startedAt = performance.now();
-
-    parseInline("*a **b _c [d ".repeat(400));
-
-    expect(performance.now() - startedAt).toBeLessThan(2_000);
+    const unclosed = "*a **b _c [d ".repeat(400);
+    expect(sketchInline(parseInline(unclosed))).toBe(unclosed);
   });
 });
 

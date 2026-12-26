@@ -13,6 +13,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { useDesk, useDeskState, useArrangement } from "../app/desk-context.ts";
 import { useFocusAfterDialog } from "../app/focus-after-dialog.ts";
 import { pathInFolder } from "../shared/file-names.ts";
+import { Icon } from "../shared/Icon.tsx";
 import {
   findPreparedByName,
   preparePaths,
@@ -143,7 +144,10 @@ function FileNames({ onDone }: { readonly onDone: () => void }): ReactNode {
         void (uri === undefined ? desk.openInFolder(path) : desk.openUri(uri));
       }}
     >
-      <CommandInput autoFocus aria-label="File name" placeholder="Go to a file" />
+      <label className="well">
+        <Icon name="search" />
+        <CommandInput autoFocus aria-label="File name" placeholder="Go to a file" />
+      </label>
       <CommandEmpty className="found-empty">{emptyText()}</CommandEmpty>
       <CommandList className="found-list">
         {found.map((name) => (
@@ -243,12 +247,15 @@ function TextInFolder({ onDone }: { readonly onDone: () => void }): ReactNode {
         }
       }}
     >
-      <CommandInput
-        autoFocus
-        aria-label="Text to find"
-        placeholder="Find in all files"
-        onFocus={(event) => event.currentTarget.select()}
-      />
+      <label className="well">
+        <Icon name="search" />
+        <CommandInput
+          autoFocus
+          aria-label="Text to find"
+          placeholder="Find in all files"
+          onFocus={(event) => event.currentTarget.select()}
+        />
+      </label>
       <CommandEmpty className="found-empty">{emptyText()}</CommandEmpty>
       <CommandList className="found-list">
         {files.map(([uri, lines]) => (

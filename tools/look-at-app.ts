@@ -3,8 +3,10 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Page } from "@playwright/test";
+import { checkPage, describeFindings, watchPageErrors } from "./check-page.ts";
 import { READY_WINDOW_SELECTOR, launchHiddenDesktopApp } from "./hidden-desktop-app.ts";
 import { LOOK_USAGE, parseLookOptions, type LookStep } from "./look-at-app-options.ts";
+import { resizeWindow, waitForNextPaint, whenStill } from "./window-signals.ts";
 
 const DRAG_STEPS = 12;
 
@@ -32,15 +34,6 @@ async function runStep(page: Page, step: LookStep): Promise<void> {
   } else {
     await page.waitForTimeout(step.milliseconds);
   }
-}
-
-function waitForNextPaint(page: Page): Promise<void> {
-  return page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      }),
-  );
 }
 
 async function copyIntoScratchFolder(sourcePath: string, scratchFolder: string): Promise<string> {
@@ -75,13 +68,23 @@ async function lookAtApp(commandLineArguments: readonly string[]): Promise<void>
     });
     try {
       const page = await app.firstWindow();
+      const errors = watchPageErrors(page);
       await page.waitForSelector(READY_WINDOW_SELECTOR, { state: "attached" });
+      if (options.size) {
+        await resizeWindow(app, page, options.size);
+      }
       for (const step of options.steps) {
         await runStep(page, step);
       }
       await waitForNextPaint(page);
+      await whenStill(page);
       await fs.mkdir(path.dirname(picturePath), { recursive: true });
       await page.screenshot({ path: picturePath, caret: "initial" });
+      if (options.checksPage) {
+        const findings = await checkPage(page, errors);
+        process.stdout.write(describeFindings(findings));
+        process.exitCode = findings.some((finding) => finding.isFailure) ? 1 : 0;
+      }
     } finally {
       await app.close();
     }

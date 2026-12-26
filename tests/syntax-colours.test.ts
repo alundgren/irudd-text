@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { RopeText, createChangeSet } from "@irudd-text/core";
 import { SyntaxLines, languageForName } from "@irudd-text/editor-view";
 
@@ -91,9 +91,10 @@ describe("colours in text", () => {
     syntax.tokensOfLine(before, 5_000);
     const change = createChangeSet(before.length, [{ from: 0, to: 0, insert: "/*" }]);
     const after = before.apply(change);
-    const startedAt = performance.now();
+    const readLine = vi.spyOn(after, "line");
     syntax.textChanged(after, change);
-    expect(performance.now() - startedAt).toBeLessThan(100);
+    expect(readLine.mock.calls.length).toBeLessThan(100);
+    readLine.mockRestore();
     expect(syntax.tokensOfLine(after, 2)[0]?.kind).toBe("comment");
     expect(syntax.tokensOfLine(after, 5_000)[0]?.kind).toBe("comment");
   });

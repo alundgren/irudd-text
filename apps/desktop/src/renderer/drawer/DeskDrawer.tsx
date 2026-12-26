@@ -48,14 +48,14 @@ export function Drawer(): ReactNode {
           onValueChange={(next) => desk.state.patch({ drawerPage: next as DrawerPage })}
         >
           <div className="drawer-top">
-            <TabsList aria-label="Drawer" className="drawer-tabs">
+            <TabsList aria-label="Drawer" className="choice drawer-tabs">
               {PAGES.map(([value, name]) => (
                 <TabsTab key={value} value={value}>
                   {name}
                 </TabsTab>
               ))}
             </TabsList>
-            <DialogClose className="plain-icon" aria-label="Close the drawer">
+            <DialogClose className="key icon-key small-key" aria-label="Close the drawer">
               <Icon name="close" />
             </DialogClose>
           </div>

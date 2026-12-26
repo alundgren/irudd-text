@@ -13,7 +13,7 @@ function ZoomControls({ zoom }: { readonly zoom: number }): ReactNode {
   return (
     <div className="close-up-zoom" role="group" aria-label="Zoom">
       <Button
-        className="plain-icon"
+        className="key icon-key small-key"
         aria-label="Zoom out"
         title={`Zoom out  ${shortcutText("zoomOut")}`}
         disabled={zoom === 1}
@@ -22,7 +22,7 @@ function ZoomControls({ zoom }: { readonly zoom: number }): ReactNode {
         <Icon name="less" />
       </Button>
       <Button
-        className="quiet"
+        className="key small-key"
         aria-label={`${percent}, back to 100 %`}
         title={`Back to 100 %  ${shortcutText("backToFiles")}`}
         disabled={zoom === 1}
@@ -31,7 +31,7 @@ function ZoomControls({ zoom }: { readonly zoom: number }): ReactNode {
         {percent}
       </Button>
       <Button
-        className="plain-icon"
+        className="key icon-key small-key"
         aria-label="Zoom in"
         title={`Zoom in  ${shortcutText("zoomIn")}`}
         disabled={zoom === CLOSEST_ZOOM}

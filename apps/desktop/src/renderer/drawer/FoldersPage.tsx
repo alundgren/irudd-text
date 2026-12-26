@@ -9,14 +9,14 @@ export function FoldersPage(): ReactNode {
   const folders = useDeskState((state) => state.recentFolders);
   return (
     <>
-      <ul className="rows">
+      <ul className="rows folder-rows">
         {folders.map((folder) => {
           const isCurrent = folder.folderId === current?.folderId;
           return (
             <li key={folder.folderId}>
               <button
                 type="button"
-                className="folder-row"
+                className="key row-key"
                 aria-current={isCurrent || undefined}
                 onClick={() => {
                   desk.state.patch({ drawerPage: undefined });

@@ -41,7 +41,7 @@ export function UnsavedPage(): ReactNode {
             </span>
             <div className="row-actions">
               <Button
-                className="quiet"
+                className="key small-key"
                 onClick={() => {
                   desk.state.patch({ drawerPage: undefined });
                   void desk.openUri(uri);
@@ -50,7 +50,7 @@ export function UnsavedPage(): ReactNode {
                 Show
               </Button>
               <Button
-                className="quiet"
+                className="key small-key"
                 onClick={() => {
                   if (askingAbout !== uri) {
                     setAskingAbout(uri);

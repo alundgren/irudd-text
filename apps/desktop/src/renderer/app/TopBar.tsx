@@ -44,7 +44,7 @@ function FolderMenu(): ReactNode {
       <button
         ref={trigger}
         type="button"
-        className="folder-button"
+        className="key folder-button"
         aria-haspopup="menu"
         aria-expanded={openRequest !== undefined}
         title={folder?.rootPath}
@@ -80,8 +80,8 @@ function FolderMenu(): ReactNode {
         }}
         onKeyDown={onKeyDown}
       >
-        {folder ? lastNameIn(folder.rootPath) : "No folder"}
-        <Icon name="next" />
+        <span>{folder ? lastNameIn(folder.rootPath) : "No folder"}</span>
+        <Icon name="down" />
       </button>
       {openRequest !== undefined && (
         <LazyFolderMenuPopup.Component
@@ -119,7 +119,8 @@ function StashButton(): ReactNode {
       title={shortcutText(isOpen ? "backToFiles" : "stash")}
       onClick={() => (isOpen ? desk.leaveStash() : desk.openStash())}
     >
-      Stash{" "}
+      <Icon name="stash" />
+      <span className="stash-word">Stash</span>{" "}
       <span key={count} className="stash-count" data-news={counted.isNews || undefined}>
         {count}
       </span>
@@ -148,9 +149,9 @@ function AgentButton(): ReactNode {
   };
   return (
     <Button
-      className="agent-button"
+      className={status.mood === "news" ? "key go agent-button" : "key agent-button"}
       data-mood={status.mood}
-      title={writesOnPress ? "Write to the agent" : undefined}
+      title={writesOnPress ? "Write to the agent" : status.words}
       onClick={press}
     >
       <span aria-live="polite">{status.words}</span>
@@ -178,12 +179,14 @@ export function TopBar(): ReactNode {
         <IconButton
           icon="search"
           name="Go to a file"
+          className="find-file"
           hint={shortcutText("goToFile")}
           onPress={() => desk.state.patch({ finderPage: "files" })}
         />
         <IconButton
           icon="plus"
           name="New file"
+          className="new-file"
           hint={shortcutText("new")}
           onPress={() => void desk.createFile()}
         />

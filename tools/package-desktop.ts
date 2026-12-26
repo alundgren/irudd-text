@@ -35,7 +35,9 @@ async function copyAppArtifacts(stageSource: string, isWindows: boolean): Promis
   await cp(path.join(DESKTOP_ROOT, "icons"), path.join(stageSource, "icons"), {
     recursive: true,
   });
-  await cp(path.join(REPO_ROOT, "LICENSE"), path.join(stageSource, "LICENSE"));
+  for (const notice of ["LICENSE", "THIRD-PARTY-ICONS.txt"]) {
+    await cp(path.join(REPO_ROOT, notice), path.join(stageSource, notice));
+  }
   const installer = isWindows ? "install.ps1" : "install.sh";
   await cp(path.join(REPO_ROOT, installer), path.join(stageSource, installer));
   if (!isWindows) {

@@ -9,6 +9,7 @@ import { markAnswered } from "./glass.ts";
 import type { PlacedMark } from "./mark-geometry.ts";
 
 const ROOM_FOR_WORDS = 210;
+const NARROWEST_WORDS = 140;
 const WORDS_GAP = 12;
 
 export interface MarkLayerProps {
@@ -18,18 +19,25 @@ export interface MarkLayerProps {
   readonly width: number;
 }
 
-function wordsPlace(
-  mark: Mark,
-  placed: PlacedMark,
-  width: number,
-): { readonly left: number; readonly top: number } {
+interface WordsPlace {
+  readonly left: number;
+  readonly top: number;
+  readonly maxWidth: number;
+}
+
+function inside(left: number, top: number, width: number): WordsPlace {
+  const within = Math.max(4, Math.min(left, width - NARROWEST_WORDS));
+  return { left: within, top, maxWidth: Math.max(NARROWEST_WORDS, width - within - 8) };
+}
+
+function wordsPlace(mark: Mark, placed: PlacedMark, width: number): WordsPlace {
   if (mark.kind === "text") {
-    return { left: placed.left, top: placed.top - 12 };
+    return inside(placed.left, placed.top - 12, width);
   }
   const isRoomBeside = width - placed.right > ROOM_FOR_WORDS;
   return isRoomBeside
-    ? { left: placed.right + WORDS_GAP, top: placed.top - 4 }
-    : { left: Math.max(4, placed.left), top: placed.bottom + WORDS_GAP };
+    ? inside(placed.right + WORDS_GAP, placed.top - 4, width)
+    : inside(placed.left, placed.bottom + WORDS_GAP, width);
 }
 
 function MarkWords({ mark, isSent }: { readonly mark: Mark; readonly isSent: boolean }): ReactNode {
@@ -38,7 +46,7 @@ function MarkWords({ mark, isSent }: { readonly mark: Mark; readonly isSent: boo
   const wipe = (
     <button
       type="button"
-      className="mark-wipe"
+      className="key icon-key small-key mark-wipe"
       aria-label={`Wipe mark ${mark.number}`}
       onClick={() => glass.wipeMark(mark.markId)}
     >
@@ -156,7 +164,7 @@ export function MarkLayer({ uri, space, place, width }: MarkLayerProps): ReactNo
                 {mark.number}
               </button>
             )}
-            <div className="mark-says" style={{ left: words.left, top: words.top }}>
+            <div className="mark-says" style={words}>
               <MarkWords mark={mark} isSent={isSent} />
             </div>
           </div>

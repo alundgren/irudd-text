@@ -87,7 +87,7 @@ function StashSearchField(): ReactNode {
   };
 
   return (
-    <label className="stash-search" data-stash-search data-over-desk>
+    <label className="well stash-search" data-stash-search data-over-desk>
       <Icon name="search" />
       <input
         ref={field}

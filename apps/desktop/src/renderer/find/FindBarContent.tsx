@@ -22,6 +22,7 @@ export function FindBarContent(): ReactNode {
     <div className="find-bar" role="search">
       <Input
         autoFocus
+        className="well"
         aria-label="Find in this file"
         placeholder="Find in this file"
         value={wanted}
@@ -30,19 +31,9 @@ export function FindBarContent(): ReactNode {
         onKeyDown={onKeyDown}
       />
       <span aria-live="polite">{wanted.length === 0 ? "" : found}</span>
-      <IconButton
-        icon="previous"
-        name="Previous"
-        className="plain-icon"
-        onPress={() => find.step(-1)}
-      />
-      <IconButton icon="next" name="Next" className="plain-icon" onPress={() => find.step(1)} />
-      <IconButton
-        icon="close"
-        name="Close find"
-        className="plain-icon"
-        onPress={() => find.close()}
-      />
+      <IconButton icon="previous" name="Previous" isSmall onPress={() => find.step(-1)} />
+      <IconButton icon="next" name="Next" isSmall onPress={() => find.step(1)} />
+      <IconButton icon="close" name="Close find" isSmall onPress={() => find.close()} />
     </div>
   );
 }

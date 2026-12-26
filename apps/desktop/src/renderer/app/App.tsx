@@ -1,5 +1,5 @@
 import { Button } from "@ui-sdk/react/button";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { FilesPanel } from "../files/FilesPanel.tsx";
 import { shortcutText } from "../shared/shortcut-text.ts";
 import { DeskView } from "../sheets/DeskView.tsx";
@@ -126,8 +126,11 @@ export function App(): ReactNode {
   const filesOpen = useDeskState((state) => state.settings.filesOpen);
   const isInCloseUp = useStage((stage) => stage.closeUp !== undefined);
   const calmMotion = useDeskState((state) => state.settings.calmMotion);
+  useEffect(() => {
+    document.documentElement.toggleAttribute("data-calm", calmMotion);
+  }, [calmMotion]);
   return (
-    <div className="window" data-ready={isReady || undefined} data-calm={calmMotion || undefined}>
+    <div className="window" data-ready={isReady || undefined}>
       <TopBar />
       <div className="desk-row" data-close-up={isInCloseUp || undefined}>
         {filesOpen && <FilesPanel />}

@@ -24,18 +24,22 @@ export function FilesEdge({
   readonly width: number;
 }): ReactNode {
   const desk = useDesk();
-  const drag = useRef<{ readonly startX: number; width: number } | undefined>(undefined);
+  const drag = useRef<
+    { readonly startX: number; readonly startWidth: number; width: number } | undefined
+  >(undefined);
   const setWidth = (next: number): void => desk.changeSettings({ filesWidth: next });
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
     if (event.button === 0) {
       event.currentTarget.setPointerCapture(event.pointerId);
-      drag.current = { startX: event.clientX, width };
+      const startWidth = panel.current?.offsetWidth ?? width;
+      drag.current = { startX: event.clientX, startWidth, width };
     }
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
     if (drag.current && panel.current) {
-      drag.current.width = withinFilesWidth(width + event.clientX - drag.current.startX);
+      const { startX, startWidth } = drag.current;
+      drag.current.width = withinFilesWidth(startWidth + event.clientX - startX);
       panel.current.style.width = `${drag.current.width}px`;
     }
   };

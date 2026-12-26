@@ -5,11 +5,11 @@ import path from "node:path";
 import type { ElectronApplication, Locator, Page } from "@playwright/test";
 import { it } from "vite-plus/test";
 import { READY_WINDOW_SELECTOR, launchHiddenDesktopApp } from "../tools/hidden-desktop-app.ts";
+import { moveMouse, swipe, whenStill } from "../tools/window-signals.ts";
 
 const STEP_TIMEOUT_MS = 8_000;
 const MOST_REQUESTS_PER_FRAME = 4;
-const SWIPE_UP = -100;
-const LONGEST_MOTION_MS = 900;
+const SWIPE_UP = -200;
 
 async function withFolderOpen(
   work: (page: Page, app: ElectronApplication) => Promise<void>,
@@ -99,34 +99,35 @@ async function openStash(page: Page): Promise<void> {
 async function expectStash(page: Page, isOpen: boolean): Promise<void> {
   const desk = isOpen ? "[data-desk][data-stash-open]" : "[data-desk]:not([data-stash-open])";
   await page.locator(desk).waitFor();
-  await page.waitForTimeout(LONGEST_MOTION_MS);
+  await whenStill(page);
 }
 
 async function pickUp(page: Page, what: Locator): Promise<{ x: number; y: number }> {
+  await whenStill(page);
   const box = (await what.boundingBox())!;
   const at = { x: box.x + Math.min(60, box.width / 3), y: box.y + Math.min(16, box.height / 2) };
   await page.mouse.move(at.x, at.y);
   await page.mouse.down();
-  await page.mouse.move(at.x + 12, at.y + 12, { steps: 3 });
+  await moveMouse(page, at.x + 12, at.y + 12, { steps: 3 });
   return at;
 }
 
 async function moveOverWindow(page: Page, part: number): Promise<void> {
   const desk = (await page.locator("[data-desk]").boundingBox())!;
-  await page.mouse.move(desk.x + desk.width * part, desk.y + desk.height / 2, { steps: 6 });
+  await moveMouse(page, desk.x + desk.width * part, desk.y + desk.height / 2, { steps: 6 });
 }
 
 async function moveOverBar(page: Page, part: "left" | "full" | "right"): Promise<void> {
+  await whenStill(page);
   const box = (await page.locator(`.stash-bar [data-part="${part}"]`).boundingBox())!;
   const x = part === "full" ? box.x + 12 : box.x + box.width / 2;
-  await page.mouse.move(x, box.y + box.height / 2, { steps: 6 });
+  await moveMouse(page, x, box.y + box.height / 2, { steps: 6 });
 }
 
 async function swipeUpOver(page: Page, what: Locator): Promise<void> {
   const box = (await what.boundingBox())!;
   await page.mouse.move(box.x + 80, box.y + Math.min(20, box.height / 2));
-  await page.mouse.wheel(0, SWIPE_UP);
-  await page.mouse.wheel(0, SWIPE_UP);
+  await swipe(page, SWIPE_UP);
 }
 
 function middleOf(page: Page): Locator {
@@ -212,13 +213,15 @@ it.concurrent("takes files down from the stash, one that fills the window or two
     await expect.poll(async () => (await widthOf(other)) - (await widthOf(third))).toBe(0);
     const half = await widthOf(third);
     await middleOf(page).hover();
+    await whenStill(page);
     const middle = (await middleOf(page).boundingBox())!;
     const y = middle.y + middle.height / 2;
     await page.mouse.down();
-    await page.mouse.move(middle.x + middle.width / 2 + 60, y, { steps: 4 });
+    await moveMouse(page, middle.x + middle.width / 2 + 60, y, { steps: 4 });
     expect(await animationRequestsPerFrame(page)).toBeLessThan(MOST_REQUESTS_PER_FRAME);
     await page.mouse.up();
     await expect.poll(() => widthOf(third)).toBeGreaterThan(half + 50);
+    await whenStill(page);
     expect((await widthOf(other)) + (await widthOf(third))).toBe(2 * half);
 
     await openStash(page);
@@ -304,7 +307,7 @@ it.concurrent("takes files down with a click on the places along the bottom of a
     const at = { x: wobbly.x + wobbly.width / 2, y: wobbly.y + wobbly.height / 2 };
     await page.mouse.move(at.x, at.y);
     await page.mouse.down();
-    await page.mouse.move(at.x + 9, at.y + 5, { steps: 3 });
+    await moveMouse(page, at.x + 9, at.y + 5, { steps: 3 });
     await page.mouse.up();
     await expectStash(page, false);
     await expect.poll(() => inWindow(page)).toBe("looking");
@@ -345,18 +348,18 @@ it.concurrent("puts a file away when you pull its top edge up, and lets go of it
     const looking = await openFromList(page, "looking.txt");
     await expectStash(page, false);
     const at = await pickUp(page, looking.locator("header"));
-    await page.mouse.move(at.x, at.y + 140, { steps: 5 });
-    await page.mouse.move(at.x, at.y - 10, { steps: 5 });
+    await moveMouse(page, at.x, at.y + 140, { steps: 5 });
+    await moveMouse(page, at.x, at.y - 10, { steps: 5 });
     await page.locator(".stash-edge[data-hit]").waitFor();
     expect(await stashIsOpen(page)).toBe(false);
     await page.keyboard.press("Escape");
     await page.mouse.up();
-    await page.waitForTimeout(LONGEST_MOTION_MS);
+    await whenStill(page);
     await expect.poll(() => inWindow(page)).toBe("looking");
 
     await pickUp(page, looking.locator("header"));
-    await page.mouse.move(at.x, at.y + 140, { steps: 5 });
-    await page.mouse.move(at.x, at.y - 10, { steps: 5 });
+    await moveMouse(page, at.x, at.y + 140, { steps: 5 });
+    await moveMouse(page, at.x, at.y - 10, { steps: 5 });
     await page.mouse.up();
     await expectStash(page, false);
     await expect.poll(() => inWindow(page)).toBe("");
@@ -385,7 +388,7 @@ it.concurrent("puts a file away by the quick gesture chosen in the settings, and
       return looking;
     };
     const staysHere = async (): Promise<void> => {
-      await page.waitForTimeout(LONGEST_MOTION_MS);
+      await whenStill(page);
       await expect.poll(() => inWindow(page)).toBe("looking");
     };
     const isPutAway = async (): Promise<void> => {
@@ -483,20 +486,20 @@ it.concurrent("lays the stash out by hand, and undoes each step in it", async ({
     const look = (await sheetIn(page, "looking.txt").boundingBox())!;
 
     await pickUp(page, sheetIn(page, "other.txt"));
-    await page.mouse.move(look.x + 30, look.y + 40, { steps: 6 });
+    await moveMouse(page, look.x + 30, look.y + 40, { steps: 6 });
     await page.keyboard.press("Escape");
     await page.mouse.up();
     await order("looking other third");
     expect(await stashIsOpen(page)).toBe(true);
 
     await pickUp(page, sheetIn(page, "other.txt"));
-    await page.mouse.move(look.x + 30, look.y + 40, { steps: 6 });
+    await moveMouse(page, look.x + 30, look.y + 40, { steps: 6 });
     await page.mouse.up();
     await order("other looking third");
-    await page.waitForTimeout(LONGEST_MOTION_MS);
+    await whenStill(page);
 
     await pickUp(page, sheetIn(page, "looking.txt"));
-    await page.mouse.move(60, 300, { steps: 6 });
+    await moveMouse(page, 60, 300, { steps: 6 });
     await page.getByText("Drop here to close it").waitFor();
     await page.mouse.up();
     await order("other third");
@@ -541,8 +544,9 @@ it.concurrent("says where a file dragged from the list can go, and puts it where
       "Full\nReplaces other.txt and looking.txt",
       "Right\nReplaces looking.txt",
     ]);
+    await whenStill(page);
     const left = (await bar.locator('[data-part="left"]').boundingBox())!;
-    await page.mouse.move(left.x + 40, left.y + left.height / 2, { steps: 6 });
+    await moveMouse(page, left.x + 40, left.y + left.height / 2, { steps: 6 });
     await isAimedAt("left");
     await page.mouse.up();
     await expect.poll(() => inWindow(page)).toBe("third looking");
@@ -564,7 +568,7 @@ it.concurrent("puts a file dragged from the list in the stash, open or not, and 
     const desk = (await page.locator("[data-desk]").boundingBox())!;
     await pickUp(page, inList("other.txt"));
     await moveOverWindow(page, 0.5);
-    await page.mouse.move(desk.x + desk.width / 2, desk.y + 20, { steps: 6 });
+    await moveMouse(page, desk.x + desk.width / 2, desk.y + 20, { steps: 6 });
     await page.locator(".stash-edge[data-hit]").waitFor();
     await page.mouse.up();
     await page.getByRole("button", { name: "Stash 1" }).waitFor();
@@ -574,14 +578,14 @@ it.concurrent("puts a file dragged from the list in the stash, open or not, and 
     await pickUp(page, inList("looking.txt"));
     expect(await page.getByText("Drop here to close it").count()).toBe(0);
     await page.mouse.up();
-    await page.waitForTimeout(LONGEST_MOTION_MS);
+    await whenStill(page);
     expect(await inWindow(page)).toBe("looking");
 
     await openStash(page);
     await expect.poll(() => inStash(page)).toBe("other");
     const other = (await sheetIn(page, "other.txt").boundingBox())!;
     await pickUp(page, inList("third.txt"));
-    await page.mouse.move(other.x + other.width + 80, other.y + 60, { steps: 6 });
+    await moveMouse(page, other.x + other.width + 80, other.y + 60, { steps: 6 });
     await page.mouse.up();
     await expect.poll(() => inStash(page)).toBe("other third");
     expect(await stashIsOpen(page)).toBe(true);
@@ -614,11 +618,10 @@ it.concurrent("lets you go on writing in a new file once it has a name, where it
     const named = sheetIn(page, name);
     await named.locator(":focus").waitFor({ state: "attached" });
     await expect.poll(() => fs.readFile(nameChosen, "utf8").catch(() => "")).toBe("words");
-    await page.waitForTimeout(200);
+    const firstLine = named.locator(".irudd-editor-line-text").first();
+    await expect.poll(() => firstLine.textContent()).toBe("words");
     await page.keyboard.type(" more");
-    await expect
-      .poll(() => named.locator(".irudd-editor-line-text").first().textContent())
-      .toBe("words more");
+    await expect.poll(() => firstLine.textContent()).toBe("words more");
     await fs.rm(nameChosen);
   });
 });
@@ -630,16 +633,17 @@ it.concurrent("takes a file down from the stash by its name, ready to type in", 
     await putInStash(page, "looking.txt", "other.txt");
     await page.keyboard.press("ControlOrMeta+p");
     await page.getByRole("combobox", { name: "File name" }).fill("looking");
+    const found = page.getByRole("option", { name: "looking.txt" });
+    await found.and(page.locator("[data-highlighted]")).waitFor();
     await page.keyboard.press("Enter");
     await expect.poll(() => inWindow(page)).toBe("looking");
     const looking = sheetIn(page, "looking.txt");
     await looking.locator(":focus").waitFor({ state: "attached" });
-    await page.waitForTimeout(200);
+    const firstLine = looking.locator(".irudd-editor-line-text").first();
+    await expect.poll(() => firstLine.textContent()).toBe("one");
     await page.keyboard.press("Control+Home");
     await page.keyboard.type("zero ");
-    await expect
-      .poll(() => looking.locator(".irudd-editor-line-text").first().textContent())
-      .toBe("zero one");
+    await expect.poll(() => firstLine.textContent()).toBe("zero one");
   });
 });
 
@@ -723,18 +727,23 @@ it.concurrent("unmounts offscreen stashed sheets and mounts lightweight preview 
     const frame = htmlSheet.locator("iframe");
     await frame.waitFor();
     await htmlSheet.frameLocator("iframe").locator("#end").waitFor();
-    await page.waitForTimeout(150);
-    await frame.evaluate((el: HTMLIFrameElement) => {
-      el.contentWindow?.postMessage({ kind: "scrollTo", left: 0, top: 700 }, "*");
+    await frame.evaluate(async (el: HTMLIFrameElement) => {
+      const scroll = (): void => {
+        el.contentWindow?.postMessage({ kind: "scrollTo", left: 0, top: 700 }, "*");
+      };
+      const scrolling = setInterval(scroll, 50);
+      await new Promise<void>((resolve) => {
+        const look = ({ data }: MessageEvent<{ kind?: string; scrollTop?: number }>): void => {
+          if (data?.kind === "place" && (data.scrollTop ?? 0) > 600) {
+            window.removeEventListener("message", look);
+            resolve();
+          }
+        };
+        window.addEventListener("message", look);
+        scroll();
+      });
+      clearInterval(scrolling);
     });
-    await expect
-      .poll(() =>
-        htmlSheet
-          .frameLocator("iframe")
-          .locator("body")
-          .evaluate(() => window.scrollY),
-      )
-      .toBeGreaterThan(600);
     await htmlSheet.getByRole("button", { name: "Put in the stash" }).click();
 
     await openFromList(page, "stay.txt");
@@ -978,7 +987,7 @@ it.concurrent("reveals column 1 horizontally instead of clobbering it with saved
     await search.fill("COLUMN_ONE_MARKER");
     await page
       .getByRole("option", { name: /COLUMN_ONE_MARKER/ })
-      .first()
+      .and(page.locator("[data-highlighted]"))
       .waitFor();
     await page.keyboard.press("Enter");
 
@@ -1022,11 +1031,9 @@ it.concurrent("lazy-loads deferred views and non-Latin or reading font subsets o
       );
 
     await sheetIn(page, "code.ts").locator(".irudd-editor-line-text").first().waitFor();
-    const startupFonts = await loadedFonts();
-    expect(startupFonts.map((font) => font.family).toSorted()).toEqual([
-      "Archivo Variable",
-      "JetBrains Mono Variable",
-    ]);
+    await expect
+      .poll(async () => (await loadedFonts()).map((font) => font.family).toSorted())
+      .toEqual(["Archivo Variable", "JetBrains Mono Variable"]);
 
     const binarySheet = await openFromList(page, "data.bin");
     const notText = binarySheet.locator(".not-text");

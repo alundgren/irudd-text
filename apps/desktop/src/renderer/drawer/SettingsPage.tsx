@@ -104,7 +104,7 @@ function UpdatesSetting(): ReactNode {
           )}
           {(isBusy || updates.phase === "ready") && (
             <Button
-              className="quiet"
+              className="key small-key"
               disabled={restarting}
               onClick={() => runAction(() => bridge.cancelUpdate())}
             >
@@ -115,7 +115,10 @@ function UpdatesSetting(): ReactNode {
       )}
       {updates.output && (
         <details className="update-output" open={updates.phase === "error"}>
-          <summary>{updates.phase === "error" ? "Error details" : "Build output"}</summary>
+          <summary className="key small-key">
+            {updates.phase === "error" ? "Error details" : "Build output"}
+            <Icon name="down" />
+          </summary>
           <pre>{updates.output}</pre>
         </details>
       )}

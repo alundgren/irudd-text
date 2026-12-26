@@ -54,7 +54,7 @@ function NameForm({ naming }: { readonly naming: Naming }): ReactNode {
         {naming.kind === "rename" ? currentName : `In ${currentName}`}
       </DialogDescription>
       <input
-        className="name-field"
+        className="well"
         aria-label="Name"
         aria-invalid={problem !== undefined}
         autoFocus

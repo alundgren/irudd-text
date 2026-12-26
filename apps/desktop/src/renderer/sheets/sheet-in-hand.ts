@@ -4,9 +4,9 @@ import { StashEdge, isSameTarget, type DropTarget } from "./drop-targets.ts";
 const WINDOW_WAITS_MS = 130;
 const TOO_FAST_TO_AIM = 0.6;
 const ARMED_AFTER = 45;
-const TILT_PER_SPEED = 2.4;
-const LARGEST_TILT = 4;
-const SPEED_FADES = 9;
+const TILT_PER_SPEED = 1.3;
+const LARGEST_TILT = 2;
+const SPEED_FADES = 7;
 const STILL = 0.01;
 
 export interface HandPoint {

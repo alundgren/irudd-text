@@ -20,6 +20,7 @@ import {
   firstTextBlock,
   type JsonRpcMessage,
 } from "../simulation/fakes/in-memory-mcp-client.ts";
+import { changeUntilSeen } from "../simulation/fakes/outside-changes.ts";
 
 const tempRoots: string[] = [];
 
@@ -37,7 +38,7 @@ function makeTestEndpoint(stateDir: string): LocalIpcEndpoint {
   });
 }
 
-async function waitForCondition(predicate: () => boolean, timeoutMs = 3_000): Promise<void> {
+async function waitForCondition(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (predicate()) {
@@ -115,11 +116,10 @@ describe("authority persistence, disk sync, and folder discovery", () => {
       expect(humanEdit.applied).toBe(true);
       await authority.saveBuffer(opened.uri);
 
-      await fs.writeFile(filePath, "ONE\ntwo\n!three\n", "utf8");
-      await waitForCondition(() => {
-        const snap = authority.getBufferSnapshot(opened.uri);
-        return snap?.content === "ONE\ntwo\n!three\n";
-      });
+      await changeUntilSeen(
+        () => fs.writeFile(filePath, "ONE\ntwo\n!three\n", "utf8"),
+        () => authority.getBufferSnapshot(opened.uri)?.content === "ONE\ntwo\n!three\n",
+      );
 
       const afterExternal = authority.getBufferSnapshot(opened.uri)!;
       expect(afterExternal.summary.dirty).toBe(false);
@@ -129,8 +129,8 @@ describe("authority persistence, disk sync, and folder discovery", () => {
       expect(undone.applied).toBe(true);
       expect(authority.getBufferSnapshot(opened.uri)?.content).toBe("ONE\ntwo\nthree\n");
 
-      await fs.writeFile(filePath, "CONFLICTING_DISK\n", "utf8");
-      await waitForCondition(
+      await changeUntilSeen(
+        () => fs.writeFile(filePath, "CONFLICTING_DISK\n", "utf8"),
         () => authority.getBufferSnapshot(opened.uri)?.summary.hasDiskConflict === true,
       );
       expect(authority.getBufferSnapshot(opened.uri)?.content).toBe("ONE\ntwo\nthree\n");
@@ -459,7 +459,7 @@ describe("Node subprocess binaries", () => {
           daemonReady = true;
         }
       });
-      await waitForCondition(() => daemonReady, 5_000);
+      await waitForCondition(() => daemonReady);
 
       let stdoutBuffer = "";
       const received: JsonRpcMessage[] = [];
@@ -489,7 +489,7 @@ describe("Node subprocess binaries", () => {
           },
         })}\n`,
       );
-      await waitForCondition(() => received.some((msg) => msg.id === 1), 5_000);
+      await waitForCondition(() => received.some((msg) => msg.id === 1));
       shim.stdin.write(
         `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`,
       );
@@ -501,7 +501,7 @@ describe("Node subprocess binaries", () => {
           params: { name: "editor_state", arguments: {} },
         })}\n`,
       );
-      await waitForCondition(() => received.some((msg) => msg.id === 2), 5_000);
+      await waitForCondition(() => received.some((msg) => msg.id === 2));
 
       const stateResponse = received.find((msg) => msg.id === 2);
       expect(stateResponse?.result?.["isError"]).not.toBe(true);

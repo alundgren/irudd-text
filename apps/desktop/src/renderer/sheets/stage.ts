@@ -50,6 +50,7 @@ import {
   type Slot,
 } from "./window-layout.ts";
 
+const MOVING = "data-moving";
 const NEW_SHEET_RISE = 16;
 const WIDTH_IN_HAND = 230;
 const HEIGHT_IN_HAND = 168;
@@ -64,7 +65,7 @@ const SHEETS_REDRAWN_PER_FRAME = 2;
 const NEARLY_OPEN = 0.001;
 const CLEAR_OF_WINDOW = 30;
 const LEAVING_OFFSCREEN_MARGIN = 20;
-const LEAVING_RATE = 8;
+const LEAVING_RATE = 13;
 const PULL_THAT_SHRINKS_AWAY = 1_300;
 
 export interface StageView {
@@ -176,6 +177,7 @@ export class Stage {
     this.windowResized();
     return () => {
       observer.disconnect();
+      viewport.removeAttribute(MOVING);
       this.world = undefined;
       this.viewport = undefined;
       if (this.frameRequest !== undefined) {
@@ -219,6 +221,7 @@ export class Stage {
   wake(): void {
     if (this.frameRequest === undefined && this.world) {
       this.lastFrameAt = performance.now();
+      this.viewport?.setAttribute(MOVING, "");
       this.frameRequest = requestAnimationFrame((now) => this.runFrame(now));
     }
   }
@@ -762,6 +765,9 @@ export class Stage {
     if (isMoving) {
       this.lastFrameAt = now;
       this.frameRequest ??= requestAnimationFrame((next) => this.runFrame(next));
+    }
+    if (this.frameRequest === undefined) {
+      this.viewport?.removeAttribute(MOVING);
     }
   }
 

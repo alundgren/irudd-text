@@ -1,10 +1,11 @@
+import { ICONS, type IconName } from "../shared/icons.ts";
 import { createRowLabel } from "./row-label.ts";
 import type { EntryRow, FileTreeRow, NoticeRow } from "./tree-rows.ts";
 
 export const TREE_ROW_HEIGHT_PX = 27;
 
 const INDENT_STEP_PX = 14;
-const BASE_PADDING_PX = 8;
+const BASE_PADDING_PX = 4;
 
 export interface RowAppearance {
   readonly active: boolean;
@@ -14,23 +15,47 @@ export interface RowAppearance {
   readonly parked: boolean;
 }
 
-function createGlyph(): HTMLSpanElement {
+const SVG = "http://www.w3.org/2000/svg";
+
+function drawIcon(name: IconName): SVGSVGElement {
+  const { frame, path } = ICONS[name];
+  const icon = document.createElementNS(SVG, "svg");
+  icon.setAttribute("class", "icon");
+  icon.setAttribute("viewBox", frame);
+  icon.setAttribute("aria-hidden", "true");
+  icon.appendChild(document.createElementNS(SVG, "path")).setAttribute("d", path);
+  return icon;
+}
+
+const drawnIcons = new Map<IconName, SVGSVGElement>();
+
+function createIcon(name: IconName): Node {
+  const drawn = drawnIcons.get(name) ?? drawIcon(name);
+  drawnIcons.set(name, drawn);
+  return drawn.cloneNode(true);
+}
+
+function createGlyph(isFolder: boolean): HTMLSpanElement {
   const glyph = document.createElement("span");
   glyph.className = "tree-glyph";
-  glyph.setAttribute("aria-hidden", "true");
+  if (isFolder) {
+    glyph.append(createIcon("next"));
+  }
   return glyph;
 }
 
 function createSymlinkBadge(): HTMLSpanElement {
   const badge = document.createElement("span");
   badge.className = "tree-symlink";
-  badge.textContent = "↗";
+  badge.append(createIcon("link"));
   badge.title = "Symbolic link";
   return badge;
 }
 
-function createEntryContents(row: EntryRow): readonly HTMLElement[] {
-  const contents = [createGlyph(), createRowLabel(row)];
+function createEntryContents(row: EntryRow): readonly Node[] {
+  const isFolder = row.entry.kind === "directory";
+  const icon = createIcon(isFolder ? "folder" : "file");
+  const contents = [createGlyph(isFolder), icon, createRowLabel(row)];
   return row.entry.isSymlink ? [...contents, createSymlinkBadge()] : contents;
 }
 

@@ -8,6 +8,7 @@ import { resolveLocalIpcEndpoint } from "@irudd-text/authority";
 import { connectAgentInT3Code } from "../simulation/fakes/agent-in-t3-code.ts";
 import type { InMemoryMcpClient } from "../simulation/fakes/in-memory-mcp-client.ts";
 import { READY_WINDOW_SELECTOR, launchHiddenDesktopApp } from "../tools/hidden-desktop-app.ts";
+import { moveMouse, turnWheel, whenStill } from "../tools/window-signals.ts";
 
 const STEP_TIMEOUT_MS = 8_000;
 const CLOSE_TO = 3;
@@ -93,15 +94,9 @@ async function boxOf(what: Locator): Promise<Box | null> {
 }
 
 async function stillBoxOf(what: Locator): Promise<Box> {
-  let before = await boxOf(what);
-  for (;;) {
-    await what.page().waitForTimeout(80);
-    const now = await boxOf(what);
-    if (now && before && JSON.stringify(now) === JSON.stringify(before)) {
-      return now;
-    }
-    before = now;
-  }
+  await what.waitFor();
+  await whenStill(what.page());
+  return (await boxOf(what))!;
 }
 
 function sheet(page: Page, name: string): Locator {
@@ -138,7 +133,7 @@ async function pinchAt(page: Page, x: number, y: number): Promise<void> {
   await page.mouse.move(x, y);
   await page.keyboard.down("Control");
   for (let turn = 0; turn < 3; turn++) {
-    await page.mouse.wheel(0, -100);
+    await turnWheel(page, -100);
   }
   await page.keyboard.up("Control");
 }
@@ -197,7 +192,7 @@ it.concurrent("keeps a mark on what it was drawn on in an HTML page that lays it
     await page.getByRole("radio", { name: "Mark a box" }).click();
     await page.mouse.move(narrow.x + 10, narrow.y + 10);
     await page.mouse.down();
-    await page.mouse.move(narrow.x + 200, narrow.y + 120, { steps: 4 });
+    await moveMouse(page, narrow.x + 200, narrow.y + 120, { steps: 4 });
     await page.mouse.up();
     await page.getByRole("textbox", { name: "Words for mark 1" }).press("Enter");
     const mark = shown.getByRole("button", { name: "Write on mark 1" });
@@ -281,7 +276,7 @@ it.concurrent("shows a picture whole, and lets you drag it when it is zoomed", a
     await pinchAt(page, middle.x, middle.y);
     const zoomed = await stillBoxOf(picture);
     await page.mouse.down();
-    await page.mouse.move(middle.x + 90, middle.y + 60, { steps: 5 });
+    await moveMouse(page, middle.x + 90, middle.y + 60, { steps: 5 });
     await page.mouse.up();
     const dragged = await stillBoxOf(picture);
     expect(dragged.x - zoomed.x).toBeGreaterThan(80);

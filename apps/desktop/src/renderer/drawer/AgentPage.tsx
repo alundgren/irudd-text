@@ -57,7 +57,7 @@ function QuestionRow({ question }: { readonly question: Question }): ReactNode {
     <li>
       <button
         type="button"
-        className="question-words"
+        className="key row-key question-words"
         onClick={() => {
           const answer = question.answers.at(-1);
           desk.state.patch({ drawerPage: undefined });
@@ -76,11 +76,17 @@ function QuestionRow({ question }: { readonly question: Question }): ReactNode {
       </span>
       <div className="row-actions">
         {canMark && (
-          <Button className="quiet" onClick={() => desk.glass.askAgain(question.questionId)}>
+          <Button
+            className="key small-key"
+            onClick={() => desk.glass.askAgain(question.questionId)}
+          >
             Ask again
           </Button>
         )}
-        <Button className="quiet" onClick={() => desk.glass.wipeQuestion(question.questionId)}>
+        <Button
+          className="key small-key"
+          onClick={() => desk.glass.wipeQuestion(question.questionId)}
+        >
           Wipe
         </Button>
       </div>
@@ -139,7 +145,7 @@ export function AgentPage(): ReactNode {
             ))}
           </ul>
           {hasAnswered && (
-            <Button className="key" onClick={() => desk.glass.wipeEverythingAnswered()}>
+            <Button className="key small-key" onClick={() => desk.glass.wipeEverythingAnswered()}>
               Wipe everything answered
             </Button>
           )}
@@ -148,7 +154,7 @@ export function AgentPage(): ReactNode {
       {agents.length === 0 || showsSetup ? (
         <ConnectAgent />
       ) : (
-        <Button className="quiet" onClick={() => setShowsSetup(true)}>
+        <Button className="key small-key" onClick={() => setShowsSetup(true)}>
           Connect another agent
         </Button>
       )}
