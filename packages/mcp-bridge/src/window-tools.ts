@@ -47,7 +47,6 @@ const WindowActTool = Tool.make("window_act", {
     "select: select text by 1-based lines and columns, and scroll to it. A line and column alone place the cursor.",
     "find: highlight text in a file; null text closes the search.",
     "mark: draw a box around lines with words beside it. send_marks sends all unsent marks, with an optional message, to an agent in a T3 Code chat: the one last chosen in the window, or the one that used irudd-text last. Both fail when no such agent is known. wipe_unsent_marks removes them.",
-    "leave_shown_files: go back from what files_show laid out to the user's own files, putting its files in their stash when keepsFiles is true.",
     "change_settings: text size, calm motion, whether the file list is shown and how wide it is, and which quick gesture puts a file in the stash. To open a folder in the list, use file_list_show.",
     "drawer and finder: open one of their pages, or close with null.",
   ].join("\n"),

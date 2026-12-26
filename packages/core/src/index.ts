@@ -19,8 +19,6 @@ export {
   linesOfAnchor,
   moveMark,
   moveQuestion,
-  moveScene,
-  sceneTouches,
   arrangementAfterMove,
   type Anchor,
   type MovePlace,

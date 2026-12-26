@@ -281,11 +281,6 @@ export function goBackTo(
   );
 }
 
-export function keptTogether(own: Arrangement, scene: Arrangement, mustKeep: MustKeep): Change {
-  const added = scene.sheets.filter(({ uri }) => !sheetAt(own, uri));
-  return withoutReplaced({ ...scene, sheets: [...own.sheets, ...added] }, mustKeep);
-}
-
 export function restoredFrom(
   saved: Pick<Arrangement, "sheets" | "shown" | "share"> & {
     readonly activeUri?: DocumentUri | undefined;

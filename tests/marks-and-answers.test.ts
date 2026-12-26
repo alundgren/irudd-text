@@ -356,34 +356,6 @@ describe("sending marks to an agent", () => {
 });
 
 describe("an agent showing files", () => {
-  it("lays out its own files and keeps the user's to go back to", async () => {
-    const { uri } = await human.call("openFile", { path: filePath });
-    const { folder } = await human.call("loadDesk", {});
-    const arrangement = {
-      folderId: folder?.folderId ?? null,
-      sheets: [{ uri, view: "text", stashed: true }],
-      shown: [uri],
-      share: 0.5,
-      activeUri: uri,
-      drafts: [],
-    } as const;
-    await human.call("saveArrangement", arrangement);
-
-    await callTool(mcp, "files_show", {
-      title: "How they connect",
-      sheets: [{ filePath: otherPath, note: "Starts here" }],
-      pointers: [
-        { from: { filePath: otherPath, line: 2 }, to: { filePath, line: 3 }, label: "calls" },
-      ],
-    });
-
-    const desk = await human.call("loadDesk", {});
-    expect(desk.arrangement).toEqual(arrangement);
-    expect(desk.scenes[0]).toMatchObject({ title: "How they connect", agentName: "Test Agent" });
-    expect(desk.scenes[0]?.sheets.map((sheet) => sheet.place.quote)).toEqual(["one", "gamma"]);
-    expect(desk.scenes[0]?.pointers[0]).toMatchObject({ label: "calls", from: { quote: "two" } });
-  });
-
   it("opens a file in the window as the user would", async () => {
     await human.call("openFile", { path: filePath });
     const seen: string[] = [];
@@ -402,13 +374,6 @@ describe("files that are closed", () => {
     expect(await human.call("getBufferSnapshot", { uri })).toBeNull();
 
     await callTool(mcp, "editor_open", { filePath });
-    await human.call("leaveBuffer", { uri });
-    expect(await human.call("getBufferSnapshot", { uri })).not.toBeNull();
-  });
-
-  it("keeps a file open that an agent laid out", async () => {
-    await callTool(mcp, "files_show", { title: "One", sheets: [{ filePath }], pointers: [] });
-    const { uri } = await human.call("openFile", { path: filePath, activate: false });
     await human.call("leaveBuffer", { uri });
     expect(await human.call("getBufferSnapshot", { uri })).not.toBeNull();
   });

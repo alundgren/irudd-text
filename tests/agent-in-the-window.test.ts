@@ -64,7 +64,7 @@ afterEach(async () => {
 });
 
 describe("an agent using the window", () => {
-  it("opens folders and files there, and lays files out without asking", async () => {
+  it("opens folders and files there", async () => {
     expect(await ask("editor_state")).toMatchObject({ windowAttached: true, buffers: [] });
 
     await inFileList("first.txt").click();
@@ -79,16 +79,6 @@ describe("an agent using the window", () => {
     expect(await inFileList("third.txt").count()).toBe(0);
     await ask("file_list_show", { path: path.join(two, "other") });
     await inFileList("third.txt").waitFor();
-
-    await ask("files_show", {
-      title: "Both",
-      sheets: [{ filePath: second }, { filePath: path.join(two, "other", "third.txt") }],
-      pointers: [],
-    });
-    await sheet("third.txt").waitFor();
-    await page.getByRole("button", { name: "Back to yours" }).click();
-    await sheet("third.txt").waitFor({ state: "detached" });
-    await sheet("second.txt").waitFor();
   });
 
   it("opens and closes folders in the file list, and says what the list shows", async () => {

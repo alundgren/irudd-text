@@ -6,10 +6,8 @@ import {
   AnswerFromAgentSchema,
   DocumentUriSchema,
   NewQuestionSchema,
-  NewSceneSchema,
   QuestionForAgentSchema,
   QuestionSchema,
-  SceneSchema,
   ArrangementSchema,
   WindowSettingsSchema,
 } from "../desk/desk-schemas.ts";
@@ -186,7 +184,6 @@ const DeskStateSchema = Schema.Struct({
   recentFolders: Schema.Array(FolderRecordSchema),
   arrangement: Schema.NullOr(ArrangementSchema),
   questions: Schema.Array(QuestionSchema),
-  scenes: Schema.Array(SceneSchema),
   presence: AgentPresenceSchema,
 });
 
@@ -531,11 +528,6 @@ const AUTHORITY_CALLS = {
     result: Schema.Void,
     run: ({ desk }, { questionId, answerId }) => desk.wipeAnswer(questionId, answerId),
   }),
-  removeScene: defineCall({
-    params: Schema.Struct({ sceneId: Schema.String }),
-    result: Schema.Void,
-    run: ({ desk }, { sceneId }) => desk.removeScene(sceneId),
-  }),
   introduceAgent: defineCall({
     params: Schema.Struct({ name: Schema.String }),
     result: Schema.Void,
@@ -560,11 +552,6 @@ const AUTHORITY_CALLS = {
     result: Schema.Void,
     run: ({ desk }, { questionId, answers, isDone }, actorId) =>
       desk.answerQuestion(actorId, questionId, answers, isDone),
-  }),
-  showScene: defineCall({
-    params: NewSceneSchema,
-    result: Schema.String,
-    run: ({ desk }, scene, actorId) => desk.showScene(actorId, scene),
   }),
 };
 

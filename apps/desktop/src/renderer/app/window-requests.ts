@@ -238,16 +238,6 @@ const RUNNERS: ActionRunners = {
   mark,
   send_marks: sendMarks,
   wipe_unsent_marks: (desk) => desk.glass.wipeDrafts(),
-  leave_shown_files: (desk, { keepsFiles }) => {
-    if (!desk.state.get().shownScene) {
-      throw new Error("The window already shows the user's own files.");
-    }
-    if (keepsFiles) {
-      desk.keepScene();
-    } else {
-      desk.backToOwnFiles();
-    }
-  },
   change_settings: async (desk, { settings }) => {
     if (settings.filesOpen === true && desk.state.get().folder !== undefined) {
       await LazyFileTree.preload();

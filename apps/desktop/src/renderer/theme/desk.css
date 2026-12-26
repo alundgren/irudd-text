@@ -307,17 +307,6 @@
   font-weight: 600;
 }
 
-.scene-note {
-  flex: none;
-  padding: 11px 18px 12px;
-  border-bottom: 1px solid var(--groove);
-  background: rgb(255 255 255 / 0.22);
-}
-
-.scene-note .page-text {
-  font: 460 16px/1.45 var(--reading-font);
-}
-
 .sheet-body {
   position: relative;
   overflow: clip;

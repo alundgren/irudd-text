@@ -17,7 +17,7 @@ import {
   LazyStashTextPreview,
 } from "../app/lazy-views.ts";
 import { FindBar } from "../find/FindBar.tsx";
-import { Notes, SceneNote } from "../glass/Notes.tsx";
+import { Notes } from "../glass/Notes.tsx";
 import { usePreviewUrl } from "../preview/use-preview-url.ts";
 import { fileNameOf, folderPathOf, hasNoText, previewKindOf } from "../shared/file-names.ts";
 import { Icon } from "../shared/Icon.tsx";
@@ -277,7 +277,6 @@ export function SheetCard({ sheet }: { readonly sheet: Sheet }): ReactNode {
           {isLive && (
             <>
               <SheetQuestions uri={uri} />
-              <SceneNote uri={uri} />
               <FindBar uri={uri} />
             </>
           )}

@@ -92,42 +92,6 @@ export const AnswerFromAgentSchema = Schema.Struct({
   picture: Schema.optional(Schema.String),
 });
 
-export const LineInFileSchema = Schema.Struct({
-  filePath: Schema.String,
-  line: Schema.optional(Schema.Number),
-  endLine: Schema.optional(Schema.Number),
-});
-
-export const NewSceneSchema = Schema.Struct({
-  title: Schema.String,
-  sheets: Schema.Array(
-    Schema.Struct({
-      filePath: Schema.String,
-      line: Schema.optional(Schema.Number),
-      endLine: Schema.optional(Schema.Number),
-      note: Schema.optional(Schema.String),
-    }),
-  ),
-  pointers: Schema.Array(
-    Schema.Struct({
-      from: LineInFileSchema,
-      to: LineInFileSchema,
-      label: Schema.optional(Schema.String),
-    }),
-  ),
-});
-
-export const SceneSchema = Schema.Struct({
-  sceneId: Schema.String,
-  title: Schema.String,
-  agentName: Schema.String,
-  shownAtMs: Schema.Number,
-  sheets: Schema.Array(Schema.Struct({ place: PlaceSchema, note: Schema.optional(Schema.String) })),
-  pointers: Schema.Array(
-    Schema.Struct({ from: PlaceSchema, to: PlaceSchema, label: Schema.optional(Schema.String) }),
-  ),
-});
-
 export const AgentPlaceSchema = Schema.Literals(["resident", "visitor", "elsewhere"]);
 
 export const AgentPresenceSchema = Schema.Struct({
@@ -186,9 +150,6 @@ export type AnswerFromAgent = typeof AnswerFromAgentSchema.Type;
 export type Question = typeof QuestionSchema.Type;
 export type NewQuestion = typeof NewQuestionSchema.Type;
 export type QuestionForAgent = typeof QuestionForAgentSchema.Type;
-export type LineInFile = typeof LineInFileSchema.Type;
-export type NewScene = typeof NewSceneSchema.Type;
-export type Scene = typeof SceneSchema.Type;
 export type AgentPlace = typeof AgentPlaceSchema.Type;
 export type AgentPresence = typeof AgentPresenceSchema.Type;
 export type KnownAgent = AgentPresence["agents"][number];

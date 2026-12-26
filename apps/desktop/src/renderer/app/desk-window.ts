@@ -10,7 +10,6 @@ import type {
   Point,
   RecoveryStatus,
   SavedArrangement,
-  Scene,
   SheetView,
   StashGesture,
   WindowOutcome,
@@ -18,14 +17,9 @@ import type {
   WindowSettings,
 } from "@irudd-text/authority";
 import {
-  followFile,
-  followText,
   isInFolder,
-  moveScene,
-  sceneTouches,
   arrangementAfterMove,
   uriAfterMove,
-  type ChangeSet,
   type DocumentUri,
   type FileMove,
 } from "@irudd-text/core";
@@ -56,15 +50,12 @@ import { Stage } from "../sheets/stage.ts";
 import { NO_SEARCH, foundInStash, searchFor, type StashSearch } from "../sheets/stash-search.ts";
 import type { DropTarget } from "../sheets/drop-targets.ts";
 import {
-  EVEN_SHARE,
-  MOST_SHOWN,
   NOTHING_OPEN,
   activate,
   closeSheet,
   fillWithLone,
   goBackTo,
   isFull,
-  keptTogether,
   moveInStash,
   putAway,
   putInStash,
@@ -138,8 +129,6 @@ export interface DeskState {
   readonly folderFiles: FolderFiles | undefined;
   readonly settings: WindowSettings;
   readonly presence: AgentPresence;
-  readonly scenes: readonly Scene[];
-  readonly shownScene: Scene | undefined;
   readonly placeToShow: PlaceInFileList | undefined;
   readonly drawerPage: DrawerPage | undefined;
   readonly finderPage: FinderPage | undefined;
@@ -162,8 +151,6 @@ export class DeskWindow {
     folderFiles: undefined,
     settings: FIRST_SETTINGS,
     presence: { canSendMarks: false, agents: [] },
-    scenes: [],
-    shownScene: undefined,
     placeToShow: undefined,
     drawerPage: undefined,
     finderPage: undefined,
@@ -195,7 +182,6 @@ export class DeskWindow {
   private readonly notLoadedYet = new Set<DocumentUri>();
   private readonly loadingStashed = new Map<DocumentUri, Promise<void>>();
   private readonly closingInAuthority = new Map<DocumentUri, Promise<void>>();
-  private ownArrangement: Arrangement | undefined;
   private lastSavedStructure: Arrangement | undefined;
   private saveQueued = false;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -222,15 +208,13 @@ export class DeskWindow {
       onTextChange: (uri, change) => {
         this.glass.textChanged(uri, change);
         this.find.textChanged(uri);
-        this.scenesFollow(uri, change);
         this.lastTextChange.set({ uri });
       },
     });
     this.stage = new Stage({
       arrangement: this.arrangement,
       stashOrder: () => this.stashOrder(),
-      hasNotes: (uri) =>
-        this.state.get().shownScene === undefined && this.glass.showsAnswersOn(uri),
+      hasNotes: (uri) => this.glass.showsAnswersOn(uri),
       showAsPicture: (uri, isPicture) => this.showAsPicture(uri, isPicture),
       isCalm: () => this.state.get().settings.calmMotion || asksForLessMotion(),
       pageAt: (uri) => this.panes.at(uri, "page")?.element,
@@ -316,7 +300,6 @@ export class DeskWindow {
       settings,
       folder,
       recentFolders: desk.recentFolders,
-      scenes: desk.scenes,
       presence: desk.presence,
       ...(recovery === undefined || this.receivedRecoveryEvent ? {} : { recovery }),
     });
@@ -739,73 +722,6 @@ export class DeskWindow {
     void this.bridge.saveSettings(settings).catch(() => undefined);
   }
 
-  lookAtScene(scene: Scene): void {
-    this.ownArrangement ??= this.arrangement.get();
-    this.earlier = [];
-    const uris = [...new Set(scene.sheets.map(({ place }) => place.uri))];
-    const shown = uris.slice(0, MOST_SHOWN);
-    flushSync(() => {
-      this.state.patch({ shownScene: scene });
-      this.arrangement.set({
-        sheets: uris.map((uri) => ({ uri, view: "text", stashed: true })),
-        shown,
-        share: EVEN_SHARE,
-        loneAt: "full",
-        activeUri: shown[0],
-      });
-    });
-    void this.loadOpenFiles().then(() => {
-      if (shown[0] !== undefined) {
-        this.goTo(shown[0]);
-      }
-      this.showPlacesOf(scene);
-      this.panes.moved();
-      void this.stage.whenStill().then(() => {
-        if (this.state.get().shownScene === scene) {
-          this.showPlacesOf(scene, shown);
-        }
-      });
-    });
-  }
-
-  private showPlacesOf(scene: Scene, except: readonly DocumentUri[] = []): void {
-    for (const { place } of scene.sheets.toReversed()) {
-      if (!except.includes(place.uri)) {
-        this.showAnchor(place.uri, place.anchor.from);
-      }
-    }
-  }
-
-  backToOwnFiles(): void {
-    const own = this.ownArrangement;
-    if (own) {
-      const scene = this.arrangement.get().sheets;
-      const closed = scene.map(({ uri }) => uri).filter((uri) => !sheetAt(own, uri));
-      this.leaveScene({ arrangement: own, closed });
-    }
-  }
-
-  keepScene(): void {
-    const own = this.ownArrangement ?? NOTHING_OPEN;
-    this.leaveScene(keptTogether(own, this.arrangement.get(), this.mustKeep));
-  }
-
-  private leaveScene(change: Change): void {
-    this.ownArrangement = undefined;
-    this.earlier = [];
-    this.state.patch({ shownScene: undefined });
-    this.apply(change);
-    void this.loadOpenFiles();
-    this.followWindow();
-  }
-
-  removeScene(scene: Scene): void {
-    if (this.state.get().shownScene?.sceneId === scene.sceneId) {
-      this.backToOwnFiles();
-    }
-    void this.bridge.removeScene({ sceneId: scene.sceneId }).catch(() => undefined);
-  }
-
   goToAnswer(answerId: string): void {
     for (const question of this.glass.state.get().questions) {
       const answer = question.answers.find((given) => given.answerId === answerId);
@@ -981,8 +897,7 @@ export class DeskWindow {
 
   private rememberPrevious(): void {
     const { activeUri } = this.arrangement.get();
-    const isOwn = this.state.get().shownScene === undefined;
-    if (isOwn && activeUri !== undefined && activeUri !== this.currentUri) {
+    if (activeUri !== undefined && activeUri !== this.currentUri) {
       this.previousUri = this.currentUri;
       this.currentUri = activeUri;
     }
@@ -1177,7 +1092,6 @@ export class DeskWindow {
         this.letGoOf(uri);
       }
     } else if (!isThere) {
-      this.ownArrangement = this.ownArrangement && closeSheet(this.ownArrangement, uri);
       this.loseSheet(uri);
     } else if (this.arrangement.get().activeUri === uri) {
       this.followWindow();
@@ -1185,9 +1099,7 @@ export class DeskWindow {
   }
 
   private isKept(uri: DocumentUri): boolean {
-    return [this.arrangement.get(), this.ownArrangement].some(
-      (arrangement) => arrangement !== undefined && sheetAt(arrangement, uri) !== undefined,
-    );
+    return sheetAt(this.arrangement.get(), uri) !== undefined;
   }
 
   private async loadOpenFiles(): Promise<void> {
@@ -1287,7 +1199,6 @@ export class DeskWindow {
     }
     this.wakeDeferredStash?.();
     await this.stashLoaded;
-    this.backToOwnFiles();
     await this.saveArrangementNow();
     this.isSwitchingFolder = true;
     try {
@@ -1319,10 +1230,10 @@ export class DeskWindow {
     }
   }
 
-  private showSheet(uri: DocumentUri): void {
+  private showSheet(uri: DocumentUri, view: SheetView = firstViewOf(uri)): void {
     const sheet: Sheet = sheetAt(this.arrangement.get(), uri) ?? {
       uri,
-      view: firstViewOf(uri),
+      view,
       stashed: false,
     };
     this.rearrange(showInstead(this.arrangement.get(), sheet, this.mustKeep));
@@ -1330,7 +1241,7 @@ export class DeskWindow {
   }
 
   private fileShown(uri: DocumentUri, target: JumpTarget | undefined): void {
-    this.showSheet(uri);
+    this.showSheet(uri, target?.line !== undefined ? "text" : firstViewOf(uri));
     if (target?.line !== undefined && sheetAt(this.arrangement.get(), uri)?.view === "preview") {
       this.changeView(uri, "text");
     }
@@ -1432,17 +1343,6 @@ export class DeskWindow {
         }
         this.stage.relayout();
         return;
-      case "scene_shown":
-        this.state.patch({
-          scenes: [...this.state.get().scenes, event.scene],
-        });
-        this.lookAtScene(event.scene);
-        return;
-      case "scene_removed":
-        this.state.patch({
-          scenes: this.state.get().scenes.filter((scene) => scene.sceneId !== event.sceneId),
-        });
-        return;
       case "recovery_status_changed":
         this.receivedRecoveryEvent = true;
         this.state.patch({ recovery: event.recovery });
@@ -1452,12 +1352,10 @@ export class DeskWindow {
   }
 
   private entryMoved(move: FileMove, folders: readonly PersistedFolderRecord[]): void {
-    const { scenes, shownScene, closingUri, recentFolders } = this.state.get();
+    const { closingUri, recentFolders } = this.state.get();
     const isTyping = document.activeElement?.closest("[data-sheet]") !== null;
     const movedFolders = new Map(folders.map((folder) => [folder.folderId, folder]));
     this.state.patch({
-      scenes: scenes.map((scene) => moveScene(scene, followFile(move))),
-      shownScene: shownScene && moveScene(shownScene, followFile(move)),
       closingUri: closingUri && uriAfterMove(closingUri, move),
       recentFolders: recentFolders.map((folder) => movedFolders.get(folder.folderId) ?? folder),
     });
@@ -1495,7 +1393,6 @@ export class DeskWindow {
     this.currentUri = follow(this.currentUri);
     this.previousUri = follow(this.previousUri);
     this.stashSearch.patch({ pickedUri: follow(this.stashSearch.get().pickedUri) });
-    this.ownArrangement = this.ownArrangement && arrangementAfterMove(this.ownArrangement, move);
     this.earlier = this.earlier.map((earlier) => arrangementAfterMove(earlier, move));
     flushSync(() => this.arrangement.set(arrangementAfterMove(this.arrangement.get(), move)));
     this.stage.relayout();
@@ -1512,20 +1409,6 @@ export class DeskWindow {
       !this.fileStatus.get().get(uri)?.dirty;
     for (const { uri } of this.arrangement.get().sheets.filter(isGone)) {
       this.loseSheet(uri);
-    }
-    this.ownArrangement = this.ownArrangement?.sheets
-      .filter(isGone)
-      .reduce((own, { uri }) => closeSheet(own, uri), this.ownArrangement);
-  }
-
-  private scenesFollow(uri: DocumentUri, change: ChangeSet | undefined): void {
-    const { scenes, shownScene } = this.state.get();
-    if (change && scenes.some((scene) => sceneTouches(scene, uri))) {
-      const follow = followText(uri, change);
-      this.state.patch({
-        scenes: scenes.map((scene) => moveScene(scene, follow)),
-        shownScene: shownScene && moveScene(shownScene, follow),
-      });
     }
   }
 
@@ -1573,7 +1456,7 @@ export class DeskWindow {
     if (!isReady || authorityLost || this.isSwitchingFolder) {
       return;
     }
-    const { sheets, shown, share, activeUri } = this.ownArrangement ?? this.arrangement.get();
+    const { sheets, shown, share, activeUri } = this.arrangement.get();
     await this.bridge
       .saveArrangement({
         folderId: folder?.folderId ?? null,

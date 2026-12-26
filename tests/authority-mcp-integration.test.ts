@@ -294,7 +294,6 @@ describe("MCP stdio bridge lifecycle", () => {
         "entry_rename",
         "file_create",
         "file_list_show",
-        "files_show",
         "folder_create",
         "folder_files",
         "folder_search",
