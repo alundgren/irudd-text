@@ -1,8 +1,5 @@
 # Architecture
 
-For a visual overview of the layers, process boundaries, data flows, and
-invariants, open [architecture.html](architecture.html).
-
 ## Topology
 
 - **Pure core:** Text, changeset, and synchronization logic shared by the
@@ -12,9 +9,7 @@ invariants, open [architecture.html](architecture.html).
   I/O never stalls typing and headless clients or tests run without a window.
 - **Renderer:** Interactive UI, optimistic local replica, and measured layout.
   Reads file listings and contents through the authority rather than directly
-  from the filesystem. In the desktop app, editor RPC and events travel directly
-  between preload and the authority over a brokered `MessagePort`, while
-  shell-only capabilities go through the Electron main process.
+  from the filesystem.
 - **Local agent bridge:** Presents the authority to local coding agents as an
   MCP server, connecting over local IPC. An agent starts it once and keeps it for
   as long as the agent runs, so a small relay stands between the two and
@@ -50,10 +45,6 @@ state, layouts, and caches survive path changes.
 - **File knowledge only moves forward:** A save, a file sync, or a reload that
   read the file earlier never overwrites what a later read found, and never
   touches a buffer that was closed and reopened since.
-- **Batched recovery edits:** Incremental typing edits are queued in the
-  authority and flushed to SQLite WAL in short batches (~500 ms, and
-  synchronously on any save, read, delete, move, or shutdown), trading at most
-  the last 500 ms on an abrupt authority process kill for much lower disk I/O.
 
 ### Agents
 
