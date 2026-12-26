@@ -18,6 +18,11 @@ import {
   readInstallation,
   type Installation,
 } from "./installation/installation-files.ts";
+import {
+  macBundleExecutablePath,
+  scheduleMacBundleRelaunch,
+  type RelaunchTarget,
+} from "./installation/relaunch.ts";
 import { AppUpdates } from "./installation/updates.ts";
 import { WINDOWS_APP_ID } from "./installation/windows-installation.ts";
 import { registerIpcHandlers, type RunningAuthority } from "./ipc-handlers.ts";
@@ -127,7 +132,27 @@ function buildAgentSetup(
   return describeAgentSetup({ shimPath: DEV_SHIM_PATH, env });
 }
 
-async function shutdownAndQuit(relaunchExecutable?: string): Promise<void> {
+async function finishShutdown(relaunchTarget?: RelaunchTarget): Promise<void> {
+  if (relaunchTarget?.kind === "macBundle") {
+    app.releaseSingleInstanceLock();
+    try {
+      await scheduleMacBundleRelaunch(relaunchTarget.bundlePath);
+      app.exit(0);
+    } catch {
+      app.relaunch({ execPath: macBundleExecutablePath(relaunchTarget.bundlePath), args: [] });
+      app.quit();
+    }
+    return;
+  }
+  if (relaunchTarget?.kind === "executable") {
+    app.relaunch({ execPath: relaunchTarget.executablePath, args: [] });
+    app.quit();
+    return;
+  }
+  app.exit(0);
+}
+
+async function shutdownAndQuit(relaunchTarget?: RelaunchTarget): Promise<void> {
   if (quitting) {
     return;
   }
@@ -146,12 +171,7 @@ async function shutdownAndQuit(relaunchExecutable?: string): Promise<void> {
   try {
     await Promise.all([updates?.cancel().catch(() => undefined), boundedShutdown]);
   } finally {
-    if (relaunchExecutable) {
-      app.relaunch({ execPath: relaunchExecutable, args: [] });
-      app.quit();
-    } else {
-      app.exit(0);
-    }
+    await finishShutdown(relaunchTarget);
   }
 }
 
@@ -214,8 +234,8 @@ async function boot(): Promise<void> {
     agentSetup: buildAgentSetup(installation, RUNTIME_PROFILE.authorityEnv),
     updates,
     onRestartToUpdate: async () => {
-      const executable = await updates.activate();
-      await shutdownAndQuit(executable);
+      const relaunchTarget = await updates.activate();
+      await shutdownAndQuit(relaunchTarget);
     },
     getMainWindow: () => mainWindow,
     revealWindow: () => revealWindow?.(),
