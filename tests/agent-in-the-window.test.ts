@@ -53,8 +53,8 @@ beforeEach(async () => {
   app.context().setDefaultTimeout(STEP_TIMEOUT_MS);
   page = await app.firstWindow();
   await page.waitForSelector(READY_WINDOW_SELECTOR);
-  ({ agent: mcp, t3 } = await connectAgentInT3Code(endpoint, root));
-  await page.getByRole("button", { name: "helper is ready" }).waitFor();
+  ({ agent: mcp, t3 } = await connectAgentInT3Code(endpoint, root, path.join(root, "one")));
+  await page.getByRole("button", { name: "Write to the agent" }).waitFor();
 });
 
 afterEach(async () => {

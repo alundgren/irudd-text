@@ -156,10 +156,6 @@ function handleAuthenticatedLine(
     return;
   }
 
-  if (context.role === "agent" && request.method !== INTRODUCTION) {
-    authority.desk.agentActed(context.actorId);
-  }
-
   const controller = new AbortController();
   context.runningRequests.set(request.id, controller);
   void dispatchAuthorityMethod(
@@ -170,6 +166,9 @@ function handleAuthenticatedLine(
     controller.signal,
   )
     .then((result) => {
+      if (context.role === "agent" && request.method !== INTRODUCTION) {
+        authority.desk.agentActed(context.actorId);
+      }
       sendJsonLine(context.socket, {
         kind: "response",
         id: request.id,
@@ -265,7 +264,7 @@ function attachSocketConnection(options: {
     if (hello.role === "renderer") {
       renderers.attach(socket);
     } else if (hello.role === "agent") {
-      authority.desk.agentConnected(actorId, hello.clientName, hello.t3Chat);
+      authority.desk.agentConnected(actorId, hello.clientName, hello.t3Chat, hello.workingFolder);
     }
     if (hello.subscribeEvents) {
       const unsubscribe = authority.subscribe((event: AuthorityEvent) => {

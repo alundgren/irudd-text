@@ -433,14 +433,15 @@ describe("Electron 46 desktop shell E2E", () => {
     const filePath = path.join(root, "sum.ts");
     await fs.writeFile(filePath, "export const sum = 1;\nexport const rest = 2;\n");
     const { app, agentClient, endpoint } = await launchDesktopE2e(path.join(root, "state"), {
+      openFolderPath: root,
       openFilePath: filePath,
     });
     const t3 = await installFakeT3Code(root);
     const page = await app.firstWindow();
     await page.waitForSelector(READY_WINDOW_SELECTOR);
-    const agent = await connectAgent(endpoint, "helper", t3.chat("chat-1"));
+    const agent = await connectAgent(endpoint, "helper", t3.chat("chat-1"), root);
     try {
-      await page.getByRole("button", { name: "helper is ready" }).waitFor();
+      await page.getByRole("button", { name: "Write to the agent" }).waitFor();
 
       await markFirstLine(page, sheetOf(page, "sum.ts"), "Why one?");
       await page.getByRole("textbox", { name: "Message to the agent" }).fill("Quick look");
@@ -467,13 +468,14 @@ describe("Electron 46 desktop shell E2E", () => {
       ]);
       expect((await fs.stat(question.picturePaths[0]!)).size).toBeGreaterThan(1_000);
 
-      await page.getByRole("button", { name: "helper is looking" }).waitFor();
+      await page.getByRole("status").filter({ hasText: "helper is looking" }).waitFor();
       await callTool(agent, "marks_answer", {
         questionId: question.questionId,
         answers: [{ markId: question.marks[0]!.markId, text: "It is only a **placeholder**." }],
       });
       const showAnswer = page.getByRole("button", { name: "Show the answer to mark 1" });
       await showAnswer.waitFor();
+      expect(await page.getByRole("status").filter({ hasText: "answered" }).count()).toBe(0);
       const answer = page.getByRole("region", { name: "Answer to Why one?" });
       expect(await answer.count()).toBe(0);
       await showAnswer.click();
@@ -483,16 +485,18 @@ describe("Electron 46 desktop shell E2E", () => {
       await answer.getByRole("button", { name: "Wipe this answer" }).click();
       await answer.waitFor({ state: "detached" });
 
-      await page.getByRole("button", { name: "helper is ready" }).click();
+      await page.getByRole("button", { name: "Write to the agent" }).click();
       await page.getByRole("textbox", { name: "Message to the agent" }).fill("What is this for?");
       await page.getByRole("button", { name: "Send" }).click();
       const questionId = await nextQuestionId(t3, 2);
-      await page.getByRole("button", { name: "Sent to helper" }).waitFor();
+      await page.getByRole("status").filter({ hasText: "Sent to helper" }).waitFor();
       await callTool(agent, "marks_answer", {
         questionId,
         answers: [{ text: "It adds **numbers**." }],
       });
-      await page.getByRole("button", { name: "1 new answer" }).click();
+      const answerNotice = page.getByRole("status").filter({ hasText: "helper answered" });
+      await answerNotice.waitFor();
+      await answerNotice.getByRole("button", { name: "Look" }).click();
       const reply = page.getByRole("region", { name: "Answer to your message" });
       await reply.getByText("numbers").waitFor();
       await page.keyboard.press("Escape");
@@ -528,10 +532,13 @@ describe("Electron 46 desktop shell E2E", () => {
     const filePath = path.join(root, "sum.ts");
     await fs.writeFile(filePath, "export const sum = 1;\nexport const rest = 2;\n");
     const { app, agentClient, endpoint } = await launchDesktopE2e(path.join(root, "state"), {
+      openFolderPath: root,
       openFilePath: filePath,
     });
     const agents: InMemoryMcpClient[] = [];
-    const connect = async (...agent: [name: string, chat?: T3Chat]): Promise<void> => {
+    const connect = async (
+      ...agent: [name: string, chat?: T3Chat, workingFolder?: string]
+    ): Promise<void> => {
       agents.push(await connectAgent(endpoint, ...agent));
     };
     try {
@@ -547,15 +554,18 @@ describe("Electron 46 desktop shell E2E", () => {
           ),
         );
 
-      await page.getByRole("button", { name: "Connect an agent" }).click();
+      await page.getByRole("button", { name: "Drawer" }).click();
       const drawer = page.getByRole("dialog", { name: "Drawer" });
+      await drawer.getByRole("tab", { name: "Agent" }).click();
       await drawer.getByRole("button", { name: "Copy for Claude Code" }).waitFor();
       expect((await drawer.boundingBox())!.y).toBeGreaterThanOrEqual(BAR_HEIGHT);
       await drawer.getByRole("button", { name: "Close the drawer" }).click();
       await drawer.waitFor({ state: "hidden" });
 
-      await connect("terminal");
-      await page.getByRole("button", { name: "terminal is connected" }).waitFor();
+      await connect("terminal", undefined, root);
+      await page.getByRole("button", { name: "Drawer" }).click();
+      await drawer.getByText("terminal").waitFor();
+      await drawer.getByRole("button", { name: "Close the drawer" }).click();
       expect(await box.count()).toBe(0);
       expect(await markItems()).toEqual([false, false]);
       await sheetOf(page, "sum.ts").locator(".irudd-editor-line-text").first().click();
@@ -564,7 +574,7 @@ describe("Electron 46 desktop shell E2E", () => {
       expect(await composer.count()).toBe(0);
 
       const t3 = await installFakeT3Code(root);
-      await connect("helper", t3.chat("one"));
+      await connect("helper", t3.chat("one"), root);
       await box.waitFor();
       await expect.poll(markItems).toEqual([true, true]);
       await page.getByRole("button", { name: "Stash 0" }).click();
@@ -575,7 +585,7 @@ describe("Electron 46 desktop shell E2E", () => {
       await markFirstLine(page, sheetOf(page, "sum.ts"), "Why one?");
       await composer.getByText("To helper: Chat one").waitFor();
 
-      await connect("other", t3.chat("two"));
+      await connect("other", t3.chat("two"), root);
       await composer.getByRole("button", { name: "To helper: Chat one" }).click();
       await page.getByRole("menuitem", { name: "other: Chat two" }).click();
       await t3.failWith("No running T3 Code server.");
@@ -585,7 +595,7 @@ describe("Electron 46 desktop shell E2E", () => {
 
       await t3.failWith(undefined);
       await page.getByRole("button", { name: "Send" }).click();
-      await page.getByRole("button", { name: "Sent to other" }).waitFor();
+      await page.getByRole("status").filter({ hasText: "Sent to other" }).waitFor();
       await composer.waitFor({ state: "detached" });
       expect(await t3.messages()).toMatchObject([{ threadId: "two" }]);
     } finally {

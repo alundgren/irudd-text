@@ -281,8 +281,8 @@ describe("window_look regions and resizing in the running window", () => {
     app.context().setDefaultTimeout(STEP_TIMEOUT_MS);
     page = await app.firstWindow();
     await page.waitForSelector(READY_WINDOW_SELECTOR);
-    ({ agent: mcp } = await connectAgentInT3Code(endpoint, root));
-    await page.getByRole("button", { name: "helper is ready" }).waitFor();
+    ({ agent: mcp } = await connectAgentInT3Code(endpoint, root, folder));
+    await page.getByRole("button", { name: "Write to the agent" }).waitFor();
   });
 
   afterEach(async () => {

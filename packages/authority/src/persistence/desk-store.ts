@@ -2,10 +2,8 @@ import * as Schema from "effect/Schema";
 import {
   QuestionSchema,
   ArrangementSchema,
-  RememberedChatSchema,
   WindowSettingsSchema,
   type Question,
-  type RememberedChat,
   type SavedArrangement,
   type WindowSettings,
 } from "../desk/desk-schemas.ts";
@@ -13,7 +11,6 @@ import type { StateDatabase } from "./state-database.ts";
 
 const SETTINGS_KEY = "settings";
 const LAST_FOLDER_KEY = "last-folder";
-const CHATS_KEY = "chats";
 const ARRANGEMENT_WITHOUT_FOLDER_KEY = "arrangement";
 
 function arrangementKey(folderId: string | null): string {
@@ -78,14 +75,6 @@ export class DeskStore {
 
   saveLastFolderId(folderId: string): boolean {
     return this.writeValue(LAST_FOLDER_KEY, folderId);
-  }
-
-  loadChats(): readonly RememberedChat[] {
-    return parseStored(Schema.Array(RememberedChatSchema), this.readValue(CHATS_KEY)) ?? [];
-  }
-
-  saveChats(chats: readonly RememberedChat[]): boolean {
-    return this.writeValue(CHATS_KEY, JSON.stringify(chats));
   }
 
   listQuestions(): readonly Question[] {

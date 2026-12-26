@@ -120,6 +120,7 @@ export {
   SceneSchema,
   ArrangementSchema,
   WindowSettingsSchema,
+  type AgentPlace,
   type AgentPresence,
   type KnownAgent,
   type Anchor,

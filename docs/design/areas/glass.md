@@ -31,7 +31,7 @@ at the same sheets.
   _Why:_ it lies over the text you are writing about. A bar there would look like
   something to pull up.
 - **Only when someone gets them.** Marks go straight into the agent's own chat
-  and wake it. The marking tools are there when such a chat can be reached, and
+  and wake it. The marking tools are there when a chat here can be reached, and
   gone when it cannot. With several chats you pick which one gets them. If
   sending fails, the window says so and your marks stay. _Why:_ you never send
   marks to nobody.
@@ -49,9 +49,9 @@ at the same sheets.
 
 ### Agents in the window
 
-- **Without an agent it is a text editor.** The window says where to connect one,
-  and nothing else asks for it. An agent that cannot be woken still reads and
-  edits files with you. _Why:_ writing comes first.
+- **Without an agent it is a text editor.** Nothing in the window asks for one.
+  An agent that cannot be woken still reads and edits files with you. _Why:_
+  writing comes first.
 - **An agent uses the window as you do.** What it opens, opens. _Why:_ you can
   follow what it does.
 - **It can lay out files of its own to explain something,** with pointers between

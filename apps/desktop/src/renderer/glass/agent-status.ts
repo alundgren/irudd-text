@@ -1,56 +1,86 @@
 import type { AgentPresence, KnownAgent, Question } from "@irudd-text/authority";
 
-export type AgentMood = "none" | "calm" | "busy" | "news";
-
-export interface AgentStatus {
-  readonly mood: AgentMood;
+export interface WorkingNotice {
+  readonly key: string;
+  readonly questionId: string;
   readonly words: string;
 }
 
-function answersInWords(count: number): string {
-  return count === 1 ? "1 new answer" : `${count} new answers`;
+export interface AskAgainTarget {
+  readonly agent: KnownAgent;
+  readonly isDifferent: boolean;
+}
+
+export function agentsHere(agents: readonly KnownAgent[]): readonly KnownAgent[] {
+  return agents.filter((agent) => agent.place !== "elsewhere");
+}
+
+export function receiversHere(agents: readonly KnownAgent[]): readonly KnownAgent[] {
+  return agents.filter((agent) => agent.place !== "elsewhere" && agent.takesMarks);
 }
 
 export function receiverOf(
   agents: readonly KnownAgent[],
   wantedAgentId: string | undefined,
 ): KnownAgent | undefined {
-  const receivers = agents.filter((agent) => agent.takesMarks);
-  return receivers.find((agent) => agent.agentId === wantedAgentId) ?? receivers[0];
+  const receivers = receiversHere(agents);
+  if (wantedAgentId !== undefined) {
+    return receivers.find((agent) => agent.agentId === wantedAgentId);
+  }
+  return receivers.length === 1 ? receivers[0] : undefined;
 }
 
-export function describeAgents(
+export function askAgainTargetOf(
+  agents: readonly KnownAgent[],
+  originalAgentId: string | undefined,
+): AskAgainTarget | undefined {
+  const receivers = receiversHere(agents);
+  if (originalAgentId !== undefined) {
+    const same = receivers.find((agent) => agent.agentId === originalAgentId);
+    if (same) {
+      return { agent: same, isDifferent: false };
+    }
+  }
+  if (receivers.length === 1) {
+    return { agent: receivers[0]!, isDifferent: true };
+  }
+  return undefined;
+}
+
+export function nameOfAgent(agent: KnownAgent): string {
+  const base = agent.chatTitle === undefined ? agent.name : `${agent.name}: ${agent.chatTitle}`;
+  return agent.place === "visitor" && agent.folderName !== undefined
+    ? `${base} (${agent.folderName})`
+    : base;
+}
+
+export function workingNoticeOf(
   { agents }: AgentPresence,
   questions: readonly Question[],
-  unseenAnswers: number,
-): AgentStatus {
-  if (unseenAnswers > 0) {
-    return { mood: "news", words: answersInWords(unseenAnswers) };
-  }
-  const looking = questions.find((question) => question.status === "looking");
+  folderId: string | null,
+): WorkingNotice | undefined {
+  const inRoom = questions.filter((question) => question.folderId === folderId);
+  const looking = inRoom.find((question) => question.status === "looking");
   if (looking) {
-    return { mood: "busy", words: `${looking.agentName ?? "Agent"} is looking` };
+    return {
+      key: `${looking.questionId}:looking`,
+      questionId: looking.questionId,
+      words: `${looking.agentName ?? "Agent"} is looking`,
+    };
   }
-  const receivers = agents.filter((agent) => agent.takesMarks);
-  const sentTo = receivers.find((agent) =>
-    questions.some(({ status, agentId }) => status === "waiting" && agentId === agent.agentId),
-  );
-  if (sentTo) {
-    return { mood: "busy", words: `Sent to ${sentTo.name}` };
+  const receivers = receiversHere(agents);
+  for (const question of inRoom) {
+    if (question.status !== "waiting") {
+      continue;
+    }
+    const receiver = receivers.find((agent) => agent.agentId === question.agentId);
+    if (receiver) {
+      return {
+        key: `${question.questionId}:waiting`,
+        questionId: question.questionId,
+        words: `Sent to ${receiver.name}`,
+      };
+    }
   }
-  const [receiver] = receivers;
-  if (receiver) {
-    return { mood: "calm", words: `${receiver.name} is ready` };
-  }
-  const [connected] = agents;
-  if (!connected) {
-    return { mood: "none", words: "Connect an agent" };
-  }
-  return {
-    mood: "calm",
-    words:
-      agents.length > 1
-        ? `${agents.length} agents are connected`
-        : `${connected.name} is connected`,
-  };
+  return undefined;
 }

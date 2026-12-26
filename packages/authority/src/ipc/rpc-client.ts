@@ -16,6 +16,7 @@ import { IPC_PROTOCOL_VERSION } from "./protocol.ts";
 const CONNECT_TIMEOUT_MS = 1_500;
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_CLIENT_FRAME_BYTES = 16 * 1024 * 1024;
+const MAX_WORKING_FOLDER_BYTES = 1_024;
 
 export class AuthorityUnavailableError extends Error {
   readonly code = "authority_unavailable";
@@ -65,6 +66,7 @@ export interface AuthorityClientOptions {
   readonly role: "agent" | "renderer" | "host";
   readonly subscribeEvents?: boolean | undefined;
   readonly t3Chat?: T3Chat | undefined;
+  readonly workingFolder?: string | undefined;
 }
 
 export class AuthorityIpcClient {
@@ -250,6 +252,11 @@ export class AuthorityIpcClient {
 
       socket.setEncoding("utf8");
       socket.once("connect", () => {
+        const workingFolder =
+          this.options.workingFolder &&
+          Buffer.byteLength(this.options.workingFolder, "utf8") <= MAX_WORKING_FOLDER_BYTES
+            ? this.options.workingFolder
+            : undefined;
         socket.write(
           `${JSON.stringify({
             kind: "hello",
@@ -259,6 +266,7 @@ export class AuthorityIpcClient {
             role: this.options.role,
             ...(this.options.subscribeEvents ? { subscribeEvents: true } : {}),
             ...(this.options.t3Chat ? { t3Chat: this.options.t3Chat } : {}),
+            ...(workingFolder ? { workingFolder } : {}),
           })}\n`,
         );
       });

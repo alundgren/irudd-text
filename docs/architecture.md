@@ -62,8 +62,11 @@ Agents can see and do literally everything that a human can in the app.
   agent runs in. Sending marks puts a message in that chat, which wakes the
   agent. A question is only kept once its message was delivered.
 - **A chat outlives its connection.** The program hosting an agent may stop it
-  while it is idle, so the authority remembers the chat and checks that it can
-  still be reached, not that the agent is connected.
+  while it is idle, so the authority remembers the chat in memory for the
+  current run and checks that it can still be reached, not that the agent is
+  connected. Known chats are not persisted across restarts, and only agents in
+  the open folder's checkout (or ones that acted or were invited here) receive
+  marks.
 
 ### Simulation
 

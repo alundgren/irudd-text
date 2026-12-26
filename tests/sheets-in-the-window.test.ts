@@ -711,7 +711,8 @@ it.concurrent("unmounts offscreen stashed sheets and mounts lightweight preview 
       .locator(".irudd-editor-row[data-current-line] .irudd-editor-line-text")
       .textContent();
     await longSheet.getByRole("button", { name: "Put in the stash" }).click();
-    await page.locator(".stash-edge[data-hit]").waitFor();
+    await page.getByRole("button", { name: "Stash 1" }).waitFor();
+    await longSheet.waitFor({ state: "detached" });
 
     const mdSheet = await openFromList(page, "notes.md");
     await mdSheet.getByRole("radio", { name: "Both" }).click();

@@ -259,3 +259,26 @@
   justify-items: start;
   gap: 8px;
 }
+
+.notice-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex: none;
+}
+
+.working-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--agent);
+  animation: breathe 1.5s infinite alternate ease-in-out;
+}
+
+@keyframes breathe {
+  to {
+    opacity: 0.35;
+  }
+}

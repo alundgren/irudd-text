@@ -27,6 +27,7 @@ async function main(): Promise<void> {
   const { client, layer } = createMcpStdioServerLayer({
     endpoint,
     t3Chat: findT3Chat(process.env),
+    workingFolder: process.cwd(),
   });
 
   const runnable = Layer.launch(

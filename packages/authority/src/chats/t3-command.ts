@@ -9,8 +9,21 @@ const ANSWERS_WITHIN = "8 seconds";
 const T3_VARIABLE = /^T3CODE_/i;
 const READ_MESSAGE_FROM_STDIN = "-";
 
+export interface ChatDetails {
+  readonly title: string;
+  readonly isClosed: boolean;
+  readonly isSubagent: boolean;
+}
+
 const ThreadShownSchema = Schema.fromJsonString(
-  Schema.Struct({ thread: Schema.Struct({ title: Schema.String }) }),
+  Schema.Struct({
+    thread: Schema.Struct({
+      title: Schema.String,
+      settled: Schema.optional(Schema.Boolean),
+      archived: Schema.optional(Schema.Boolean),
+      relationshipToParent: Schema.optional(Schema.NullOr(Schema.String)),
+    }),
+  }),
 );
 
 function chatUnreachable(message: string): AuthorityError {
@@ -99,13 +112,17 @@ export function sendToChat(chat: T3Chat, message: string): Effect.Effect<void, A
   );
 }
 
-export function readChatTitle(chat: T3Chat): Effect.Effect<string, AuthorityError> {
+export function readChatDetails(chat: T3Chat): Effect.Effect<ChatDetails, AuthorityError> {
   return runT3(chat, ["thread", "show", chat.threadId, "--json", "--messages", "1"]).pipe(
     Effect.flatMap((shown) =>
       Schema.decodeUnknownEffect(ThreadShownSchema)(shown).pipe(
         Effect.mapError(() => chatUnreachable("T3 Code described the chat in an unknown way.")),
       ),
     ),
-    Effect.map(({ thread }) => thread.title),
+    Effect.map(({ thread }) => ({
+      title: thread.title,
+      isClosed: Boolean(thread.settled || thread.archived),
+      isSubagent: thread.relationshipToParent === "subagent",
+    })),
   );
 }

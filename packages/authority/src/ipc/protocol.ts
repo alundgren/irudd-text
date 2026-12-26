@@ -11,6 +11,7 @@ export const HelloFrameSchema = Schema.Struct({
   role: Schema.Literals(["agent", "renderer", "host"]),
   subscribeEvents: Schema.optionalKey(Schema.Boolean),
   t3Chat: Schema.optionalKey(T3ChatSchema),
+  workingFolder: Schema.optionalKey(Schema.String),
 });
 
 export const RequestFrameSchema = Schema.Struct({

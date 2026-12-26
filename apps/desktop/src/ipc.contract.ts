@@ -95,6 +95,7 @@ export const FORWARDED_AUTHORITY_METHODS = [
   "saveSettings",
   "askQuestion",
   "askAgain",
+  "inviteAgent",
   "wipeQuestion",
   "wipeMarks",
   "wipeAnswer",

@@ -23,6 +23,7 @@ import { documentUriToFilePath, filePathToDocumentUri } from "../fs/uri.ts";
 import type { PersistedFolderRecord } from "../ipc/authority-api.ts";
 import type { DeskStore } from "../persistence/desk-store.ts";
 import type { T3Chat } from "../chats/t3-chat.ts";
+import type { ChatDetails } from "../chats/t3-command.ts";
 import { KnownAgents } from "./known-agents.ts";
 import { messageForChat } from "./message-for-chat.ts";
 import { findAgainIn, quoteAt } from "./quotes.ts";
@@ -53,7 +54,7 @@ export interface DeskOptions {
   readonly getText: (uri: DocumentUri) => Text | undefined;
   readonly listFolders: () => readonly PersistedFolderRecord[];
   readonly sendToChat: (chat: T3Chat, message: string) => Promise<void>;
-  readonly readChatTitle: (chat: T3Chat) => Promise<string>;
+  readonly readChatDetails: (chat: T3Chat) => Promise<ChatDetails>;
 }
 
 export interface DeskState {
@@ -90,13 +91,16 @@ export class Desk {
 
   constructor(options: DeskOptions) {
     this.options = options;
+    const lastFolderId = options.store.loadLastFolderId();
+    const initialFolder = options
+      .listFolders()
+      .find((candidate) => candidate.folderId === lastFolderId);
     this.agents = new KnownAgents(
       {
-        readChatTitle: options.readChatTitle,
-        rememberChats: (chats) => options.store.saveChats(chats),
+        readChatDetails: options.readChatDetails,
         onChange: (presence) => options.emit({ kind: "agent_presence", presence }),
       },
-      options.store.loadChats(),
+      initialFolder?.rootPath,
     );
     for (const question of options.store.listQuestions()) {
       const wasClaimed = question.status === "looking";
@@ -131,6 +135,10 @@ export class Desk {
   }
 
   loadArrangement(folderId: string | null): SavedArrangement | null {
+    const folder = folderId
+      ? this.options.listFolders().find((candidate) => candidate.folderId === folderId)
+      : undefined;
+    this.agents.setFolder(folder?.rootPath);
     const stored =
       this.pendingArrangements.get(folderId) ?? this.options.store.loadArrangement(folderId);
     this.arrangement = stored ?? { folderId, sheets: [], shown: [], share: 0.5, drafts: [] };
@@ -274,6 +282,7 @@ export class Desk {
     }));
     this.keep({
       ...question,
+      agentName: question.agentName ?? this.agents.nameOf(actorId),
       status: isDone ? "answered" : this.claimUnfinished(question, actorId),
       answers: [...question.answers, ...answers],
     });
@@ -339,8 +348,17 @@ export class Desk {
     this.options.emit({ kind: "scene_removed", sceneId });
   }
 
-  agentConnected(actorId: string, name: string, chat?: T3Chat): void {
-    this.agents.connect(actorId, name.trim().slice(0, MAX_AGENT_NAME_LENGTH) || "Agent", chat);
+  agentConnected(actorId: string, name: string, chat?: T3Chat, workingFolder?: string): void {
+    this.agents.connect(
+      actorId,
+      name.trim().slice(0, MAX_AGENT_NAME_LENGTH) || "Agent",
+      chat,
+      workingFolder,
+    );
+  }
+
+  inviteAgent(agentId: string): void {
+    this.agents.invite(agentId);
   }
 
   agentActed(actorId: string): void {

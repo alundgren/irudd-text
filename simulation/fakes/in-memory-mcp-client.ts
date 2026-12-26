@@ -25,6 +25,7 @@ export interface InMemoryMcpClient {
 export async function createInMemoryStdioMcpClient(
   endpoint: LocalIpcEndpoint,
   t3Chat?: T3Chat,
+  workingFolder?: string,
 ): Promise<InMemoryMcpClient> {
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
@@ -63,6 +64,7 @@ export async function createInMemoryStdioMcpClient(
   const { client, layer } = createMcpStdioServerLayer({
     endpoint,
     t3Chat,
+    workingFolder,
   });
   const fiber = Effect.runFork(Layer.launch(layer.pipe(Layer.provide(stdioLayer))));
 

@@ -2,7 +2,6 @@ import "../theme/reading-font.css";
 import { Button } from "@ui-sdk/react/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Textarea } from "@ui-sdk/react/textarea";
-import type { KnownAgent } from "@irudd-text/authority";
 import type { KeyboardEvent, ReactNode } from "react";
 import {
   useCanMark,
@@ -12,43 +11,41 @@ import {
   useGlass,
   useStage,
 } from "../app/desk-context.ts";
-import { receiverOf } from "./agent-status.ts";
+import { nameOfAgent, receiverOf, receiversHere } from "./agent-status.ts";
 import { useMessagePlace } from "./message-place.ts";
 import { fileNameOf } from "../shared/file-names.ts";
 import { Icon } from "../shared/Icon.tsx";
 import { shortcutText } from "../shared/shortcut-text.ts";
 
-function nameOfReceiver({ name, chatTitle }: KnownAgent): string {
-  return chatTitle === undefined ? name : `${name}: ${chatTitle}`;
-}
-
 function Receiver(): ReactNode {
   const { glass } = useDesk();
   const agents = useDeskState((state) => state.presence.agents);
   const chosenAgentId = useGlass((state) => state.chosenAgentId);
+  const receivers = receiversHere(agents);
   const receiver = receiverOf(agents, chosenAgentId);
-  const others = agents.filter((agent) => agent.takesMarks && agent !== receiver);
-  if (!receiver) {
+  if (receivers.length === 0) {
     return null;
   }
-  const name = nameOfReceiver(receiver);
-  if (others.length === 0) {
+  if (receiver && receivers.length === 1) {
+    const name = nameOfAgent(receiver);
     return (
       <span className="composer-receiver" title={name}>
         To {name}
       </span>
     );
   }
+  const choices = receiver ? receivers.filter((agent) => agent !== receiver) : receivers;
+  const label = receiver ? `To ${nameOfAgent(receiver)}` : "Choose who gets this";
   return (
     <Menu onAction={(agentId) => glass.chooseAgent(agentId)}>
-      <MenuTrigger className="key small-key composer-receiver" title={name}>
-        <span>To {name}</span>
+      <MenuTrigger className="key small-key composer-receiver" title={label}>
+        <span>{label}</span>
         <Icon name="down" />
       </MenuTrigger>
       <MenuContent className="menu">
-        {others.map((agent) => (
+        {choices.map((agent) => (
           <MenuItem key={agent.agentId} value={agent.agentId}>
-            {nameOfReceiver(agent)}
+            {nameOfAgent(agent)}
           </MenuItem>
         ))}
       </MenuContent>
@@ -65,6 +62,9 @@ export function Composer(): ReactNode {
   const place = useMessagePlace();
   const isSending = useGlass((state) => state.isSending);
   const canMark = useCanMark();
+  const agents = useDeskState((state) => state.presence.agents);
+  const chosenAgentId = useGlass((state) => state.chosenAgentId);
+  const receiver = receiverOf(agents, chosenAgentId);
   const isStashOpen = useStage((stage) => stage.isStashOpen);
   const hasSomething = drafts.length > 0 || isWritingToAgent || message.length > 0;
   if (!canMark || !hasSomething || isStashOpen) {
@@ -131,7 +131,7 @@ export function Composer(): ReactNode {
           <Button
             type="submit"
             className="key go"
-            disabled={isSending}
+            disabled={isSending || !receiver}
             title={shortcutText("sendMarks")}
           >
             <Icon name="send" />

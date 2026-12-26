@@ -53,11 +53,16 @@ async function knownAgents() {
 }
 
 async function untilReachable(): Promise<void> {
-  await expect
-    .poll(knownAgents)
-    .toEqual([
-      { agentId: AGENT_ID, name: "Test Agent", chatTitle: `Chat ${CHAT}`, takesMarks: true },
-    ]);
+  await expect.poll(knownAgents).toEqual([
+    {
+      agentId: AGENT_ID,
+      name: "Test Agent",
+      chatTitle: `Chat ${CHAT}`,
+      folderName: path.basename(root),
+      takesMarks: true,
+      place: "resident",
+    },
+  ]);
 }
 
 beforeEach(async () => {
@@ -71,8 +76,9 @@ beforeEach(async () => {
     stateDir: path.join(root, "state"),
   });
   await startAuthority();
+  await human.call("openFolder", { path: root });
   t3 = await installFakeT3Code(root);
-  mcp = await connectAgent(endpoint, "Test Agent", t3.chat(CHAT));
+  mcp = await connectAgent(endpoint, "Test Agent", t3.chat(CHAT), root);
   await untilReachable();
 });
 
@@ -259,30 +265,36 @@ describe("sending marks to an agent", () => {
     await other.close();
   });
 
-  it("reaches a chat that went to sleep, also after irudd-text restarted", async () => {
+  it("reaches a chat that went to sleep, until irudd-text restarts", async () => {
     await mcp.close();
     await untilReachable();
     await ask([], "Are you there?");
-    await stopAuthority();
-    await startAuthority();
-    await untilReachable();
-    await ask([], "And now?");
-
     expect((await t3.messages()).map(({ text }) => text.split("\n\n")[1])).toEqual([
       "Are you there?",
-      "And now?",
     ]);
+
+    const runsBefore = await t3.finishedRuns();
+    await stopAuthority();
+    await startAuthority();
+    expect(await knownAgents()).toEqual([]);
+    expect(await t3.finishedRuns()).toBe(runsBefore);
   });
 
-  it("does not offer a remembered chat that T3 Code no longer reaches", async () => {
+  it("does not offer a chat that T3 Code cannot reach", async () => {
     await mcp.close();
-    await untilReachable();
-    await stopAuthority();
     await t3.failWith("The thread was not found.");
     const runsBefore = await t3.finishedRuns();
-    await startAuthority();
+    const unreachable = await connectAgent(endpoint, "Gone", t3.chat("chat-gone"), root);
     await expect.poll(t3.finishedRuns).toBeGreaterThan(runsBefore);
-    expect(await knownAgents()).toEqual([]);
+    expect(await knownAgents()).toContainEqual({
+      agentId: "t3:chat-gone",
+      name: "Gone",
+      folderName: path.basename(root),
+      takesMarks: false,
+      place: "resident",
+    });
+    await unreachable.close();
+    await untilReachable();
   });
 
   it("says why marks could not be sent, and keeps no question", async () => {
@@ -315,7 +327,7 @@ describe("sending marks to an agent", () => {
   });
 
   it("knows an agent outside T3 Code by name, and does not offer it marks", async () => {
-    const other = await connectAgent(endpoint, "Terminal Agent");
+    const other = await connectAgent(endpoint, "Terminal Agent", undefined, root);
     await expect
       .poll(knownAgents)
       .toContainEqual(expect.objectContaining({ name: "Terminal Agent", takesMarks: false }));
@@ -346,8 +358,9 @@ describe("sending marks to an agent", () => {
 describe("an agent showing files", () => {
   it("lays out its own files and keeps the user's to go back to", async () => {
     const { uri } = await human.call("openFile", { path: filePath });
+    const { folder } = await human.call("loadDesk", {});
     const arrangement = {
-      folderId: null,
+      folderId: folder?.folderId ?? null,
       sheets: [{ uri, view: "text", stashed: true }],
       shown: [uri],
       share: 0.5,

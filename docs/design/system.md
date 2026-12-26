@@ -38,7 +38,7 @@ The owner decided this. A change keeps it and never trades it for a generic look
 - **Appearances:** One look, neither dark nor glaring.
 - **Subject first:** The sheets are the biggest and calmest things in the
   window. The top bar is quiet: its keys are the bar's own slate, and only the
-  chosen tool and a new answer are bright.
+  chosen tool is bright.
 - **Borrowed surfaces:** The system's menu bar, dialogs and window buttons, and
   the page inside an HTML preview, keep their own look.
 - **Not us:** Flat design. No buttons that are only text, no text fields without
@@ -153,9 +153,6 @@ Settled. Reviewers don't raise these as gaps.
 - **Window:** One window. It starts out filling the screen, with the system's
   own bars still in view, and is seen only once its files are drawn. It never
   starts in macOS full screen, which hides the other windows.
-- **Narrow windows:** The top bar drops the new file key first, then the words on
-  the stash and agent keys, then the find key, and folds the marking tools into
-  one key with a menu. The file list gives way so a whole sheet always fits.
 - **One look:** No dark theme. The surfaces are already between dark and
   glaring.
 - **Zoom:** Text size is a setting. The rest of the window doesn't scale, except
