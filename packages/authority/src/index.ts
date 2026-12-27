@@ -129,7 +129,6 @@ export {
   type Point,
   type Question,
   type SheetView,
-  type StashGesture,
   type SavedArrangement,
   type WindowSettings,
 } from "./desk/desk-schemas.ts";

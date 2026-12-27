@@ -45,7 +45,7 @@ const MARK_KEYS: (typeof KEYS)[number] = [
 ];
 
 const MOUSE: readonly (readonly [string, string])[] = [
-  ["Put a file in the stash", "Drag its top edge up. Settings has quicker ways"],
+  ["Put a file in the stash", "Drag its top edge up"],
   ["Open the stash and go back", `Pinch, or ${IS_MAC ? "⌘" : "Ctrl"} + wheel`],
   ["Zoom in a close-up", `Pinch, or ${IS_MAC ? "⌘" : "Ctrl"} + wheel`],
   ["Take a file from the stash", "Click it, or drag it to Left, Full or Right"],

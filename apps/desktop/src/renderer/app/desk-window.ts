@@ -11,7 +11,6 @@ import type {
   RecoveryStatus,
   SavedArrangement,
   SheetView,
-  StashGesture,
   WindowOutcome,
   WindowRequest,
   WindowSettings,
@@ -90,7 +89,6 @@ const FIRST_SETTINGS: WindowSettings = {
   textSize: 14,
   calmMotion: false,
   filesOpen: true,
-  stashGesture: "swipe_top_edge",
 };
 const HEALTHY_RECOVERY: RecoveryStatus = { isProtected: true, wasDamaged: false };
 
@@ -222,7 +220,6 @@ export class DeskWindow {
       onPageMoved: this.panes.moved,
       renderNow: (change) => flushSync(change),
       onDropped: (uri, target) => this.arrangeSheet(uri, target),
-      onPulledUp: (uri) => this.putAway(uri),
       onShared: (share) => this.shareWindow(share),
       onStashLeft: () => this.arrangement.set(fillWithLone(this.arrangement.get())),
     });
@@ -541,12 +538,6 @@ export class DeskWindow {
     const sheet = sheetAt(arrangement, uri);
     if (sheet) {
       this.rearrange({ arrangement: moveInStash(arrangement, sheet, before), closed: [] });
-    }
-  }
-
-  stashBy(gesture: StashGesture, uri: DocumentUri): void {
-    if (this.state.get().settings.stashGesture === gesture) {
-      this.putAway(uri);
     }
   }
 

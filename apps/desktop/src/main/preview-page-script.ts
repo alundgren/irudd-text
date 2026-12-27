@@ -3,7 +3,6 @@ export const PREVIEW_PAGE_SCRIPT = `(() => {
   const root = () => document.scrollingElement || document.documentElement;
   const closeUp = { isOn: false, isZoomed: false };
   let turnedOver;
-  let takesPulls = false;
   const tellPlace = (restoreId) => tell({
     kind: "place",
     scrollLeft: root().scrollLeft,
@@ -78,10 +77,6 @@ export const PREVIEW_PAGE_SCRIPT = `(() => {
       if (closeUp.isOn && event.defaultPrevented) return;
       event.preventDefault();
       tell({ kind: "zoom", deltaY: event.deltaY, x: event.clientX, y: event.clientY });
-    } else if (takesPulls && event.altKey) {
-      event.preventDefault();
-      const { deltaMode, deltaX, deltaY, wheelDeltaX, wheelDeltaY } = event;
-      tell({ kind: "pull", deltaMode, deltaX, deltaY, wheelDeltaX, wheelDeltaY });
     } else if (closeUp.isZoomed && !event.defaultPrevented) {
       event.preventDefault();
       turnedOver = event.target;
@@ -108,9 +103,6 @@ export const PREVIEW_PAGE_SCRIPT = `(() => {
     if (event.data.kind === "scrollTo") {
       root().scrollTo(event.data.left, event.data.top);
       tellPlace(event.data.restoreId);
-    }
-    if (event.data.kind === "pulls") {
-      takesPulls = event.data.isTaken === true;
     }
     if (event.data.kind === "scrollBy") {
       scrollerFor(event.data.left, event.data.top).scrollBy(event.data.left, event.data.top);

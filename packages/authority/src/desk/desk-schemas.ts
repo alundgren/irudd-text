@@ -125,19 +125,11 @@ export const ArrangementSchema = Schema.Struct({
   drafts: Schema.Array(MarkSchema),
 });
 
-export const StashGestureSchema = Schema.Literals([
-  "drag_only",
-  "swipe_top_edge",
-  "swipe_anywhere",
-  "double_click",
-]);
-
 export const WindowSettingsSchema = Schema.Struct({
   textSize: Schema.Number,
   calmMotion: Schema.Boolean,
   filesOpen: Schema.Boolean,
   filesWidth: Schema.optional(Schema.Number),
-  stashGesture: Schema.optional(StashGestureSchema),
 });
 
 export type Point = typeof PointSchema.Type;
@@ -154,6 +146,5 @@ export type AgentPlace = typeof AgentPlaceSchema.Type;
 export type AgentPresence = typeof AgentPresenceSchema.Type;
 export type KnownAgent = AgentPresence["agents"][number];
 export type SheetView = typeof SheetViewSchema.Type;
-export type StashGesture = typeof StashGestureSchema.Type;
 export type SavedArrangement = typeof ArrangementSchema.Type;
 export type WindowSettings = typeof WindowSettingsSchema.Type;

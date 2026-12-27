@@ -265,29 +265,6 @@ it.concurrent("keeps a mark on what it was drawn on in an HTML page that lays it
   });
 });
 
-it.concurrent("puts an HTML page away by a swipe over it, when that is the chosen gesture", async ({
-  expect,
-}) => {
-  await withFolderOpen(async (page) => {
-    await page.getByRole("button", { name: "Drawer" }).click();
-    await page.getByRole("tab", { name: "Settings" }).click();
-    await page.getByRole("radio", { name: /and swipe up anywhere$/ }).click();
-    await page.getByRole("button", { name: "Close the drawer" }).click();
-    const shown = await open(page, "diagram.html");
-    await shown.getByRole("radio", { name: "Preview" }).click();
-    const card = page.frameLocator("iframe").locator("#one");
-    const { x, y } = await stillBoxOf(card);
-    await page.mouse.move(x + 20, y + 20);
-    const farEnough = 200;
-
-    await turnWheelInside(card, { deltaY: farEnough, altKey: false });
-    await stillBoxOf(card);
-    expect(await page.getByRole("button", { name: "Stash 0" }).count()).toBe(1);
-    await turnWheelInside(card, { deltaY: farEnough, altKey: true });
-    await page.getByRole("button", { name: "Stash 1" }).waitFor();
-  });
-});
-
 it.concurrent("shows a picture whole, and lets you drag it when it is zoomed", async ({
   expect,
 }) => {

@@ -192,41 +192,6 @@
   gap: 10px;
 }
 
-.radio-group {
-  display: grid;
-  gap: 9px;
-}
-
-.radio-choice {
-  display: flex;
-  gap: 11px;
-}
-
-.radio {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 21px;
-  height: 21px;
-  margin-top: 1px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: #9b9386;
-  box-shadow: var(--down);
-}
-
-.radio[data-checked] {
-  background: var(--chosen);
-}
-
-.radio [data-slot="radio-indicator"] {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #f4f0e7;
-}
-
 .stepper {
   display: flex;
   align-items: center;

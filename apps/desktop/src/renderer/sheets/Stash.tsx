@@ -114,7 +114,7 @@ function StashWords(): ReactNode {
   return (
     <p className="stash-empty">
       {words === ""
-        ? "Nothing here. Press Stash on a file to put it here, or pull its top edge up."
+        ? "Nothing here. Press Stash on a file to put it here, or drag its top edge up."
         : "No file in the stash has that name."}
     </p>
   );
@@ -160,8 +160,8 @@ export function StashFront(): ReactNode {
 
 export function StashEdge(): ReactNode {
   const isWanted = useStage(
-    ({ isStashOpen, heldUri, pulledUri, dropping, isPuttingAway }) =>
-      !isStashOpen && dropping !== "off" && (isPuttingAway || (heldUri ?? pulledUri) !== undefined),
+    ({ isStashOpen, heldUri, dropping, isPuttingAway }) =>
+      !isStashOpen && dropping !== "off" && (isPuttingAway || heldUri !== undefined),
   );
   const isHit = useStage(({ dropping, isPuttingAway }) => dropping === "away" || isPuttingAway);
   return (

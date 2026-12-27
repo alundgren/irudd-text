@@ -9,8 +9,6 @@ import {
   type DropTarget,
 } from "../apps/desktop/src/renderer/sheets/drop-targets.ts";
 import { Pinch } from "../apps/desktop/src/renderer/sheets/pinch.ts";
-import { SwipeUp } from "../apps/desktop/src/renderer/sheets/swipe-up.ts";
-import type { WheelStep } from "../apps/desktop/src/renderer/sheets/wheel-steps.ts";
 
 const uriOf = (name: string): DocumentUri => `file:///${name}`;
 const [A, B, C] = [uriOf("a"), uriOf("b"), uriOf("c")];
@@ -109,57 +107,6 @@ describe("pulling a file up to the stash", () => {
 
     expect(edge.isReachedAt(60)).toBe(true);
     expect(edge.isReachedAt(70)).toBe(false);
-  });
-});
-
-describe("swiping a file up", () => {
-  const touchpad = (deltaY: number): WheelStep => ({
-    deltaMode: 0,
-    deltaX: 0,
-    deltaY,
-    wheelDeltaX: 0,
-    wheelDeltaY: -3 * deltaY,
-  });
-  const wheel = (steps: number): WheelStep => ({
-    deltaMode: 0,
-    deltaX: 0,
-    deltaY: 100 * steps,
-    wheelDeltaX: 0,
-    wheelDeltaY: -120 * steps,
-  });
-
-  function turnEvery(ms: number, ...steps: readonly WheelStep[]): readonly string[] {
-    const swipe = new SwipeUp();
-    return steps.map((step, index) => swipe.turn(step, 1_000 + index * ms));
-  }
-
-  it("puts it away once, however long the touchpad goes on by itself", () => {
-    const steps = turnEvery(16, ...Array.from({ length: 20 }, () => touchpad(25)));
-
-    expect(steps.filter((step) => step === "far enough")).toHaveLength(1);
-    expect(steps.at(-1)).toBe("after it");
-  });
-
-  it("follows a touchpad even through a step that looks like a mouse wheel's", () => {
-    const swipe = new SwipeUp();
-    swipe.turn(touchpad(35), 1_000);
-    swipe.turn({ ...touchpad(100), wheelDeltaY: -120 }, 1_016);
-
-    expect(swipe.pulled).toBe(135);
-  });
-
-  it("takes two steps up with a mouse wheel, and none down", () => {
-    expect(turnEvery(300, wheel(-1), wheel(-1))).toEqual(["pulled", "far enough"]);
-    expect(turnEvery(300, wheel(1), wheel(1), wheel(1))).toEqual(["pulled", "pulled", "pulled"]);
-  });
-
-  it("starts over when you stop halfway, and lets you take it back", () => {
-    expect(turnEvery(600, touchpad(100), touchpad(100))).toEqual(["pulled", "pulled"]);
-    expect(turnEvery(16, touchpad(140), touchpad(-140), touchpad(140))).toEqual([
-      "pulled",
-      "pulled",
-      "pulled",
-    ]);
   });
 });
 

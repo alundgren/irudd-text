@@ -56,8 +56,6 @@ over it all.
   each saying what it does: beside which file, or instead of which. Being over
   that part of the window is enough. The stash is along the top. _Why:_ one set
   of places to learn, without a long way to drag.
-- **One quick gesture for putting away, chosen in the settings.** Dragging works
-  with all of them. _Why:_ hands and devices differ.
 - **You see where it lands before you let go.** Every point means something, and
   a file that stays makes room while you aim. Dropping it on its old place,
   Escape or a right click leaves everything as it was. Dropping it on the file

@@ -907,7 +907,6 @@ describe("when the recovery database cannot be written", () => {
         textSize: 16,
         calmMotion: true,
         filesOpen: false,
-        stashGesture: "swipe_top_edge",
       });
       await authority.folders.open(root);
 
@@ -1144,7 +1143,6 @@ describe("when the recovery database cannot be written", () => {
         textSize: 15,
         calmMotion: false,
         filesOpen: true,
-        stashGesture: "swipe_top_edge",
       });
       expect(authority.getEditorState().recovery?.isProtected).toBe(false);
 
@@ -1163,7 +1161,6 @@ describe("when the recovery database cannot be written", () => {
         textSize: 16,
         calmMotion: false,
         filesOpen: true,
-        stashGesture: "swipe_top_edge",
       });
       expect(authority.getEditorState().recovery?.isProtected).toBe(false);
 
@@ -1175,7 +1172,6 @@ describe("when the recovery database cannot be written", () => {
         textSize: 17,
         calmMotion: false,
         filesOpen: true,
-        stashGesture: "swipe_top_edge",
       });
       expect(authority.getEditorState().recovery?.isProtected).toBe(true);
     });
@@ -1310,7 +1306,6 @@ describe("when the recovery database cannot be written", () => {
         textSize: 15,
         calmMotion: false,
         filesOpen: true,
-        stashGesture: "swipe_top_edge",
       });
       expect(authority.getEditorState().recovery?.isProtected).toBe(true);
     });
@@ -1391,7 +1386,6 @@ describe("when the recovery database cannot be written", () => {
         textSize: 15,
         calmMotion: false,
         filesOpen: true,
-        stashGesture: "swipe_top_edge",
       });
       expect(authority.getEditorState().recovery?.isProtected).toBe(true);
     });

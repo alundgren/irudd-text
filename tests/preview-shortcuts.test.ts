@@ -3,7 +3,6 @@ import type { BrowserWindow } from "electron";
 import { describe, expect, it } from "vite-plus/test";
 import type { MenuAction } from "../apps/desktop/src/ipc.contract.ts";
 import { runShortcutsPressedInPreviews } from "../apps/desktop/src/main/preview-shortcuts.ts";
-import { isMouseWheelStep } from "../apps/desktop/src/renderer/sheets/wheel-steps.ts";
 
 const MAIN_FRAME = { name: "shell" };
 const PREVIEW_FRAME = { name: "preview" };
@@ -58,16 +57,5 @@ describe("shortcuts while a preview has the keyboard", () => {
     expect(pressIn(PREVIEW_FRAME, "c")).toEqual(untouched);
     expect(pressIn(MAIN_FRAME, "p")).toEqual(untouched);
     expect(pressIn(MAIN_FRAME, "z")).toEqual(untouched);
-  });
-});
-
-describe("telling a mouse wheel from a touchpad", () => {
-  const wheel = { deltaMode: 0, deltaX: 0 };
-
-  it("knows one by the size of its steps", () => {
-    expect(isMouseWheelStep({ ...wheel, deltaY: 100, wheelDeltaY: -120 })).toBe(true);
-    expect(isMouseWheelStep({ ...wheel, deltaY: 200, wheelDeltaY: -240 })).toBe(true);
-    expect(isMouseWheelStep({ ...wheel, deltaY: 0, deltaX: 80, wheelDeltaX: -240 })).toBe(false);
-    expect(isMouseWheelStep({ ...wheel, deltaY: 0, deltaX: 91, wheelDeltaX: -109 })).toBe(false);
   });
 });

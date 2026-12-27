@@ -5,11 +5,10 @@ import path from "node:path";
 import type { ElectronApplication, Locator, Page } from "@playwright/test";
 import { it } from "vite-plus/test";
 import { READY_WINDOW_SELECTOR, launchHiddenDesktopApp } from "../tools/hidden-desktop-app.ts";
-import { moveMouse, resizeWindow, swipe, turnWheel, whenStill } from "../tools/window-signals.ts";
+import { moveMouse, resizeWindow, turnWheel, whenStill } from "../tools/window-signals.ts";
 
 const STEP_TIMEOUT_MS = 8_000;
 const MOST_REQUESTS_PER_FRAME = 4;
-const SWIPE_UP = -200;
 
 async function withFolderOpen(
   work: (page: Page, app: ElectronApplication) => Promise<void>,
@@ -122,12 +121,6 @@ async function moveOverBar(page: Page, part: "left" | "full" | "right"): Promise
   const box = (await page.locator(`.stash-bar [data-part="${part}"]`).boundingBox())!;
   const x = part === "full" ? box.x + 12 : box.x + box.width / 2;
   await moveMouse(page, x, box.y + box.height / 2, { steps: 6 });
-}
-
-async function swipeUpOver(page: Page, what: Locator): Promise<void> {
-  const box = (await what.boundingBox())!;
-  await page.mouse.move(box.x + 80, box.y + Math.min(20, box.height / 2));
-  await swipe(page, SWIPE_UP);
 }
 
 function middleOf(page: Page): Locator {
@@ -577,65 +570,6 @@ it.concurrent("puts a file away when you pull its top edge up, and lets go of it
     await expect.poll(() => inWindow(page)).toBe("");
     await openStash(page);
     await expect.poll(() => inStash(page)).toBe("other looking");
-  });
-});
-
-it.concurrent("puts a file away by the quick gesture chosen in the settings, and by no other", async ({
-  expect,
-}) => {
-  await withFolderOpen(async (page) => {
-    const choose = async (gesture: string): Promise<void> => {
-      await page.getByRole("button", { name: "Drawer" }).click();
-      await page.getByRole("tab", { name: "Settings" }).click();
-      await page.getByRole("radio", { name: gesture }).click();
-      await page.getByRole("button", { name: "Close the drawer" }).click();
-      await page.getByRole("dialog", { name: "Drawer" }).waitFor({ state: "hidden" });
-    };
-    const shareLooking = async (): Promise<Locator> => {
-      const looking = await openFromList(page, "looking.txt");
-      await looking.locator("header").click({ button: "right" });
-      await page.getByRole("menuitem", { name: "Show on the left" }).click();
-      await page.keyboard.press("Escape");
-      await expectStash(page, false);
-      return looking;
-    };
-    const staysHere = async (): Promise<void> => {
-      await whenStill(page);
-      await expect.poll(() => inWindow(page)).toBe("looking");
-    };
-    const isPutAway = async (): Promise<void> => {
-      await expectStash(page, false);
-      await expect.poll(() => inWindow(page)).toBe("");
-    };
-    const looking = await shareLooking();
-    const header = looking.locator("header");
-    const body = looking.locator(".text-host");
-
-    await swipeUpOver(page, body);
-    await header.dblclick({ position: { x: 80, y: 20 } });
-    await staysHere();
-    await swipeUpOver(page, header);
-    await isPutAway();
-
-    await openStash(page);
-    await looking.click();
-    await expectStash(page, false);
-    await choose("Double-click the top edge");
-    await swipeUpOver(page, header);
-    await staysHere();
-    await header.dblclick({ position: { x: 80, y: 20 } });
-    await isPutAway();
-
-    await openStash(page);
-    await looking.click();
-    await expectStash(page, false);
-    await choose(process.platform === "darwin" ? "Option and swipe" : "Alt and swipe");
-    await swipeUpOver(page, header);
-    await staysHere();
-    await page.keyboard.down("Alt");
-    await swipeUpOver(page, body);
-    await page.keyboard.up("Alt");
-    await isPutAway();
   });
 });
 
