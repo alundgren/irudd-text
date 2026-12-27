@@ -156,6 +156,18 @@ async function resolveSymlinkKind(entryPath: string): Promise<DirectoryEntryKind
   }
 }
 
+function toFolderError(folderPath: string, error: unknown): AuthorityError {
+  const { code } = toFileError(error);
+  const name = path.basename(folderPath) || folderPath;
+  return new AuthorityError({
+    code,
+    message:
+      code === "file_not_found"
+        ? `${name} could not be found. It may have been moved or deleted.`
+        : `${name} could not be opened. Check that it is a folder you can read.`,
+  });
+}
+
 export const inspectFolder = Effect.fnUntraced(function* (
   folderPath: string,
 ): Effect.fn.Return<InspectedFolder, AuthorityError> {
@@ -166,7 +178,10 @@ export const inspectFolder = Effect.fnUntraced(function* (
     });
   }
   const resolved = canonicalizeFilePath(folderPath);
-  const stats = yield* Effect.tryPromise({ try: () => fs.stat(resolved), catch: toFileError });
+  const stats = yield* Effect.tryPromise({
+    try: () => fs.stat(resolved),
+    catch: (error) => toFolderError(resolved, error),
+  });
   if (!stats.isDirectory()) {
     return yield* new AuthorityError({
       code: "invalid_target",

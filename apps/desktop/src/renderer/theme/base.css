@@ -1,5 +1,6 @@
 :root {
   --bar-height: 46px;
+  --guest-fold: 18px;
   color-scheme: light;
   --desk: #6c7f91;
   --desk-deep: #4f6375;

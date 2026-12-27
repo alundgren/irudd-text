@@ -33,6 +33,10 @@ over it all.
   sorted, grouped or removed for you. _Why:_ you remember where you put things.
 - **A place per folder.** Each folder remembers its window and its stash. _Why:_
   you come back to what you were doing there.
+- **A file from outside the open folder is a guest.** It has a folded corner, its
+  name shows the full path on hover, and its menu opens its folder as you left
+  it. _Why:_ you see that it is not in the list, without giving up room beside
+  another file.
 
 ### Moving files
 

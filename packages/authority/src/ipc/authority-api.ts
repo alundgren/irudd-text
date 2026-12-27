@@ -254,6 +254,12 @@ const AUTHORITY_CALLS = {
     result: FolderRecordSchema,
     run: ({ folders }, { path }) => folders.open(path),
   }),
+  folderAround: defineCall({
+    params: BufferParamsSchema,
+    result: Schema.Struct({ path: Schema.String }),
+    safeToRepeat: true,
+    run: ({ folders }, { uri }) => folders.folderAround(uri),
+  }),
   readDirectory: defineCall({
     params: Schema.Struct({
       path: Schema.String,

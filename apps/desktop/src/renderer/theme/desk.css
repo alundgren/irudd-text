@@ -94,6 +94,38 @@
   border-radius: 0;
 }
 
+.sheet:not([data-close-up]) .paper:has(> .sheet-top > header > .guest-fold) {
+  border-top-left-radius: var(--guest-fold);
+  corner-top-left-shape: bevel;
+}
+
+.guest-fold {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--guest-fold);
+  height: var(--guest-fold);
+  border-bottom-right-radius: 3px;
+  background: var(--edge);
+  box-shadow: 1px 1px 2px rgb(45 35 20 / 0.45);
+}
+
+.desk[data-stash-open] .sheet[data-shown] .guest-fold {
+  background: linear-gradient(135deg, var(--bar) 50%, var(--edge) 50%);
+}
+
+.sheet[data-close-up] .guest-fold {
+  display: none;
+}
+
+.desk:not([data-stash-open]) .sheet:not([data-close-up]) .guest-fold ~ .sheet-folder {
+  display: none;
+}
+
+.desk .sheet:not([data-close-up]) header:has(> .guest-fold) {
+  padding-left: calc(var(--guest-fold) + 6px);
+}
+
 .sheet-edge {
   position: absolute;
   top: 0;
@@ -278,7 +310,11 @@
     font-size: 14px;
   }
 
-  .sheet header > :not(h2, .sheet-actions),
+  .sheet .guest-fold ~ h2 {
+    margin-left: 0;
+  }
+
+  .sheet header > :not(h2, .guest-fold, .sheet-actions),
   .sheet-actions > :not(.stash-key, .sheet-close) {
     display: none;
   }

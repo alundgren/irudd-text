@@ -64,6 +64,7 @@ export const MENU_ACTION_ACCELERATORS = {
 export const FORWARDED_AUTHORITY_METHODS = [
   "getEditorState",
   "openFolder",
+  "folderAround",
   "listFolderFiles",
   "createFile",
   "createFolder",

@@ -8,6 +8,7 @@ import {
 } from "@ui-sdk/react/menu";
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import { useArrangement, useDesk, useStage } from "../app/desk-context.ts";
+import { lastNameIn } from "../shared/file-names.ts";
 import { MOST_SHOWN, partOf } from "./arrangement.ts";
 
 export type SheetMenuAnchor = HTMLElement | { readonly x: number; readonly y: number };
@@ -20,10 +21,12 @@ export interface SheetMenuOpenRequest {
 
 export function SheetMenuPopup({
   uri,
+  folderAround,
   request,
   onClose,
 }: {
   readonly uri: DocumentUri;
+  readonly folderAround: string | undefined;
   readonly request: SheetMenuOpenRequest;
   readonly onClose: () => void;
 }): ReactNode {
@@ -40,6 +43,11 @@ export function SheetMenuPopup({
   );
   const [controller] = useState(() => createMenuController<SheetMenuOpenRequest>());
   const actions: Readonly<Record<string, () => void>> = {
+    folder: () => {
+      if (folderAround !== undefined) {
+        void desk.openFolderAround(uri, folderAround);
+      }
+    },
     away: () => desk.putAway(uri),
     full: () => desk.fillWindow(uri),
     left: () => desk.showAt(uri, "left"),
@@ -74,6 +82,15 @@ export function SheetMenuPopup({
       onAction={(action) => actions[action]?.()}
     >
       <MenuContent className="menu" sideOffset={0}>
+        {folderAround !== undefined && (
+          <>
+            <MenuItem
+              value="folder"
+              className="menu-folder"
+            >{`Open ${lastNameIn(folderAround)}`}</MenuItem>
+            <MenuSeparator />
+          </>
+        )}
         <MenuItem value="full" disabled={partAlready === "full"}>
           Fill the window
         </MenuItem>

@@ -19,7 +19,16 @@ import {
 import { FindBar } from "../find/FindBar.tsx";
 import { Notes } from "../glass/Notes.tsx";
 import { usePreviewUrl } from "../preview/use-preview-url.ts";
-import { fileNameOf, folderPathOf, hasNoText, previewKindOf } from "../shared/file-names.ts";
+import {
+  fileNameOf,
+  filePathOf,
+  folderPathOf,
+  hasNoText,
+  isGuest,
+  parentPathOf,
+  pathFromHome,
+  previewKindOf,
+} from "../shared/file-names.ts";
 import { Icon } from "../shared/Icon.tsx";
 import { IconButton } from "../shared/IconButton.tsx";
 import { shortcutText } from "../shared/shortcut-text.ts";
@@ -46,6 +55,40 @@ function useFileStatus(uri: DocumentUri): {
   };
 }
 
+function useIsGuest(uri: DocumentUri): boolean {
+  return useDeskState(({ folder }) => isGuest(uri, folder?.rootUri));
+}
+
+function useGuestPath(uri: DocumentUri): string | undefined {
+  const homePath = useDeskState((state) => state.homePath);
+  return useIsGuest(uri) ? pathFromHome(filePathOf(uri), homePath) : undefined;
+}
+
+function useFolderAround(uri: DocumentUri): string | undefined {
+  const { bridge } = useDesk();
+  const isFromElsewhere = useIsGuest(uri);
+  const [found, setFound] = useState<{ readonly uri: DocumentUri; readonly path: string }>();
+  useEffect(() => {
+    let isWanted = isFromElsewhere;
+    if (isWanted) {
+      void bridge.folderAround({ uri }).then(
+        ({ path }) => isWanted && setFound({ uri, path }),
+        () => undefined,
+      );
+    }
+    return () => {
+      isWanted = false;
+    };
+  }, [bridge, isFromElsewhere, uri]);
+  return isFromElsewhere && found?.uri === uri ? found.path : undefined;
+}
+
+function GuestFold({ path }: { readonly path: string | undefined }): ReactNode {
+  return path === undefined ? null : (
+    <span className="guest-fold" role="img" aria-label="From another folder" title={path} />
+  );
+}
+
 function SheetHeader({
   sheet,
   isLive,
@@ -57,13 +100,17 @@ function SheetHeader({
   const { uri, view } = sheet;
   const name = fileNameOf(uri);
   const rootUri = useDeskState((state) => state.folder?.rootUri);
+  const guestPath = useGuestPath(uri);
   const { isUnsaved, isReadOnly } = useFileStatus(uri);
   const canPreview = isLive && previewKindOf(uri) !== undefined && !hasNoText(uri);
   return (
     <header data-sheet-handle>
-      <h2 title={name}>{name}</h2>
+      <GuestFold path={guestPath} />
+      <h2 title={guestPath ?? name}>{name}</h2>
       {!uri.startsWith("untitled:") && (
-        <span className="sheet-folder">{folderPathOf(uri, rootUri)}</span>
+        <span className="sheet-folder">
+          {guestPath === undefined ? folderPathOf(uri, rootUri) : parentPathOf(guestPath)}
+        </span>
       )}
       {isReadOnly && <span className="sheet-state">Can't be edited</span>}
       {isUnsaved && <em className="sheet-state">Unsaved</em>}
@@ -101,6 +148,7 @@ function SheetMenu({
   readonly children: ReactNode;
 }): ReactNode {
   const [openRequest, setOpenRequest] = useState<SheetMenuOpenRequest>();
+  const folderAround = useFolderAround(sheet.uri);
   const onContextMenu = (event: MouseEvent<HTMLDivElement>): void => {
     event.preventDefault();
     const pointer = (event.nativeEvent as Partial<PointerEvent>).pointerType;
@@ -121,6 +169,7 @@ function SheetMenu({
       {openRequest !== undefined && (
         <LazySheetMenuPopup.Component
           uri={sheet.uri}
+          folderAround={folderAround}
           request={openRequest}
           onClose={() => setOpenRequest(undefined)}
         />

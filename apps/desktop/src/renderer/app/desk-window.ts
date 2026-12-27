@@ -192,6 +192,7 @@ export class DeskWindow {
   private isSwitchingFolder = false;
   private lastFolderSwitch: Promise<void> = Promise.resolve();
   private wantedFolderId: string | undefined;
+  private guestToFollow: DocumentUri | undefined;
   private restoresUnderWay = 0;
   private askedWhileRestoring:
     | { readonly uri: DocumentUri; readonly target: JumpTarget }
@@ -408,6 +409,15 @@ export class DeskWindow {
   async openFolderDialog(): Promise<void> {
     await this.attempt(() => this.bridge.openFolderDialog());
     await this.lastFolderSwitch;
+  }
+
+  async openFolderAround(uri: DocumentUri, folderPath: string): Promise<void> {
+    this.guestToFollow = uri;
+    await this.attempt(() => this.bridge.openFolder({ path: folderPath }));
+    await this.lastFolderSwitch;
+    if (this.guestToFollow === uri) {
+      this.guestToFollow = undefined;
+    }
   }
 
   async listFolderFiles(): Promise<void> {
@@ -1256,6 +1266,7 @@ export class DeskWindow {
 
   private async showFolder(folder: PersistedFolderRecord, isFirstFolder: boolean): Promise<void> {
     const left = this.arrangement.get().sheets.map((sheet) => sheet.uri);
+    const firstVisit = this.guestAloneIn(folder);
     const fileTreeLoaded = this.state.get().settings.filesOpen
       ? LazyFileTree.preload().catch(() => undefined)
       : undefined;
@@ -1267,12 +1278,27 @@ export class DeskWindow {
     this.tree.openFolder(folder);
     this.glass.replaceDrafts(saved?.drafts ?? []);
     const unnamed = isFirstFolder ? left.filter((uri) => uri.startsWith("untitled:")) : [];
-    await this.restoreArrangement(saved, undefined, unnamed);
+    await this.restoreArrangement(saved ?? firstVisit, undefined, unnamed);
     for (const uri of left) {
       if (!sheetAt(this.arrangement.get(), uri)) {
         this.letGoOf(uri);
       }
     }
+  }
+
+  private guestAloneIn({ folderId, rootUri }: PersistedFolderRecord): SavedArrangement | null {
+    const uri = this.guestToFollow;
+    const sheet = uri === undefined ? undefined : sheetAt(this.arrangement.get(), uri);
+    return sheet && isInFolder(sheet.uri, rootUri)
+      ? {
+          folderId,
+          sheets: [{ ...sheet, stashed: false }],
+          shown: [sheet.uri],
+          share: 0.5,
+          activeUri: sheet.uri,
+          drafts: [],
+        }
+      : null;
   }
 
   private showSheet(uri: DocumentUri, view: SheetView = firstViewOf(uri)): void {
