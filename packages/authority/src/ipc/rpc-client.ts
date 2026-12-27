@@ -52,11 +52,12 @@ function toCallError(payload: unknown): Error {
 interface PendingCall {
   readonly resolve: (value: unknown) => void;
   readonly reject: (error: Error) => void;
-  readonly timer: ReturnType<typeof setTimeout>;
+  readonly timer: ReturnType<typeof setTimeout> | undefined;
 }
 
 export interface AuthorityCallOptions {
   readonly signal?: AbortSignal | undefined;
+  readonly waitsForPerson?: boolean | undefined;
 }
 
 export interface AuthorityClientOptions {
@@ -131,11 +132,11 @@ export class AuthorityIpcClient {
     const decodeResult = decoderFor(method);
     const hadExistingConnection = this.socket !== undefined && !this.socket.destroyed;
     try {
-      return decodeResult(await this.sendRequest(method, params, options?.signal));
+      return decodeResult(await this.sendRequest(method, params, options));
     } catch (error) {
       if (hadExistingConnection && safeToRepeat && error instanceof AuthorityUnavailableError) {
         this.resetSocket();
-        return decodeResult(await this.sendRequest(method, params, options?.signal));
+        return decodeResult(await this.sendRequest(method, params, options));
       }
       throw error;
     }
@@ -144,8 +145,9 @@ export class AuthorityIpcClient {
   private async sendRequest(
     method: AuthorityMethod,
     params: unknown,
-    signal: AbortSignal | undefined,
+    options: AuthorityCallOptions | undefined,
   ): Promise<unknown> {
+    const signal = options?.signal;
     if (signal?.aborted) {
       throw requestCancelled();
     }
@@ -174,9 +176,11 @@ export class AuthorityIpcClient {
     const cancel = (): void => abandon(requestCancelled());
     signal?.addEventListener("abort", cancel, { once: true });
     return new Promise<unknown>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        abandon(new Error(`Authority RPC request timed out: ${method}`));
-      }, REQUEST_TIMEOUT_MS);
+      const timer = options?.waitsForPerson
+        ? undefined
+        : setTimeout(() => {
+            abandon(new Error(`Authority RPC request timed out: ${method}`));
+          }, REQUEST_TIMEOUT_MS);
       this.pending.set(id, { resolve, reject, timer });
       socket.write(`${JSON.stringify({ kind: "request", id, method, params })}\n`);
     }).finally(() => {

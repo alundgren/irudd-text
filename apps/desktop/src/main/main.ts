@@ -73,6 +73,7 @@ let appUpdates: AppUpdates | undefined;
 let quitting = false;
 const runningAuthority = Promise.withResolvers<RunningAuthority>();
 let filesToStartWith: string[] | undefined = [...LAUNCH_DATA.filePaths];
+const filesFromFinder: string[] = [];
 let filesForNextStart: readonly string[] | undefined;
 
 function sendToRenderer<EventName extends MainShellEventName>(
@@ -262,7 +263,10 @@ function openFromFinder(filePath: string): void {
   if (filesToStartWith && !quitting) {
     filesToStartWith.push(filePath);
   } else {
-    openWhileRunning([filePath]);
+    if (filesFromFinder.length === 0) {
+      setImmediate(() => openWhileRunning(filesFromFinder.splice(0)));
+    }
+    filesFromFinder.push(filePath);
   }
 }
 

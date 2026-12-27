@@ -19,12 +19,14 @@ import {
   MAC_BUNDLE_NAME,
   MCP_LAUNCHER_NAME,
   activateBuild,
+  installationBuildDirectory,
   pointToBuild,
   pruneBuilds,
   readInstallation,
   readInstallationLink,
   validateBuild,
 } from "../apps/desktop/src/main/installation/installation-files.ts";
+import { findIdentity } from "../apps/desktop/src/main/installation/signing-identity.ts";
 import { runInstallationCommand } from "../apps/desktop/src/main/installation/installation-process.ts";
 import {
   macBundleExecutablePath,
@@ -182,6 +184,28 @@ describe("installation files", () => {
       await expect(lstat(buildOld)).rejects.toMatchObject({ code: "ENOENT" });
     },
   );
+
+  it("finds a signing certificate by name or fingerprint and refuses to guess", () => {
+    const [first, second] = ["1".repeat(40), "AB".repeat(20)];
+    const list = [
+      `  1) ${first} "Mine" (CSSMERR_TP_NOT_TRUSTED)`,
+      `  2) ${second} "Twice"`,
+      `  3) ${"C".repeat(40)} "Twice"`,
+      `  1) ${first} "Mine"`,
+    ].join("\n");
+    expect(findIdentity(list, "Mine")).toBe(first);
+    expect(findIdentity(list, second.toLowerCase())).toBe(second);
+    expect(() => findIdentity(list, "Twice")).toThrow("fingerprint");
+    expect(() => findIdentity(list, "Other")).toThrow("No code signing certificate");
+  });
+
+  it("keeps a signed build apart from an unsigned one of the same commit", () => {
+    const unsigned = { root: "/r", vp: "/vp", commit: COMMIT_A };
+    const signed = installationBuildDirectory({ ...unsigned, signingIdentity: "AB".repeat(20) });
+    expect(installationBuildDirectory(unsigned)).toBe(path.join("/r", "builds", COMMIT_A));
+    expect(path.basename(signed)).toBe(`${COMMIT_A}-${"AB".repeat(20)}`);
+    expect(() => validateBuild("/r", signed)).not.toThrow();
+  });
 
   it.skipIf(process.platform === "win32")(
     "refuses to overwrite an unmanaged application bundle",

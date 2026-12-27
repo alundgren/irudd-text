@@ -34,7 +34,7 @@ import {
 import { AuthorityError, toFileError } from "../authority-error.ts";
 import { readChatDetails, sendToChat } from "../chats/t3-command.ts";
 import { DiskWatcher } from "../fs/disk-watcher.ts";
-import { waitForMacFolderPermission } from "../fs/folder-permission.ts";
+import { macFolderPermission } from "../fs/folder-permission.ts";
 import {
   createFileOnDisk,
   createFolderOnDisk,
@@ -1266,12 +1266,8 @@ export class AuthorityService {
     return this.pendingRecoverySync.size === 0 && this.desk.flushUnsaved();
   }
 
-  private waitUntilWatchingCannotBlock(filePath: string): Effect.Effect<void> {
-    return this.watchesDisk
-      ? Effect.promise(() =>
-          waitForMacFolderPermission(path.dirname(filePath)).catch(() => undefined),
-        )
-      : Effect.void;
+  private waitUntilWatchingCannotBlock(filePath: string): Effect.Effect<void, AuthorityError> {
+    return this.watchesDisk ? macFolderPermission(path.dirname(filePath)) : Effect.void;
   }
 
   private startWatchingFile(uri: DocumentUri, filePath: string): void {

@@ -53,4 +53,22 @@ describe.runIf(process.platform === "darwin")("folders macOS asks about", () => 
     await opening;
     expect(watched).toEqual([root, askedFolder]);
   });
+
+  it("says that the folder is not allowed when the person refuses", async () => {
+    const root = await fsPromises.mkdtemp(path.join(os.tmpdir(), "irudd-refused-"));
+    onTestFinished(() => fsPromises.rm(root, { recursive: true, force: true }));
+    const file = path.join(root, "a.txt");
+    await fsPromises.writeFile(file, "a");
+    const { opendir } = fsPromises;
+    fsPromises.opendir = () =>
+      Promise.reject(Object.assign(new Error("not permitted"), { code: "EPERM" }));
+    syncBuiltinESMExports();
+    onTestFinished(() => {
+      fsPromises.opendir = opendir;
+      syncBuiltinESMExports();
+    });
+    const authority = new AuthorityService({ stateDir: path.join(root, "state") });
+    onTestFinished(() => authority.close());
+    await expect(authority.openFile(file)).rejects.toMatchObject({ code: "folder_not_allowed" });
+  });
 });

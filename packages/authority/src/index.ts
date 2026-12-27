@@ -26,7 +26,6 @@ export {
 } from "./fs/directory-reader.ts";
 export { DirectoryWatcher } from "./fs/directory-watcher.ts";
 export { DiskWatcher } from "./fs/disk-watcher.ts";
-export { waitForMacFolderPermission } from "./fs/folder-permission.ts";
 export {
   nodeDiskFiles,
   readDiskFile,

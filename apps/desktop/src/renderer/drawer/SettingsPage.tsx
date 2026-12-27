@@ -81,7 +81,7 @@ const DEFAULT_FILES_WORDS = IS_MAC
       whatHappens:
         "macOS asks about Markdown, text and HTML files in turn. Pick irudd-text for each one you want it to open.",
       failure:
-        "macOS did not change the app for your files. Select a file in Finder, press ⌘I and pick irudd-text under Open with.",
+        "Not every file type was changed. Select a file in Finder, press ⌘I, pick irudd-text under Open with and press Change All.",
     }
   : {
       whatHappens:

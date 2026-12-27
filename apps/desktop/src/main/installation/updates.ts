@@ -11,6 +11,7 @@ import {
   type Installation,
 } from "./installation-files.ts";
 import { runInstallationCommand, windowsPowerShell } from "./installation-process.ts";
+import { AD_HOC_IDENTITY } from "./signing-identity.ts";
 import { relaunchTargetForApplication, type RelaunchTarget } from "./relaunch.ts";
 
 const REMOTE_CHECK_TIMEOUT_MS = 30_000;
@@ -169,6 +170,7 @@ export class AppUpdates {
         env: {
           IRUDD_TEXT_INSTALL_ROOT: installation.root,
           IRUDD_TEXT_VP: installation.vp,
+          IRUDD_TEXT_SIGNING_IDENTITY: installation.signingIdentity ?? AD_HOC_IDENTITY,
         },
         signal: AbortSignal.any([signal, AbortSignal.timeout(BUILD_TIMEOUT_MS)]),
         onOutput: (output) => this.change({ output }),
@@ -181,6 +183,7 @@ export class AppUpdates {
     const metadata = await readInstallation(installationAppDirectory(build, installation.platform));
     if (
       metadata.commit !== commit ||
+      metadata.signingIdentity !== installation.signingIdentity ||
       !sameInstallationPath(metadata.root, installation.root) ||
       metadata.platform !== installation.platform
     ) {

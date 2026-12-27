@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 import path from "node:path";
-import { waitForMacFolderPermission, type AuthorityIpcClient } from "@irudd-text/authority";
+import type { AuthorityIpcClient } from "@irudd-text/authority";
 import * as Schema from "effect/Schema";
 
 const AbsolutePathSchema = Schema.String.check(
@@ -32,7 +32,7 @@ function problemWith(filePath: string, error: unknown, isTooLate: boolean): stri
   if (code === "ENOENT") {
     return `${name} could not be found. It may have been moved or deleted.`;
   }
-  return code === "EPERM" && process.platform === "darwin"
+  return code === "folder_not_allowed"
     ? `${name} could not be opened because irudd-text may not use its folder. Allow the folder in System Settings → Privacy & Security → Files & Folders.`
     : `${name} could not be opened. Check that it is a file you can read.`;
 }
@@ -57,7 +57,6 @@ function beforeAbort<Result>(
 
 async function requireReachable(filePath: string): Promise<void> {
   await stat(filePath);
-  await waitForMacFolderPermission(path.dirname(filePath));
 }
 
 export async function openLaunchedFiles(
@@ -71,7 +70,14 @@ export async function openLaunchedFiles(
     try {
       signal?.throwIfAborted();
       await beforeAbort(requireReachable(filePath), signal);
-      await beforeAbort(client.call("openFile", { path: filePath, activate: false }), signal);
+      await beforeAbort(
+        client.call(
+          "openFile",
+          { path: filePath, activate: false },
+          { waitsForPerson: signal === undefined },
+        ),
+        signal,
+      );
       await client.call("openFile", { path: filePath });
     } catch (error) {
       problems.push(problemWith(filePath, error, signal?.aborted === true));

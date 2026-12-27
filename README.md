@@ -31,6 +31,28 @@ To make it the default, go to Drawer → Settings and press **Choose file types*
 macOS then asks about each file type. Before macOS 27, select a file in Finder,
 press ⌘I, pick `irudd-text` under **Open with** and press **Change All**.
 
+### Keep folder access after updates
+
+macOS asks before `irudd-text` may use Desktop, Documents or Downloads. It asks
+again after every update unless the app is signed with the same certificate each
+time. Create one once:
+
+1. Open **Keychain Access** and choose **Keychain Access → Certificate Assistant →
+   Create a Certificate…**.
+2. Name it `irudd-text Local Signing`. Choose **Self Signed Root** and **Code
+   Signing**.
+3. Run the installer with that name:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/alundgren/irudd-text/main/install.sh |
+  IRUDD_TEXT_SIGNING_IDENTITY='irudd-text Local Signing' bash
+```
+
+Later updates use the same certificate. Any other code signing certificate in
+your keychain works too, by name or fingerprint. If macOS asks whether
+`codesign` may use the key, choose **Always Allow**. To stop signing, run the
+installer with `IRUDD_TEXT_SIGNING_IDENTITY=-`.
+
 ## Install on Windows 11 x64
 
 Install Git for Windows, then run this in native PowerShell:

@@ -13,7 +13,7 @@ import {
   type ReadDirectoryResult,
 } from "../fs/directory-reader.ts";
 import { DirectoryWatcher } from "../fs/directory-watcher.ts";
-import { waitForMacFolderPermission } from "../fs/folder-permission.ts";
+import { macFolderPermission } from "../fs/folder-permission.ts";
 import { listFolderFiles } from "../fs/folder-files.ts";
 import { canonicalizeFilePath, comparablePath, documentUriToFilePath } from "../fs/uri.ts";
 import type { FolderFiles, PersistedFolderRecord } from "../ipc/authority-api.ts";
@@ -130,7 +130,7 @@ export class Folders {
     return this.options.work.run(
       inspectFolder(directoryPath).pipe(
         Effect.tap(({ rootPath: folderPath }) =>
-          Effect.promise(() => waitForMacFolderPermission(folderPath).catch(() => undefined)),
+          this.watcher ? macFolderPermission(folderPath) : Effect.void,
         ),
         Effect.map((inspected) => {
           this.startWatchingDirectory(inspected, rootPath);

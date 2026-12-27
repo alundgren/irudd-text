@@ -10,6 +10,7 @@ import {
   MAC_BUNDLE_NAME,
   MCP_LAUNCHER_NAME,
 } from "../apps/desktop/src/main/installation/installation-files.ts";
+import { AD_HOC_IDENTITY } from "../apps/desktop/src/main/installation/signing-identity.ts";
 import { MAC_DEFAULT_FILES_TOOL } from "../apps/desktop/src/main/mac-default-files.ts";
 import { MAC_INFO } from "./mac-info.ts";
 import { packageMacDefaultFiles } from "./package-mac-default-files.ts";
@@ -18,6 +19,8 @@ import { packageWindowsLaunchers } from "./package-windows-launcher.ts";
 const SMOKE_TIMEOUT_MS = 30_000;
 const EXECUTABLE_MODE = 0o755;
 const APP_BUNDLE_ID = "alundgren.irudd-text";
+const SIGNING_IDENTITY = process.env["IRUDD_TEXT_SIGNING_IDENTITY"] || AD_HOC_IDENTITY;
+const SIGNER = SIGNING_IDENTITY === AD_HOC_IDENTITY ? {} : { signingIdentity: SIGNING_IDENTITY };
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 const DESKTOP_ROOT = path.join(REPO_ROOT, "apps/desktop");
 const require = createRequire(import.meta.url);
@@ -160,6 +163,7 @@ async function main(): Promise<void> {
           vp,
           commit,
           ...(isWindows ? { platform: "win32" } : {}),
+          ...SIGNER,
         },
       }),
     );
@@ -183,7 +187,7 @@ async function main(): Promise<void> {
       osxSign: isWindows
         ? undefined
         : {
-            identity: "-",
+            identity: SIGNING_IDENTITY,
             identityValidation: false,
             continueOnError: false,
             optionsForFile: () => ({ hardenedRuntime: false, timestamp: "none" }),

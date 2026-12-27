@@ -7,6 +7,7 @@ export const AuthorityErrorCodeSchema = Schema.Literals([
   "chat_unreachable",
   "file_not_found",
   "file_access_failed",
+  "folder_not_allowed",
   "invalid_cursor",
   "invalid_search",
   "invalid_target",

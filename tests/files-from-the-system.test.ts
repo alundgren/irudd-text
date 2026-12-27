@@ -20,6 +20,7 @@ import { READY_WINDOW_SELECTOR, launchHiddenDesktopApp } from "../tools/hidden-d
 import { packageWindowsLaunchers } from "../tools/package-windows-launcher.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
+const MAC_ANSWER = "answer.txt";
 const IS_MAC = process.platform === "darwin";
 const exec = promisify(execFile);
 
@@ -36,6 +37,7 @@ interface FilesAtStart {
 
 async function launch({ filePaths = [], macAsksFirst = false }: FilesAtStart = {}): Promise<{
   readonly app: ElectronApplication;
+  readonly folder: string;
   readonly page: Page;
 }> {
   const folder = await makeTempDir();
@@ -49,7 +51,7 @@ async function launch({ filePaths = [], macAsksFirst = false }: FilesAtStart = {
   onTestFinished(() => app.close());
   const page = await app.firstWindow();
   await page.waitForSelector(READY_WINDOW_SELECTOR);
-  return { app, page };
+  return { app, folder, page };
 }
 
 async function writeFinderScript(
@@ -58,6 +60,24 @@ async function writeFinderScript(
   macAsksFirst: boolean,
 ): Promise<string> {
   const script = path.join(folder, "finder.cjs");
+  const authorityScript = path.join(folder, "asked-authority.cjs");
+  await fs.writeFile(
+    authorityScript,
+    `const fs = require("node:fs/promises");
+const { opendir } = fs;
+fs.opendir = async (...args) => {
+  for (;;) {
+    const answer = await fs.readFile(${JSON.stringify(path.join(folder, MAC_ANSWER))}, "utf8").catch(() => "");
+    if (answer === "yes") return opendir(...args);
+    if (answer === "no") throw Object.assign(new Error("not permitted"), { code: "EPERM" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+};
+require("node:module").syncBuiltinESMExports();
+const [entry] = process.argv.splice(2, 1);
+import(require("node:url").pathToFileURL(entry).href);
+`,
+  );
   await fs.writeFile(
     script,
     `const { app } = require("electron");
@@ -71,23 +91,20 @@ app.on("newListener", (name) => {
   });
 });
 if (${macAsksFirst}) {
-  const { opendir } = fs;
-  const answer = new Promise((resolve) => { globalThis.answerMac = resolve; });
-  fs.opendir = async (...args) => {
-    if (await answer) return opendir(...args);
-    throw Object.assign(new Error("not permitted"), { code: "EPERM" });
-  };
-  require("node:module").syncBuiltinESMExports();
+  const { utilityProcess } = require("electron");
+  const fork = utilityProcess.fork.bind(utilityProcess);
+  utilityProcess.fork = (entry, args, options) =>
+    fork(${JSON.stringify(authorityScript)}, [entry, ...args], options);
 }
 `,
   );
   return script;
 }
 
-function answerMac(app: ElectronApplication, isAllowed: boolean): Promise<void> {
-  return app.evaluate((_electron, allowed) => {
-    (globalThis as unknown as { answerMac: (allowed: boolean) => void }).answerMac(allowed);
-  }, isAllowed);
+async function answerMac(folder: string, answer: "yes" | "no"): Promise<void> {
+  const written = path.join(folder, "being-written");
+  await fs.writeFile(written, answer);
+  await fs.rename(written, path.join(folder, MAC_ANSWER));
 }
 
 function openWhileRunning(app: ElectronApplication, filePath: string): Promise<boolean> {
@@ -175,22 +192,40 @@ describe("files the system asks the app to open", () => {
     await page.getByText("also gone.md could not be found.").waitFor();
   });
 
+  it.runIf(IS_MAC)("shows the last of several files and names every one that is gone", async () => {
+    const folder = await makeTempDir();
+    const names = ["one.txt", "two.txt", "three.txt"];
+    await Promise.all(names.map((name) => fs.writeFile(path.join(folder, name), name)));
+    const { app, page } = await launch();
+    await app.evaluate(
+      ({ app: electronApp }, filePaths) => {
+        for (const filePath of filePaths) {
+          electronApp.emit("open-file", { preventDefault: () => undefined }, filePath);
+        }
+      },
+      ["gone.md", ...names, "lost.md"].map((name) => path.join(folder, name)),
+    );
+    await page.getByText("gone.md could not be found.").waitFor();
+    await page.getByText("lost.md could not be found.").waitFor();
+    await page.getByRole("region", { name: "three.txt", exact: true }).waitFor();
+  });
+
   it.runIf(IS_MAC)("shows the window while macOS asks, and the file after the answer", async () => {
     const file = path.join(await makeTempDir(), "asked about.txt");
     await fs.writeFile(file, "yes\n");
-    const { app, page } = await launch({ filePaths: [file], macAsksFirst: true });
+    const { folder, page } = await launch({ filePaths: [file], macAsksFirst: true });
     const sheet = page.getByRole("region", { name: "asked about.txt", exact: true });
     expect(await sheet.count()).toBe(0);
     expect(await page.getByText("took too long").count()).toBe(0);
-    await answerMac(app, true);
+    await answerMac(folder, "yes");
     await sheet.waitFor();
   });
 
   it.runIf(IS_MAC)("says where to allow a folder the user kept closed", async () => {
     const file = path.join(await makeTempDir(), "kept out.txt");
     await fs.writeFile(file, "no\n");
-    const { app, page } = await launch({ filePaths: [file], macAsksFirst: true });
-    await answerMac(app, false);
+    const { folder, page } = await launch({ filePaths: [file], macAsksFirst: true });
+    await answerMac(folder, "no");
     await page.getByText("kept out.txt could not be opened").waitFor();
     await page.getByText("Privacy & Security → Files & Folders").waitFor();
   });
@@ -292,7 +327,7 @@ describe("files the system asks the app to open", () => {
       );
       await page.keyboard.press("ControlOrMeta+,");
       const choose = page.getByRole("button", { name: "Choose file types" });
-      const failure = page.getByText("macOS did not change the app for your files.");
+      const failure = page.getByText("Not every file type was changed.");
       const nothingLeft = page.getByText("irudd-text already opens Markdown, text and HTML files.");
       await choose.click();
       await failure.waitFor();
