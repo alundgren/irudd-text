@@ -185,17 +185,6 @@ export class KnownAgents {
     this.check(agent);
   }
 
-  invite(agentId: string): void {
-    const agent = this.latestFirst.find((known) => known.agentId === agentId);
-    if (!agent || agent.isSubagent || agent.visitedInRoom) {
-      return;
-    }
-    agent.visitedInRoom = true;
-    this.latestFirst = [agent, ...this.latestFirst.filter((known) => known !== agent)];
-    this.changed();
-    this.check(agent);
-  }
-
   disconnect(actorId: string): void {
     const agent = this.withConnection(actorId);
     if (!agent) {

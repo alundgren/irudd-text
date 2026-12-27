@@ -311,21 +311,6 @@ describe("sending marks to an agent", () => {
     expect(await currentQuestions()).toEqual([]);
   }, 20_000);
 
-  it("sends an answered question again, and leaves it answered when that fails", async () => {
-    const { questionId } = await ask([await boxAround("beta")]);
-    await callTool(mcp, "marks_answer", { questionId, answers: [{ text: "done" }] });
-    await t3.failWith("Closed");
-    await expect(human.call("askAgain", { questionId, agentId: AGENT_ID })).rejects.toThrow(
-      "Closed",
-    );
-    expect((await currentQuestions())[0]?.status).toBe("answered");
-
-    await t3.failWith(undefined);
-    await human.call("askAgain", { questionId, agentId: AGENT_ID });
-    expect((await currentQuestions())[0]?.status).toBe("waiting");
-    expect((await t3.messages()).map(questionIdIn)).toEqual([questionId, questionId]);
-  });
-
   it("knows an agent outside T3 Code by name, and does not offer it marks", async () => {
     const other = await connectAgent(endpoint, "Terminal Agent", undefined, root);
     await expect

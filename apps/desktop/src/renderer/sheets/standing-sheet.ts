@@ -102,6 +102,23 @@ export class StandingSheet {
     this.now = now && { ...now, left: now.left + across, top: now.top + down };
   }
 
+  carry(before: Stance, after: Stance): void {
+    const { now } = this;
+    if (now?.zoom !== 1 || this.compact) {
+      return;
+    }
+    this.now = {
+      ...now,
+      left: now.left + after.left - before.left,
+      top: now.top + after.top - before.top,
+      height: now.height + after.height - before.height,
+      whole: now.whole + after.whole - before.whole,
+      paper: now.paper + after.paper - before.paper,
+      notes: now.notes + after.notes - before.notes,
+    };
+    this.heightInPlace = after.height;
+  }
+
   jumpTo(goal: Stance): void {
     this.now = goal;
     this.heightInPlace = goal.height;

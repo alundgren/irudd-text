@@ -25,6 +25,8 @@ at the same sheets.
   words about all of them, until you send them as one question. A message can
   also be only words, and its answer opens in a card of its own. _Why:_ agent
   turns are slow, so you go on reading and mark new things.
+- **The box names an agent only when there is a choice.** _Why:_ with one agent
+  there is nothing to decide.
 - **The box gives way.** The message box, and a card in its place, can be dragged
   off what they cover. They stay where you put them, inside the window, and a
   double-click sends them back. A few small dots at the top say that they move.
@@ -46,6 +48,8 @@ at the same sheets.
   reading something.
 - **Old answers stay readable,** also when no chat can be reached. _Why:_ they
   are yours now.
+- **An answer to only words is gone once you close its card.** Until the agent is
+  done, closing only hides it. _Why:_ it has no place in a file to stay at.
 
 ### Agents in the window
 

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { AgentPresence, KnownAgent, Question } from "@irudd-text/authority";
 import {
-  askAgainTargetOf,
   nameOfAgent,
   receiverOf,
   workingNoticeOf,
@@ -86,18 +85,6 @@ describe("agent room selection and working notices", () => {
 
   it("does not silently fall back when a picked agent leaves", () => {
     expect(receiverOf([OTHER_RESIDENT], RESIDENT.agentId)).toBeUndefined();
-  });
-
-  it("names a different receiver for Ask again when the original is gone", () => {
-    expect(askAgainTargetOf([RESIDENT, OTHER_RESIDENT], RESIDENT.agentId)).toEqual({
-      agent: RESIDENT,
-      isDifferent: false,
-    });
-    expect(askAgainTargetOf([OTHER_RESIDENT], RESIDENT.agentId)).toEqual({
-      agent: OTHER_RESIDENT,
-      isDifferent: true,
-    });
-    expect(askAgainTargetOf([OTHER_RESIDENT, VISITOR], RESIDENT.agentId)).toBeUndefined();
   });
 
   it("shows the folder name for visitors", () => {

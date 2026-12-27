@@ -114,8 +114,12 @@ export function stepBack(desk: DeskWindow): boolean {
     return true;
   }
   const { closingUri, openReplyId } = desk.state.get();
-  if (closingUri !== undefined || openReplyId !== undefined) {
-    desk.state.patch({ closingUri: undefined, openReplyId: undefined });
+  if (closingUri !== undefined) {
+    desk.state.patch({ closingUri: undefined });
+    return true;
+  }
+  if (openReplyId !== undefined) {
+    desk.closeReply();
     return true;
   }
   if (desk.glass.state.get().tool !== "cursor") {

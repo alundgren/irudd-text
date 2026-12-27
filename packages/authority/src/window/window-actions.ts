@@ -30,13 +30,7 @@ export const WindowPictureOptionsSchema = Schema.Struct({
   maxWidth: Schema.optional(PictureMaxWidthSchema),
 });
 
-export const DrawerPageSchema = Schema.Literals([
-  "agent",
-  "unsaved",
-  "folders",
-  "settings",
-  "keys",
-]);
+export const DrawerPageSchema = Schema.Literals(["settings", "keys"]);
 
 export const FinderPageSchema = Schema.Literals(["files", "text"]);
 

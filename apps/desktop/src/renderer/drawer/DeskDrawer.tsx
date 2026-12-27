@@ -1,5 +1,4 @@
 import "../theme/drawer.css";
-import "../theme/reading-font.css";
 import {
   Dialog,
   DialogBackdrop,
@@ -13,16 +12,10 @@ import { useDesk, useDeskState } from "../app/desk-context.ts";
 import { useFocusAfterDialog } from "../app/focus-after-dialog.ts";
 import type { DrawerPage } from "@irudd-text/authority";
 import { Icon } from "../shared/Icon.tsx";
-import { AgentPage } from "./AgentPage.tsx";
-import { FoldersPage } from "./FoldersPage.tsx";
 import { KeysPage } from "./KeysPage.tsx";
 import { SettingsPage } from "./SettingsPage.tsx";
-import { UnsavedPage } from "./UnsavedPage.tsx";
 
 const PAGES: readonly (readonly [DrawerPage, string, () => ReactNode])[] = [
-  ["agent", "Agent", () => <AgentPage />],
-  ["unsaved", "Unsaved", () => <UnsavedPage />],
-  ["folders", "Folders", () => <FoldersPage />],
   ["settings", "Settings", () => <SettingsPage />],
   ["keys", "Keys", () => <KeysPage />],
 ];
@@ -44,11 +37,11 @@ export function Drawer(): ReactNode {
       <DialogContent className="drawer" finalFocus={focusAfter}>
         <DialogTitle className="unseen">Drawer</DialogTitle>
         <Tabs
-          value={page ?? "agent"}
+          value={page ?? "settings"}
           onValueChange={(next) => desk.state.patch({ drawerPage: next as DrawerPage })}
         >
           <div className="drawer-top">
-            <TabsList aria-label="Drawer" className="choice drawer-tabs">
+            <TabsList aria-label="Drawer" className="choice">
               {PAGES.map(([value, name]) => (
                 <TabsTab key={value} value={value}>
                   {name}

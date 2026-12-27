@@ -458,6 +458,98 @@ it.concurrent("scrolls the stash all the way for each turn of the wheel", async 
   });
 });
 
+it.concurrent("only moves the left edge of a file when the list beside it comes, goes or is dragged", async ({
+  expect,
+}) => {
+  await withFolderOpen(async (page) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await whenStill(page);
+    const edgesDuring = async (change: () => Promise<void>) => {
+      const watching = await page.evaluateHandle(() => {
+        const seen: { left: number; right: number; gap: number }[] = [];
+        const painted = new MessageChannel();
+        let isWatching = true;
+        painted.port1.onmessage = () => {
+          const sheet = document.querySelector("[data-sheet][data-shown]");
+          if (!sheet) {
+            return;
+          }
+          const { left, right } = sheet.getBoundingClientRect();
+          const list = document.querySelector("[data-file-list]")?.getBoundingClientRect();
+          seen.push({ left, right, gap: left - (list?.right ?? 0) });
+        };
+        const look = (): void => {
+          painted.port2.postMessage(undefined);
+          if (isWatching) {
+            requestAnimationFrame(look);
+          }
+        };
+        look();
+        return {
+          stop: () => {
+            isWatching = false;
+            painted.port1.close();
+            return seen;
+          },
+        };
+      });
+      await change();
+      await whenStill(page);
+      return watching.evaluate(({ stop }) => stop());
+    };
+    const files = page.getByRole("button", { name: "Files", exact: true });
+    const isSorted = (values: readonly number[]): boolean =>
+      values.every((value, index) => index === 0 || values[index - 1]! <= value);
+
+    const hiding = await edgesDuring(() => files.click());
+    expect(await page.locator("[data-file-list]").count()).toBe(0);
+    const showing = await edgesDuring(() => files.click());
+    const listEdge = (await page.locator(".files-edge").boundingBox())!;
+    const at = { x: listEdge.x + listEdge.width / 2, y: listEdge.y + 200 };
+    const dragging = await edgesDuring(async () => {
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      await moveMouse(page, at.x + 90, at.y, { steps: 9 });
+      await page.mouse.up();
+    });
+    const rightAfterPicking = await edgesDuring(async () => {
+      await openFromList(page, "other.txt");
+      await files.click();
+    });
+
+    const [{ right, gap }] = hiding as [(typeof hiding)[number]];
+    for (const edges of [hiding, showing, dragging, rightAfterPicking]) {
+      expect(new Set(edges.map((edge) => edge.right))).toEqual(new Set([right]));
+      expect(new Set(edges.map((edge) => edge.gap))).toEqual(new Set([gap]));
+      expect(new Set(edges.map((edge) => edge.left)).size).toBeGreaterThan(3);
+    }
+    expect(isSorted(hiding.map((edge) => -edge.left))).toBe(true);
+    expect(isSorted(showing.map((edge) => edge.left))).toBe(true);
+  });
+});
+
+it.concurrent("scrolls the stash from where it is seen after the file list goes", async ({
+  expect,
+}) => {
+  await withFolderOpen(async (page, app) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await putInStash(page, "looking.txt", "other.txt", "third.txt");
+    await resizeWindow(app, page, { width: 700, height: 360 });
+    const header = sheetIn(page, "third.txt").locator("header");
+    const desk = (await page.locator("[data-desk]").boundingBox())!;
+    await moveMouse(page, desk.x + desk.width / 2, desk.y + 80);
+    await turnWheel(page, 2_000);
+    await whenStill(page);
+    await page.getByRole("button", { name: "Files", exact: true }).click();
+    await whenStill(page);
+    const before = (await header.boundingBox())!;
+    await moveMouse(page, desk.x + desk.width / 2, desk.y + 90);
+    await turnWheel(page, -10);
+    await whenStill(page);
+    expect((await header.boundingBox())!.y - before.y).toBeCloseTo(10, 0);
+  });
+});
+
 it.concurrent("moves and shrinks a file in step when the stash opens", async ({ expect }) => {
   await withFolderOpen(async (page) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });

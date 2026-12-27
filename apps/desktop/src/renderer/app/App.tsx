@@ -123,7 +123,6 @@ function EmptyDesk(): ReactNode {
 
 export function App(): ReactNode {
   const isReady = useDeskState((state) => state.isReady);
-  const filesOpen = useDeskState((state) => state.settings.filesOpen);
   const isInCloseUp = useStage((stage) => stage.closeUp !== undefined);
   const calmMotion = useDeskState((state) => state.settings.calmMotion);
   useEffect(() => {
@@ -133,7 +132,7 @@ export function App(): ReactNode {
     <div className="window" data-ready={isReady || undefined}>
       <TopBar />
       <div className="desk-row" data-close-up={isInCloseUp || undefined}>
-        {filesOpen && <FilesPanel />}
+        <FilesPanel />
         <DeskView>
           <EmptyDesk />
           <Notices />

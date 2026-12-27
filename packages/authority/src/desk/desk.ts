@@ -177,22 +177,6 @@ export class Desk {
     return sent;
   }
 
-  async askAgain(questionId: string, agentId: string): Promise<void> {
-    const before = this.requireQuestion(questionId);
-    const { agentName: _before, ...question } = before;
-    this.claims.delete(questionId);
-    this.keep({ ...question, agentId, status: "waiting" });
-    try {
-      await this.sendToAgent(before, agentId);
-    } catch (error) {
-      const now = this.questions.get(questionId);
-      if (now?.status === "waiting") {
-        this.keep({ ...before, status: before.status === "looking" ? "waiting" : before.status });
-      }
-      throw error;
-    }
-  }
-
   private async sendToAgent(question: Question, agentId: string): Promise<void> {
     const receiver = this.agents.reachableChat(agentId);
     if (!receiver) {
@@ -308,10 +292,6 @@ export class Desk {
       chat,
       workingFolder,
     );
-  }
-
-  inviteAgent(agentId: string): void {
-    this.agents.invite(agentId);
   }
 
   agentActed(actorId: string): void {

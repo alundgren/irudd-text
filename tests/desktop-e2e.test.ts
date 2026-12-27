@@ -428,7 +428,9 @@ describe("Electron 46 desktop shell E2E", () => {
     }
   });
 
-  it.concurrent("carries marks to an agent and shows its answers beside them", async () => {
+  it.concurrent("carries marks to an agent and shows its answers beside them", async ({
+    expect,
+  }) => {
     const root = await makeTempDir("irudd-desktop-marks-");
     const filePath = path.join(root, "sum.ts");
     await fs.writeFile(filePath, "export const sum = 1;\nexport const rest = 2;\n");
@@ -503,8 +505,16 @@ describe("Electron 46 desktop shell E2E", () => {
       await answerNotice.getByRole("button", { name: "Look" }).click();
       const reply = page.getByRole("region", { name: "Answer to your message" });
       await reply.getByText("numbers").waitFor();
-      await page.keyboard.press("Escape");
+      const questionIds = async () => {
+        const { questions } = (await resultOf(agent, "editor_state", {})) as {
+          readonly questions: readonly { readonly questionId: string }[];
+        };
+        return questions.map((asked) => asked.questionId);
+      };
+      expect(await questionIds()).toEqual([questionId]);
+      await reply.getByRole("button", { name: "Close" }).click();
       await reply.waitFor({ state: "detached" });
+      await expect.poll(questionIds).toEqual([]);
 
       const savedPath = path.join(root, "fresh.txt");
       await app.evaluate(({ dialog }, target) => {
@@ -560,16 +570,16 @@ describe("Electron 46 desktop shell E2E", () => {
 
       await page.getByRole("button", { name: "Drawer" }).click();
       const drawer = page.getByRole("dialog", { name: "Drawer" });
-      await drawer.getByRole("tab", { name: "Agent" }).click();
-      await drawer.getByRole("button", { name: "Copy for Claude Code" }).waitFor();
+      await drawer.getByText("Text size").waitFor();
+      expect(await drawer.getByRole("tab").allTextContents()).toEqual(["Settings", "Keys"]);
       expect((await drawer.boundingBox())!.y).toBeGreaterThanOrEqual(BAR_HEIGHT);
       await drawer.getByRole("button", { name: "Close the drawer" }).click();
       await drawer.waitFor({ state: "hidden" });
 
       await connect("terminal", undefined, root);
-      await page.getByRole("button", { name: "Drawer" }).click();
-      await drawer.getByText("terminal").waitFor();
-      await drawer.getByRole("button", { name: "Close the drawer" }).click();
+      await expect
+        .poll(async () => (await agentClient.call("loadDesk", {})).presence.agents)
+        .toContainEqual(expect.objectContaining({ name: "terminal", takesMarks: false }));
       expect(await box.count()).toBe(0);
       expect(await markItems()).toEqual([false, false]);
       await sheetOf(page, "sum.ts").locator(".irudd-editor-line-text").first().click();
@@ -587,7 +597,8 @@ describe("Electron 46 desktop shell E2E", () => {
       await page.waitForSelector("[data-desk]:not([data-stash-open])");
       await whenStill(page);
       await markFirstLine(page, sheetOf(page, "sum.ts"), "Why one?");
-      await composer.getByText("To helper: Chat one").waitFor();
+      await composer.waitFor();
+      expect(await composer.getByText("helper").count()).toBe(0);
 
       await connect("other", t3.chat("two"), root);
       await composer.getByRole("button", { name: "To helper: Chat one" }).click();

@@ -508,11 +508,6 @@ const AUTHORITY_CALLS = {
     result: QuestionSchema,
     run: ({ desk }, question) => desk.askQuestion(question),
   }),
-  askAgain: defineCall({
-    params: Schema.Struct({ questionId: Schema.String, agentId: Schema.String }),
-    result: Schema.Void,
-    run: ({ desk }, { questionId, agentId }) => desk.askAgain(questionId, agentId),
-  }),
   wipeQuestion: defineCall({
     params: QuestionParamsSchema,
     result: Schema.Void,
@@ -532,11 +527,6 @@ const AUTHORITY_CALLS = {
     params: Schema.Struct({ name: Schema.String }),
     result: Schema.Void,
     run: ({ desk }, { name }, actorId) => desk.agentIntroduced(actorId, name),
-  }),
-  inviteAgent: defineCall({
-    params: Schema.Struct({ agentId: Schema.String }),
-    result: Schema.Void,
-    run: ({ desk }, { agentId }) => desk.inviteAgent(agentId),
   }),
   readQuestion: defineCall({
     params: Schema.Struct({ questionId: Schema.optional(Schema.String) }),

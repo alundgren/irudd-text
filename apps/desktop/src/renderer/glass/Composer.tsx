@@ -24,16 +24,8 @@ function Receiver(): ReactNode {
   const chosenAgentId = useGlass((state) => state.chosenAgentId);
   const receivers = receiversHere(agents);
   const receiver = receiverOf(agents, chosenAgentId);
-  if (receivers.length === 0) {
+  if (receivers.length === 0 || (receiver && receivers.length === 1)) {
     return null;
-  }
-  if (receiver && receivers.length === 1) {
-    const name = nameOfAgent(receiver);
-    return (
-      <span className="composer-receiver" title={name}>
-        To {name}
-      </span>
-    );
   }
   const choices = receiver ? receivers.filter((agent) => agent !== receiver) : receivers;
   const label = receiver ? `To ${nameOfAgent(receiver)}` : "Choose who gets this";
@@ -136,7 +128,6 @@ export function Composer(): ReactNode {
             {...turnedOffWhen(isSending || !canSend)}
             title={shortcutText("sendMarks")}
           >
-            <Icon name="send" />
             Send
           </Button>
         </div>

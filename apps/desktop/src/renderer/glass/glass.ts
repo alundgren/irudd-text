@@ -10,7 +10,7 @@ import {
 } from "@irudd-text/core";
 import type { DesktopBridge, PictureArea } from "../../ipc.contract.ts";
 import { Store } from "../shared/store.ts";
-import { askAgainTargetOf, receiverOf, receiversHere } from "./agent-status.ts";
+import { receiverOf, receiversHere } from "./agent-status.ts";
 import { PAGE_WIDTH } from "../sheets/window-layout.ts";
 import type { Box } from "../sheets/window-layout.ts";
 import {
@@ -170,33 +170,27 @@ export class Glass {
     this.options.onMarksChanged();
   }
 
-  wipeQuestion(questionId: string): void {
-    this.run(this.options.bridge.wipeQuestion({ questionId }));
-  }
-
   wipeAnswer(questionId: string, answerId: string): void {
     this.run(this.options.bridge.wipeAnswer({ questionId, answerId }));
   }
 
-  askAgain(questionId: string): void {
-    const { questions } = this.state.get();
-    const asked = questions.find((question) => question.questionId === questionId);
-    const target = askAgainTargetOf(this.options.agents(), asked?.agentId);
-    if (target) {
-      this.run(this.options.bridge.askAgain({ questionId, agentId: target.agent.agentId }));
+  leaveReply(questionId: string): void {
+    const question = this.state.get().questions.find((asked) => asked.questionId === questionId);
+    if (!question) {
+      return;
+    }
+    const answerIds = question.answers
+      .filter((answer) => sheetOfAnswer(question, answer) === undefined)
+      .map((answer) => answer.answerId);
+    this.answersSeen(answerIds);
+    if (question.status === "answered") {
+      answerIds.forEach((answerId) => this.wipeAnswer(questionId, answerId));
     }
   }
 
-  inviteAgent(agentId: string): void {
-    this.run(this.options.bridge.inviteAgent({ agentId }));
-  }
-
-  wipeEverythingAnswered(): void {
-    for (const question of this.state.get().questions) {
-      if (question.status === "answered") {
-        this.wipeQuestion(question.questionId);
-      }
-    }
+  hasUnseenAnswerTo(question: Question): boolean {
+    const { unseenAnswerIds } = this.state.get();
+    return question.answers.some((answer) => unseenAnswerIds.has(answer.answerId));
   }
 
   setMessage(message: string): void {

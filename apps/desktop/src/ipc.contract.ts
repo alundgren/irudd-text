@@ -79,8 +79,6 @@ export const FORWARDED_AUTHORITY_METHODS = [
   "createUntitled",
   "closeBuffer",
   "leaveBuffer",
-  "listUnsavedWork",
-  "discardUnsavedWork",
   "getBufferSnapshot",
   "applyRawChanges",
   "saveBuffer",
@@ -94,9 +92,6 @@ export const FORWARDED_AUTHORITY_METHODS = [
   "saveArrangement",
   "saveSettings",
   "askQuestion",
-  "askAgain",
-  "inviteAgent",
-  "wipeQuestion",
   "wipeMarks",
   "wipeAnswer",
   "windowAnswered",
@@ -133,12 +128,6 @@ export interface PictureArea {
   readonly height: number;
 }
 
-export interface AgentSetup {
-  readonly claudeCommand: string;
-  readonly codexCommand: string;
-  readonly otherClients: string;
-}
-
 export interface UpdateStatus {
   readonly phase: "unmanaged" | "idle" | "checking" | "building" | "ready" | "error";
   readonly message: string;
@@ -160,7 +149,6 @@ export interface ShellCalls {
   }) => Promise<readonly string[]>;
   readonly getPreviewUrl: (params: { readonly uri: DocumentUri }) => Promise<string | null>;
   readonly openLink: (params: { readonly url: string }) => Promise<void>;
-  readonly getAgentSetup: () => Promise<AgentSetup>;
   readonly getUpdateStatus: () => Promise<UpdateStatus>;
   readonly checkForUpdates: () => Promise<void>;
   readonly cancelUpdate: () => Promise<void>;
@@ -176,7 +164,6 @@ export const SHELL_CALL_CHANNELS = {
   takePictures: "irudd:shell:takePictures",
   getPreviewUrl: "irudd:shell:getPreviewUrl",
   openLink: "irudd:shell:openLink",
-  getAgentSetup: "irudd:shell:getAgentSetup",
   getUpdateStatus: "irudd:shell:getUpdateStatus",
   checkForUpdates: "irudd:shell:checkForUpdates",
   cancelUpdate: "irudd:shell:cancelUpdate",

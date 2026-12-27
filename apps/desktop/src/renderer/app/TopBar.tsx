@@ -103,7 +103,7 @@ function MarkToolsSlot(): ReactNode {
     <>
       {hasSheets && <LazyMarkTools.Component />}
       <IconButton
-        icon="send"
+        icon="message"
         name="Write to the agent"
         className="message-agent"
         onPress={() => {

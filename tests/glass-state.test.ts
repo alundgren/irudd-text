@@ -4,7 +4,7 @@ import { createChangeSet } from "@irudd-text/core";
 import type { DesktopBridge } from "../apps/desktop/src/ipc.contract.ts";
 import { Glass } from "../apps/desktop/src/renderer/glass/glass.ts";
 
-const FILE = "file:///a.ts";
+const FILE = "file:///a.ts" as const;
 const FIRST: KnownAgent = { agentId: "first", name: "First", takesMarks: true, place: "resident" };
 const SECOND: KnownAgent = {
   agentId: "second",
@@ -41,10 +41,15 @@ function questionWith(...answerIds: readonly string[]): Question {
 
 function startGlass(takePictures: () => Promise<readonly string[]> = () => Promise.resolve([])) {
   const asked: NewQuestion[] = [];
+  const wiped: string[] = [];
   let agents: readonly KnownAgent[] = [FIRST, SECOND];
   let changes = 0;
   const bridge: Partial<DesktopBridge> = {
     takePictures,
+    wipeAnswer: ({ answerId }) => {
+      wiped.push(answerId);
+      return Promise.resolve();
+    },
     askQuestion: (question) => {
       asked.push(question);
       return Promise.resolve({ ...questionWith(), ...question, status: "waiting" });
@@ -66,7 +71,7 @@ function startGlass(takePictures: () => Promise<readonly string[]> = () => Promi
     agents = next;
     glass.agentsChanged();
   };
-  return { glass, asked, setAgents, changes: () => changes };
+  return { glass, asked, wiped, setAgents, changes: () => changes };
 }
 
 describe("the glass", () => {
@@ -80,6 +85,26 @@ describe("the glass", () => {
 
     glass.questionRemoved("q");
     expect(glass.state.get().unseenAnswerIds.size).toBe(0);
+  });
+
+  it("wipes an answer to words when its card closes, but not while the agent works or beside a file", () => {
+    const { glass, wiped } = startGlass();
+    const place = { uri: FILE, anchor: { from: 0, to: 1 } };
+    const question: Question = {
+      ...questionWith(),
+      marks: [],
+      answers: [
+        { answerId: "card", text: "" },
+        { answerId: "beside", text: "", place },
+      ],
+    };
+    glass.load([], [{ ...question, status: "looking" }]);
+    glass.leaveReply("q");
+    expect(wiped).toEqual([]);
+
+    glass.load([], [question]);
+    glass.leaveReply("q");
+    expect(wiped).toEqual(["card"]);
   });
 
   it("saves marks that moved with the text", () => {

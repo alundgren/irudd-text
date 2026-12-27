@@ -8,6 +8,7 @@ import type {
   PersistedFolderRecord,
   PlaceInFileList,
   Point,
+  Question,
   RecoveryStatus,
   SavedArrangement,
   SheetView,
@@ -392,7 +393,7 @@ export class DeskWindow {
 
   toggleDrawer(): void {
     const isOpen = this.state.get().drawerPage !== undefined;
-    this.state.patch({ drawerPage: isOpen ? undefined : "agent" });
+    this.state.patch({ drawerPage: isOpen ? undefined : "settings" });
   }
 
   copyText(text: string): void {
@@ -743,6 +744,27 @@ export class DeskWindow {
         this.state.patch({ openReplyId: uri === undefined ? question.questionId : undefined });
         this.goToPlace(uri, anchor, true);
       }
+    }
+  }
+
+  private questionChanged(question: Question): void {
+    const { questionId } = question;
+    const before = this.glass.state
+      .get()
+      .questions.find((asked) => asked.questionId === questionId);
+    this.glass.questionChanged(question);
+    const isFinished = question.status === "answered" && before?.status !== "answered";
+    const isCardOpen = this.state.get().openReplyId === questionId;
+    if (isFinished && !isCardOpen && !this.glass.hasUnseenAnswerTo(question)) {
+      this.glass.leaveReply(questionId);
+    }
+  }
+
+  closeReply(): void {
+    const { openReplyId } = this.state.get();
+    this.state.patch({ openReplyId: undefined });
+    if (openReplyId !== undefined) {
+      this.glass.leaveReply(openReplyId);
     }
   }
 
@@ -1356,7 +1378,7 @@ export class DeskWindow {
         this.glass.agentsChanged();
         return;
       case "question_changed":
-        this.glass.questionChanged(event.question);
+        this.questionChanged(event.question);
         this.stage.relayout();
         return;
       case "question_removed":

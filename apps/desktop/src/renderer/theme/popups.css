@@ -261,7 +261,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--agent);
+  background: var(--soft);
   animation: breathe 1.5s infinite alternate ease-in-out;
 }
 

@@ -33,7 +33,7 @@ describe("who works on a question", () => {
     const { desk, finishOpening } = startDesk();
     desk.agentConnected("agent:1", "First", { threadId: "1", cliPath: "/t3" });
     desk.agentConnected("agent:2", "Second");
-    desk.inviteAgent("t3:1");
+    desk.agentActed("agent:1");
     await Promise.resolve();
     const { questionId } = await desk.askQuestion({
       agentId: "t3:1",
