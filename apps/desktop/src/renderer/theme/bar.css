@@ -1,11 +1,12 @@
 .window {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: var(--bar-height) minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   height: 100%;
 }
 
 .top-bar {
+  flex: none;
+  height: var(--bar-height);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -138,6 +139,7 @@
 
 .desk-row {
   display: flex;
+  flex: 1;
   min-height: 0;
 }
 

@@ -20,7 +20,7 @@ import {
   LazyNameQuestion,
   LazyReply,
 } from "./lazy-views.ts";
-import { Notices } from "./Notices.tsx";
+import { Notices, TopStrips } from "./Notices.tsx";
 import { TopBar } from "./TopBar.tsx";
 
 function DeferredDialog({
@@ -131,6 +131,7 @@ export function App(): ReactNode {
   return (
     <div className="window" data-ready={isReady || undefined}>
       <TopBar />
+      <TopStrips />
       <div className="desk-row" data-close-up={isInCloseUp || undefined}>
         <FilesPanel />
         <DeskView>
