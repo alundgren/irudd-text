@@ -15,22 +15,20 @@ export function resolveRuntimeProfile(options: {
   readonly isPackaged: boolean;
   readonly env: Readonly<Record<string, string | undefined>>;
 }): RuntimeProfile {
-  const explicitStateDir = options.env["IRUDD_STATE_DIR"];
-  const userDataDir = explicitStateDir
-    ? path.join(path.resolve(explicitStateDir), ELECTRON_USER_DATA_FOLDER)
-    : undefined;
+  const givenStateDir = options.env["IRUDD_STATE_DIR"];
+  const stateDir = givenStateDir ? path.resolve(givenStateDir) : undefined;
+  const env = stateDir ? { ...options.env, IRUDD_STATE_DIR: stateDir } : options.env;
+  const userDataDir = stateDir ? path.join(stateDir, ELECTRON_USER_DATA_FOLDER) : undefined;
 
   if (options.isPackaged) {
     return {
       appName: APP_NAME,
       userDataDir,
-      authorityEnv: options.env,
+      authorityEnv: env,
     };
   }
 
-  const authorityEnv = options.env["IRUDD_PROFILE"]
-    ? options.env
-    : { ...options.env, IRUDD_PROFILE: DEV_PROFILE_NAME };
+  const authorityEnv = env["IRUDD_PROFILE"] ? env : { ...env, IRUDD_PROFILE: DEV_PROFILE_NAME };
 
   return {
     appName: DEV_APP_NAME,

@@ -53,7 +53,9 @@ const QUIT_SHUTDOWN_WAIT_MS = 2_000;
 const FIRST_LAUNCH_ARGUMENT = app.isPackaged ? 1 : 2;
 const LAUNCH_DATA = launchDataFrom(process.argv.slice(FIRST_LAUNCH_ARGUMENT), process.cwd());
 const OWN_ARGUMENTS = process.argv.slice(1, FIRST_LAUNCH_ARGUMENT).map((arg) => path.resolve(arg));
-const START_WITHOUT_FILES_AFTER_MS = 1_000;
+const START_WITHOUT_FILES_AFTER_MS = 2_000;
+const FOLDER_FROM_ENVIRONMENT = absolutePathFrom(process.env["IRUDD_OPEN_FOLDER"]);
+const FILE_FROM_ENVIRONMENT = absolutePathFrom(process.env["IRUDD_OPEN_FILE"]);
 
 let mainWindow: BrowserWindow | undefined;
 let revealWindow: (() => void) | undefined;
@@ -75,7 +77,11 @@ function sendToRenderer<EventName extends MainShellEventName>(
 }
 
 function unlockFolderAppWasStartedIn(): void {
-  process.chdir(homedir());
+  try {
+    process.chdir(homedir());
+  } catch {
+    process.stderr.write("Could not leave the folder irudd-text was started in.\n");
+  }
 }
 
 function reportProblem(problem: string): void {
@@ -86,17 +92,23 @@ function reportProblem(problem: string): void {
   }
 }
 
+function absolutePathFrom(value: string | undefined): string | undefined {
+  return value ? path.resolve(value) : undefined;
+}
+
 async function openFromEnvironment(host: AuthorityHost): Promise<void> {
   const reportFailure = (target: string) => (): void => {
     process.stderr.write(`Could not open: ${target}\n`);
   };
-  const folderPath = process.env["IRUDD_OPEN_FOLDER"];
-  if (folderPath) {
-    await host.client.call("openFolder", { path: folderPath }).catch(reportFailure(folderPath));
+  if (FOLDER_FROM_ENVIRONMENT) {
+    await host.client
+      .call("openFolder", { path: FOLDER_FROM_ENVIRONMENT })
+      .catch(reportFailure(FOLDER_FROM_ENVIRONMENT));
   }
-  const filePath = process.env["IRUDD_OPEN_FILE"];
-  if (filePath) {
-    await host.client.call("openFile", { path: filePath }).catch(reportFailure(filePath));
+  if (FILE_FROM_ENVIRONMENT) {
+    await host.client
+      .call("openFile", { path: FILE_FROM_ENVIRONMENT })
+      .catch(reportFailure(FILE_FROM_ENVIRONMENT));
   }
 }
 
@@ -121,10 +133,12 @@ function startAuthority(
 async function prepareAuthority(starting: Promise<AuthorityHost>): Promise<RunningAuthority> {
   const host = await starting;
   await openFromEnvironment(host);
-  await Promise.race([
-    openLaunchedFiles(host.client, LAUNCH_DATA.filePaths, reportProblem),
-    new Promise((resolve) => setTimeout(resolve, START_WITHOUT_FILES_AFTER_MS)),
-  ]);
+  await openLaunchedFiles(
+    host.client,
+    LAUNCH_DATA.filePaths,
+    reportProblem,
+    AbortSignal.timeout(START_WITHOUT_FILES_AFTER_MS),
+  );
   return {
     host,
     pictures: new MarkPictures(host.endpoint.stateDir, () => mainWindow),

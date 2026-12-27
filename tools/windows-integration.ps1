@@ -116,7 +116,7 @@ if ($Action -eq 'restore') {
     if (-not (Test-Path -LiteralPath $checkpoint)) { return }
     $previous = Import-Clixml -LiteralPath $checkpoint
     try {
-        Set-Registration @(Get-CurrentRegistration) @($previous.Registration)
+        if ($null -ne $previous.Registration) { Set-Registration @(Get-CurrentRegistration) @($previous.Registration) }
         if ($previous.Shortcut) { Copy-Item -LiteralPath (Join-Path $Backup 'irudd-text.lnk') -Destination $shortcut -Force }
         elseif (Test-Path -LiteralPath $shortcut) { Remove-Item -LiteralPath $shortcut -Force }
     } catch {
@@ -133,13 +133,19 @@ if ($hadShortcut) {
     }
     Copy-Item -LiteralPath $shortcut -Destination (Join-Path $Backup 'irudd-text.lnk')
 }
-$registration = @(Get-CurrentRegistration)
+function Write-RegistrationProblem([string]$Reason) {
+    Write-Host ('Could not offer irudd-text for files in Windows. ' + $Reason)
+}
+
+# A locked registry key must not stop an install or update. The app works without its file types.
+$registration = $null
+try { $registration = @(Get-CurrentRegistration) } catch { Write-RegistrationProblem $_.Exception.Message }
 @{ Shortcut = $hadShortcut; Registration = $registration } | Export-Clixml -LiteralPath $checkpoint
 New-Item -ItemType Directory -Force -Path $ShortcutDirectory | Out-Null
 $process = Start-Process -FilePath $launcher -ArgumentList ('--irudd-text-shortcut "' + $shortcut + '"') -WindowStyle Hidden -PassThru -Wait
 if ($process.ExitCode -ne 0) { throw 'Could not create the irudd-text Start menu shortcut.' }
-# A locked registry key must not stop an install or update. The app works without its file types.
+if ($null -eq $registration) { return }
 try { Set-Registration $registration @(Get-WantedRegistration) } catch {
-    Write-Host ('Could not offer irudd-text for files in Windows. ' + $_.Exception.Message)
+    Write-RegistrationProblem $_.Exception.Message
     try { Set-Registration @(Get-CurrentRegistration) $registration } catch { Write-Host $_.Exception.Message }
 }

@@ -58,7 +58,10 @@ export async function integrateWindows(root: string, build: string): Promise<voi
       { cwd: root, signal: AbortSignal.timeout(INTEGRATION_TIMEOUT_MS) },
     );
   try {
-    await run("apply");
+    const warning = await run("apply");
+    if (warning) {
+      process.stderr.write(`${warning}\n`);
+    }
   } catch (error) {
     try {
       await run("restore");

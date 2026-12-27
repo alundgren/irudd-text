@@ -23,11 +23,32 @@ export function filePathsIn(launchData: unknown): readonly string[] {
   return isLaunchData(launchData) ? launchData.filePaths : [];
 }
 
-function problemWith(filePath: string, error: unknown): string {
+function problemWith(filePath: string, error: unknown, isTooLate: boolean): string {
   const name = path.basename(filePath) || filePath;
+  if (isTooLate) {
+    return `${name} took too long to open. Open it again.`;
+  }
   return (error as { readonly code?: unknown } | null)?.code === "ENOENT"
     ? `${name} could not be found. It may have been moved or deleted.`
     : `${name} could not be opened. Check that it is a file you can read.`;
+}
+
+function beforeAbort<Result>(
+  work: Promise<Result>,
+  signal: AbortSignal | undefined,
+): Promise<Result> {
+  if (!signal) {
+    return work;
+  }
+  const aborted = new Promise<never>((_resolve, reject) => {
+    const giveUp = (): void => reject(new Error("Too late."));
+    if (signal.aborted) {
+      giveUp();
+    } else {
+      signal.addEventListener("abort", giveUp, { once: true });
+    }
+  });
+  return Promise.race([work, aborted]);
 }
 
 async function requireReachable(filePath: string): Promise<void> {
@@ -38,14 +59,17 @@ export async function openLaunchedFiles(
   client: Pick<AuthorityIpcClient, "call">,
   filePaths: readonly string[],
   reportProblem: (problem: string) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   const problems: string[] = [];
   for (const filePath of filePaths) {
     try {
-      await requireReachable(filePath);
+      signal?.throwIfAborted();
+      await beforeAbort(requireReachable(filePath), signal);
+      await beforeAbort(client.call("openFile", { path: filePath, activate: false }), signal);
       await client.call("openFile", { path: filePath });
     } catch (error) {
-      problems.push(problemWith(filePath, error));
+      problems.push(problemWith(filePath, error, signal?.aborted === true));
     }
   }
   if (problems.length > 0) {

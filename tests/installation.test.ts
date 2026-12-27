@@ -234,6 +234,12 @@ describe("installation files", () => {
     expect(testRun.userDataDir).toBe(path.join(path.resolve(testState), "electron-user-data"));
     expect(testRun.authorityEnv["IRUDD_PROFILE"]).toBe("test1");
 
+    const relative = resolveRuntimeProfile({
+      isPackaged: false,
+      env: { IRUDD_STATE_DIR: "some-state" },
+    });
+    expect(relative.authorityEnv["IRUDD_STATE_DIR"]).toBe(path.resolve("some-state"));
+
     const packagedTest = resolveRuntimeProfile({
       isPackaged: true,
       env: { IRUDD_PROFILE: "pkg1", IRUDD_STATE_DIR: testState },

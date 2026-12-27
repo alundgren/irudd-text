@@ -9,7 +9,11 @@ import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { SHELL_CALL_CHANNELS } from "../apps/desktop/src/ipc.contract.ts";
 import { windowsPowerShell } from "../apps/desktop/src/main/installation/installation-process.ts";
 import { WINDOWS_DEFAULT_FILES_URL } from "../apps/desktop/src/main/installation/windows-installation.ts";
-import { filePathsIn, launchDataFrom } from "../apps/desktop/src/main/launched-files.ts";
+import {
+  filePathsIn,
+  launchDataFrom,
+  openLaunchedFiles,
+} from "../apps/desktop/src/main/launched-files.ts";
 import { READY_WINDOW_SELECTOR, launchHiddenDesktopApp } from "../tools/hidden-desktop-app.ts";
 import { packageWindowsLaunchers } from "../tools/package-windows-launcher.ts";
 
@@ -64,6 +68,27 @@ describe("files the system asks the app to open", () => {
     ]) {
       expect(filePathsIn(data)).toEqual([]);
     }
+  });
+
+  it("never shows a file that loads too late", async () => {
+    const slow = path.join(await makeTempDir(), "slow.txt");
+    await fs.writeFile(slow, "slow\n");
+    const controller = new AbortController();
+    const shown: unknown[] = [];
+    const problems: string[] = [];
+    const client = {
+      call: (_method: string, params: { readonly activate?: boolean }) => {
+        if (params.activate === false) {
+          controller.abort();
+          return new Promise(() => undefined);
+        }
+        shown.push(params);
+        return Promise.resolve();
+      },
+    } as unknown as Parameters<typeof openLaunchedFiles>[0];
+    await openLaunchedFiles(client, [slow], (problem) => problems.push(problem), controller.signal);
+    expect(problems).toEqual(["slow.txt took too long to open. Open it again."]);
+    expect(shown).toEqual([]);
   });
 
   it("opens the file it was started with, then one from a second launch", async () => {
@@ -158,10 +183,9 @@ describe("files the system asks the app to open", () => {
 });
 
 describe.runIf(process.platform === "win32")("Windows file registration", () => {
-  it("offers the app for its files, keeps other apps' entries, and can be taken back", async () => {
+  async function prepareRegistration() {
     const root = path.join(await makeTempDir(), "with space");
     const backup = path.join(root, "backup");
-    const programs = path.join(root, "programs");
     await fs.mkdir(backup, { recursive: true });
     await packageWindowsLaunchers(
       path.join(REPO_ROOT, "tools/windows-launcher.cs"),
@@ -169,79 +193,99 @@ describe.runIf(process.platform === "win32")("Windows file registration", () => 
       path.join(REPO_ROOT, "apps/desktop/icons/icon.ico"),
     );
     const software = `Software\\irudd-text-test-${crypto.randomBytes(4).toString("hex")}`;
-    const registryKey = (key: string): string => `HKCU\\${software}\\${key}`;
     onTestFinished(async () => {
       await exec("reg.exe", ["delete", `HKCU\\${software}`, "/f"]).catch(() => undefined);
     });
-    const valueAt = async (key: string, name: string): Promise<string | undefined> => {
-      const where = name === "" ? ["/ve"] : ["/v", name];
-      const found = await exec("reg.exe", ["query", registryKey(key), ...where]).catch(
-        () => undefined,
-      );
-      const text = found && /REG_SZ ?(.*)/.exec(found.stdout)?.[1]?.trim();
-      return text === "(value not set)" ? undefined : text;
+    return {
+      software,
+      command: `"${path.join(root, "irudd-text.exe")}" "%1"`,
+      add: (key: string, name: string, text: string) =>
+        exec("reg.exe", ["add", `HKCU\\${software}\\${key}`, "/v", name, "/d", text, "/f"]),
+      addDefault: (key: string, text: string) =>
+        exec("reg.exe", ["add", `HKCU\\${software}\\${key}`, "/ve", "/d", text, "/f"]),
+      integrate: (action: "apply" | "restore") =>
+        exec(windowsPowerShell(), [
+          "-NoProfile",
+          "-NonInteractive",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          path.join(REPO_ROOT, "tools/windows-integration.ps1"),
+          "-Root",
+          root,
+          "-Backup",
+          backup,
+          "-Action",
+          action,
+          "-ShortcutDirectory",
+          path.join(root, "programs"),
+          "-SoftwareKey",
+          software,
+        ]),
+      read: () => readRegistryTree(`HKEY_CURRENT_USER\\${software}`),
     };
-    const integrate = (action: "apply" | "restore"): Promise<unknown> =>
-      exec(windowsPowerShell(), [
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        path.join(REPO_ROOT, "tools/windows-integration.ps1"),
-        "-Root",
-        root,
-        "-Backup",
-        backup,
-        "-Action",
-        action,
-        "-ShortcutDirectory",
-        programs,
-        "-SoftwareKey",
-        software,
-      ]);
-    const otherApp = ["Classes\\.md\\OpenWithProgids", "Other.md"] as const;
-    const oldCommand = ["Classes\\irudd-text.html\\shell\\open\\command", ""] as const;
-    await exec("reg.exe", ["add", registryKey(otherApp[0]), "/v", otherApp[1], "/d", "", "/f"]);
+  }
+
+  async function readRegistryTree(top: string): Promise<Record<string, Record<string, string>>> {
+    const { stdout } = await exec("reg.exe", ["query", top, "/s"]);
+    const keys: Record<string, Record<string, string>> = {};
+    let values: Record<string, string> = {};
+    for (const line of stdout.split(/\r?\n/)) {
+      const [, name, text] = /^ {4}(.+?) {4}REG_SZ(?: {4}(.*))?$/.exec(line) ?? [];
+      if (line.startsWith(`${top}\\`)) {
+        values = {};
+        keys[line.slice(top.length + 1)] = values;
+      } else if (name !== undefined) {
+        values[name === "(Default)" ? "" : name] = text ?? "";
+      }
+    }
+    return keys;
+  }
+
+  const APP_NAME_IN_WINDOWS = new URL(WINDOWS_DEFAULT_FILES_URL).searchParams.get(
+    "registeredAppUser",
+  )!;
+
+  it("offers the app for its files without taking them over, and can be taken back", async () => {
+    const { software, command, add, integrate, read } = await prepareRegistration();
+    await add("Classes\\.md\\OpenWithProgids", "Other.md", "");
 
     await integrate("apply");
-    const appName = new URL(WINDOWS_DEFAULT_FILES_URL).searchParams.get("registeredAppUser")!;
-    const capabilities = await valueAt("RegisteredApplications", appName);
-    expect(capabilities).toBe(`${software}\\irudd-text\\Capabilities`);
-    for (const extension of [".md", ".markdown", ".txt", ".html", ".htm"]) {
-      const fileType = await valueAt("irudd-text\\Capabilities\\FileAssociations", extension);
-      expect(await valueAt(`Classes\\${fileType}\\shell\\open\\command`, "")).toBe(
-        `"${path.join(root, "irudd-text.exe")}" "%1"`,
-      );
-      expect(await valueAt(`Classes\\${extension}\\OpenWithProgids`, fileType!)).toBe("");
-      expect(await valueAt(`Classes\\${extension}`, "")).toBeUndefined();
+    const applied = await read();
+    expect(applied["RegisteredApplications"]).toEqual({
+      [APP_NAME_IN_WINDOWS]: `${software}\\irudd-text\\Capabilities`,
+    });
+    const fileTypes = applied["irudd-text\\Capabilities\\FileAssociations"]!;
+    expect(Object.keys(fileTypes).sort()).toEqual([".htm", ".html", ".markdown", ".md", ".txt"]);
+    for (const [extension, fileType] of Object.entries(fileTypes)) {
+      expect(applied[`Classes\\${fileType}\\shell\\open\\command`]).toEqual({ "": command });
+      expect(applied[`Classes\\${extension}\\OpenWithProgids`]).toHaveProperty([fileType], "");
+      expect(applied[`Classes\\${extension}`] ?? {}).toEqual({});
     }
 
-    await exec("reg.exe", ["add", registryKey(oldCommand[0]), "/ve", "/d", "old", "/f"]);
-    await integrate("apply");
-    expect(await valueAt(...oldCommand)).toContain("irudd-text.exe");
-    await exec("reg.exe", ["delete", registryKey("Classes\\irudd-text.text"), "/f"]);
-    await integrate("apply");
     await integrate("restore");
-    await expect(
-      exec("reg.exe", ["query", registryKey("Classes\\irudd-text.text")]),
-    ).rejects.toThrow();
-    await exec("reg.exe", ["add", registryKey(oldCommand[0]), "/ve", "/d", "old", "/f"]);
-    await integrate("apply");
-    await integrate("restore");
-    expect(await valueAt(...oldCommand)).toBe("old");
-    expect(await valueAt("RegisteredApplications", appName)).toBe(capabilities);
+    const restored = await read();
+    expect(Object.keys(restored).filter((key) => key.includes("irudd-text"))).toEqual([]);
+    expect(restored["RegisteredApplications"]).toEqual({});
+    expect(restored["Classes\\.md\\OpenWithProgids"]).toEqual({ "Other.md": "" });
+  });
 
-    await exec("reg.exe", ["delete", registryKey("RegisteredApplications"), "/f"]);
-    await exec("reg.exe", ["delete", registryKey("irudd-text"), "/f"]);
-    await exec("reg.exe", ["delete", registryKey("Classes"), "/f"]);
-    await exec("reg.exe", ["add", registryKey(otherApp[0]), "/v", otherApp[1], "/d", "", "/f"]);
+  it("updates an older registration and puts it back when the update fails", async () => {
+    const { software, command, add, addDefault, integrate, read } = await prepareRegistration();
+    const commandKey = "Classes\\irudd-text.html\\shell\\open\\command";
+    await addDefault(commandKey, "old");
+    await add("RegisteredApplications", APP_NAME_IN_WINDOWS, `${software}\\old`);
+
     await integrate("apply");
+    expect((await read())[commandKey]).toEqual({ "": command });
+
     await integrate("restore");
-    expect(await valueAt("RegisteredApplications", appName)).toBeUndefined();
-    expect(await valueAt(...oldCommand)).toBeUndefined();
-    expect(await valueAt("Classes\\.md\\OpenWithProgids", "irudd-text.markdown")).toBeUndefined();
-    expect(await valueAt(...otherApp)).toBe("");
-    await expect(exec("reg.exe", ["query", registryKey("irudd-text")])).rejects.toThrow();
+    const restored = await read();
+    expect(restored[commandKey]).toEqual({ "": "old" });
+    expect(restored["RegisteredApplications"]).toEqual({
+      [APP_NAME_IN_WINDOWS]: `${software}\\old`,
+    });
+    expect(Object.keys(restored)).not.toContain("Classes\\irudd-text.text");
+    expect(Object.keys(restored)).not.toContain("irudd-text");
   });
 });
