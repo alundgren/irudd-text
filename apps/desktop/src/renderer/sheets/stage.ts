@@ -20,6 +20,7 @@ import {
 } from "./drop-targets.ts";
 import { Lens, pinchedZoom, steppedZoom } from "./lens.ts";
 import {
+  FILE_LIST_RATE,
   HAND_RATE,
   SETTLING_RATE,
   STASH_RATE,
@@ -85,6 +86,7 @@ export interface StageView {
   readonly aimedAt: PartOfWindow | undefined;
   readonly isShareCaught: boolean;
   readonly isPuttingAway: boolean;
+  readonly isFileListInView: boolean;
 }
 
 export interface StageOptions {
@@ -133,6 +135,7 @@ export class Stage {
     aimedAt: undefined,
     isShareCaught: false,
     isPuttingAway: false,
+    isFileListInView: false,
   });
   private readonly options: StageOptions;
   private readonly standing = new Map<DocumentUri, StandingSheet>();
@@ -142,6 +145,9 @@ export class Stage {
   private viewport: HTMLElement | undefined;
   private world: HTMLElement | undefined;
   private readonly opening = still();
+  private fileList: HTMLElement | undefined;
+  private isFileListWanted = false;
+  private readonly fileListPart = still();
   private lastLayout:
     | { readonly count: number; readonly window: Size; readonly layout: StashLayout }
     | undefined;
@@ -202,6 +208,23 @@ export class Stage {
         this.options.showAsPicture(uri, false);
       }
     };
+  }
+
+  attachFileList(element: HTMLElement): () => void {
+    this.fileList = element;
+    this.placeFileList();
+    return () => {
+      this.fileList = undefined;
+    };
+  }
+
+  showFileList(isWanted: boolean, slides: boolean): void {
+    this.isFileListWanted = isWanted;
+    if (slides) {
+      this.wake();
+    } else {
+      this.moveFileList(undefined);
+    }
   }
 
   sheetHeight(): number {
@@ -571,6 +594,7 @@ export class Stage {
     if (this.viewport) {
       this.putBack();
       this.measureRoom();
+      this.keepUpWithRoom();
       this.scrollTo(this.scrollGoal);
       this.syncMountedSheets();
       this.wake();
@@ -580,6 +604,51 @@ export class Stage {
   private measureRoom(): void {
     if (this.viewport) {
       this.window = { width: this.viewport.clientWidth, height: this.viewport.clientHeight };
+    }
+  }
+
+  private keepUpWithRoom(): void {
+    if (this.isStashOpen || this.opening.value > 0) {
+      return;
+    }
+    const frame = this.frame();
+    for (const uri of frame.slots.keys()) {
+      const standing = this.standing.get(uri);
+      const goal = this.goalFor(uri, frame);
+      if (standing?.isInPlace && goal && this.hand?.uri !== uri) {
+        standing.jumpTo(goal);
+        standing.draw();
+      }
+    }
+  }
+
+  private moveFileList(seconds: number | undefined): boolean {
+    const { fileListPart } = this;
+    const goal = this.isFileListWanted ? 1 : 0;
+    if (fileListPart.value === goal && fileListPart.speed === 0) {
+      return false;
+    }
+    let isMoving = false;
+    if (seconds === undefined) {
+      Object.assign(fileListPart, still(goal));
+    } else {
+      isMoving = springTowards(fileListPart, goal, FILE_LIST_RATE, seconds, NEARLY_OPEN);
+    }
+    this.placeFileList();
+    this.measureRoom();
+    this.keepUpWithRoom();
+    return isMoving;
+  }
+
+  private placeFileList(): void {
+    const { fileList, fileListPart } = this;
+    if (fileList) {
+      const hidden = Math.round((1 - fileListPart.value) * fileList.offsetWidth);
+      fileList.style.marginLeft = hidden === 0 ? "" : `${-hidden}px`;
+    }
+    const isFileListInView = fileListPart.value > 0;
+    if (this.view.get().isFileListInView !== isFileListInView) {
+      this.view.patch({ isFileListInView });
     }
   }
 
@@ -792,6 +861,7 @@ export class Stage {
   private moveEverything(seconds: number, part: number): boolean {
     const isCalm = part === 1;
     const results = [
+      this.moveFileList(isCalm ? undefined : seconds),
       this.scrollTowardsHand(seconds),
       this.moveStash(isCalm ? undefined : seconds),
       this.hand?.slowDown(isCalm ? 1 : seconds) ?? false,

@@ -560,16 +560,16 @@ describe("Electron 46 desktop shell E2E", () => {
 
       await page.getByRole("button", { name: "Drawer" }).click();
       const drawer = page.getByRole("dialog", { name: "Drawer" });
-      await drawer.getByRole("tab", { name: "Agent" }).click();
-      await drawer.getByRole("button", { name: "Copy for Claude Code" }).waitFor();
+      await drawer.getByText("Text size").waitFor();
+      expect(await drawer.getByRole("tab").allTextContents()).toEqual(["Settings", "Keys"]);
       expect((await drawer.boundingBox())!.y).toBeGreaterThanOrEqual(BAR_HEIGHT);
       await drawer.getByRole("button", { name: "Close the drawer" }).click();
       await drawer.waitFor({ state: "hidden" });
 
       await connect("terminal", undefined, root);
-      await page.getByRole("button", { name: "Drawer" }).click();
-      await drawer.getByText("terminal").waitFor();
-      await drawer.getByRole("button", { name: "Close the drawer" }).click();
+      await expect
+        .poll(async () => (await agentClient.call("loadDesk", {})).presence.agents)
+        .toContainEqual(expect.objectContaining({ name: "terminal", takesMarks: false }));
       expect(await box.count()).toBe(0);
       expect(await markItems()).toEqual([false, false]);
       await sheetOf(page, "sum.ts").locator(".irudd-editor-line-text").first().click();

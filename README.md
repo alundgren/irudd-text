@@ -51,10 +51,23 @@ update status, build output, Cancel, and Retry.
 
 ## Connecting an agent
 
-Open **Drawer → Agent** in `irudd-text` to copy the exact MCP setup command for
-Claude Code, Codex, or another MCP client. The installed MCP launcher uses the
-app's bundled runtime and automatically follows app updates, also in agents that
-are already running.
+Add the installed MCP launcher to Claude Code or Codex. On macOS:
+
+```sh
+claude mcp add irudd-text --scope user -- ~/.local/share/irudd-text/bin/irudd-text-mcp
+codex mcp add irudd-text -- ~/.local/share/irudd-text/bin/irudd-text-mcp
+```
+
+On Windows, in PowerShell:
+
+```powershell
+claude mcp add irudd-text --scope user -- "$env:LOCALAPPDATA\irudd-text\bin\irudd-text-mcp.exe"
+codex mcp add irudd-text -- "$env:LOCALAPPDATA\irudd-text\bin\irudd-text-mcp.exe"
+```
+
+Any other MCP client takes the same launcher as its command. The launcher uses
+the app's bundled runtime and automatically follows app updates, also in agents
+that are already running.
 
 Add it once; agents started after that have the editor's tools whenever
 `irudd-text` is running. An agent that lacks them should say so and offer to add

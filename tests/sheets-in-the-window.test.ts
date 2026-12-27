@@ -458,6 +458,68 @@ it.concurrent("scrolls the stash all the way for each turn of the wheel", async 
   });
 });
 
+it.concurrent("only moves the left edge of a file when the list beside it comes, goes or is dragged", async ({
+  expect,
+}) => {
+  await withFolderOpen(async (page) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await whenStill(page);
+    const edgesDuring = async (change: () => Promise<void>) => {
+      const watching = await sheetIn(page, "looking.txt").evaluateHandle((sheet) => {
+        const seen: { left: number; right: number; gap: number }[] = [];
+        const painted = new MessageChannel();
+        let isWatching = true;
+        painted.port1.onmessage = () => {
+          const { left, right } = sheet.getBoundingClientRect();
+          const list = document.querySelector("[data-file-list]")?.getBoundingClientRect();
+          seen.push({ left, right, gap: left - (list?.right ?? 0) });
+        };
+        const look = (): void => {
+          painted.port2.postMessage(undefined);
+          if (isWatching) {
+            requestAnimationFrame(look);
+          }
+        };
+        look();
+        return {
+          stop: () => {
+            isWatching = false;
+            painted.port1.close();
+            return seen;
+          },
+        };
+      });
+      await change();
+      await whenStill(page);
+      return watching.evaluate(({ stop }) => stop());
+    };
+    const files = page.getByRole("button", { name: "Files", exact: true });
+    const isSorted = (values: readonly number[]): boolean =>
+      values.every((value, index) => index === 0 || values[index - 1]! <= value);
+
+    const hiding = await edgesDuring(() => files.click());
+    expect(await page.locator("[data-file-list]").count()).toBe(0);
+    const showing = await edgesDuring(() => files.click());
+    const listEdge = (await page.locator(".files-edge").boundingBox())!;
+    const at = { x: listEdge.x + listEdge.width / 2, y: listEdge.y + 200 };
+    const dragging = await edgesDuring(async () => {
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      await moveMouse(page, at.x + 90, at.y, { steps: 9 });
+      await page.mouse.up();
+    });
+
+    const [{ right, gap }] = hiding as [(typeof hiding)[number]];
+    for (const edges of [hiding, showing, dragging]) {
+      expect(new Set(edges.map((edge) => edge.right))).toEqual(new Set([right]));
+      expect(new Set(edges.map((edge) => edge.gap))).toEqual(new Set([gap]));
+      expect(new Set(edges.map((edge) => edge.left)).size).toBeGreaterThan(3);
+    }
+    expect(isSorted(hiding.map((edge) => -edge.left))).toBe(true);
+    expect(isSorted(showing.map((edge) => edge.left))).toBe(true);
+  });
+});
+
 it.concurrent("moves and shrinks a file in step when the stash opens", async ({ expect }) => {
   await withFolderOpen(async (page) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });

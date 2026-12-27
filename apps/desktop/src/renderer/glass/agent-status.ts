@@ -6,11 +6,6 @@ export interface WorkingNotice {
   readonly words: string;
 }
 
-export interface AskAgainTarget {
-  readonly agent: KnownAgent;
-  readonly isDifferent: boolean;
-}
-
 export function agentsHere(agents: readonly KnownAgent[]): readonly KnownAgent[] {
   return agents.filter((agent) => agent.place !== "elsewhere");
 }
@@ -28,23 +23,6 @@ export function receiverOf(
     return receivers.find((agent) => agent.agentId === wantedAgentId);
   }
   return receivers.length === 1 ? receivers[0] : undefined;
-}
-
-export function askAgainTargetOf(
-  agents: readonly KnownAgent[],
-  originalAgentId: string | undefined,
-): AskAgainTarget | undefined {
-  const receivers = receiversHere(agents);
-  if (originalAgentId !== undefined) {
-    const same = receivers.find((agent) => agent.agentId === originalAgentId);
-    if (same) {
-      return { agent: same, isDifferent: false };
-    }
-  }
-  if (receivers.length === 1) {
-    return { agent: receivers[0]!, isDifferent: true };
-  }
-  return undefined;
 }
 
 export function nameOfAgent(agent: KnownAgent): string {

@@ -4,6 +4,7 @@ export const SETTLING_RATE = 30;
 export const STASH_RATE = 16;
 const EASING_RATE = 18;
 export const HAND_RATE = 34;
+export const FILE_LIST_RATE = 22;
 
 export interface Moving {
   value: number;

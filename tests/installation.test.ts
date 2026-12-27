@@ -13,20 +13,17 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { describeAgentSetup } from "../apps/desktop/src/main/agent-setup.ts";
 import { resolveRuntimeProfile } from "../apps/desktop/src/main/runtime-profile.ts";
 import {
   APP_NAME,
   MAC_BUNDLE_NAME,
   MCP_LAUNCHER_NAME,
   activateBuild,
-  installedMcpLauncherPath,
   pointToBuild,
   pruneBuilds,
   readInstallation,
   readInstallationLink,
   validateBuild,
-  type Installation,
 } from "../apps/desktop/src/main/installation/installation-files.ts";
 import { runInstallationCommand } from "../apps/desktop/src/main/installation/installation-process.ts";
 import {
@@ -135,57 +132,6 @@ describe("installation files", () => {
     expect(() => validateBuild(root, `${root}/builds/${COMMIT_A}`, "darwin")).not.toThrow();
     expect(() => validateBuild(root, `${root}/builds/not-a-commit`, "darwin")).toThrow();
     expect(() => validateBuild(root, `/other/builds/${COMMIT_A}`, "darwin")).toThrow();
-  });
-
-  it("formats MCP setup for installed launchers, standalone bundles, and dev checkouts", () => {
-    const installed = describeAgentSetup({
-      launcherPath: "/Users/me/.local/share/irudd-text/bin/irudd-text-mcp",
-      env: {},
-    });
-    expect(installed.claudeCommand).toBe(
-      'claude mcp add irudd-text --scope user -- "/Users/me/.local/share/irudd-text/bin/irudd-text-mcp"',
-    );
-    expect(installed.codexCommand).toBe(
-      'codex mcp add irudd-text -- "/Users/me/.local/share/irudd-text/bin/irudd-text-mcp"',
-    );
-    expect(JSON.parse(installed.otherClients)).toEqual({
-      mcpServers: {
-        "irudd-text": {
-          command: "/Users/me/.local/share/irudd-text/bin/irudd-text-mcp",
-        },
-      },
-    });
-
-    const dev = describeAgentSetup({
-      shimPath: "/repo/packages/mcp-bridge/src/bin/mcp-shim.ts",
-      env: { IRUDD_PROFILE: "work" },
-    });
-    expect(dev.claudeCommand).toBe(
-      'claude mcp add irudd-text --scope user -e "IRUDD_PROFILE=work" -- node "/repo/packages/mcp-bridge/src/bin/mcp-shim.ts"',
-    );
-    expect(JSON.parse(dev.otherClients)).toEqual({
-      mcpServers: {
-        "irudd-text": {
-          command: "node",
-          args: ["/repo/packages/mcp-bridge/src/bin/mcp-shim.ts"],
-          env: { IRUDD_PROFILE: "work" },
-        },
-      },
-    });
-  });
-
-  it("computes platform-appropriate MCP launcher paths", () => {
-    const mac: Installation = { root: "/opt/irudd-text", vp: "/bin/vp", commit: COMMIT_A };
-    const win: Installation = {
-      platform: "win32",
-      root: "C:\\Users\\me\\AppData\\Local\\irudd-text",
-      vp: "C:\\vp\\vp.exe",
-      commit: COMMIT_A,
-    };
-    expect(installedMcpLauncherPath(mac)).toBe("/opt/irudd-text/bin/irudd-text-mcp");
-    expect(installedMcpLauncherPath(win)).toBe(
-      "C:\\Users\\me\\AppData\\Local\\irudd-text\\bin\\irudd-text-mcp.exe",
-    );
   });
 
   it.skipIf(process.platform === "win32")(

@@ -10,7 +10,7 @@ import {
 } from "@irudd-text/core";
 import type { DesktopBridge, PictureArea } from "../../ipc.contract.ts";
 import { Store } from "../shared/store.ts";
-import { askAgainTargetOf, receiverOf, receiversHere } from "./agent-status.ts";
+import { receiverOf, receiversHere } from "./agent-status.ts";
 import { PAGE_WIDTH } from "../sheets/window-layout.ts";
 import type { Box } from "../sheets/window-layout.ts";
 import {
@@ -176,27 +176,6 @@ export class Glass {
 
   wipeAnswer(questionId: string, answerId: string): void {
     this.run(this.options.bridge.wipeAnswer({ questionId, answerId }));
-  }
-
-  askAgain(questionId: string): void {
-    const { questions } = this.state.get();
-    const asked = questions.find((question) => question.questionId === questionId);
-    const target = askAgainTargetOf(this.options.agents(), asked?.agentId);
-    if (target) {
-      this.run(this.options.bridge.askAgain({ questionId, agentId: target.agent.agentId }));
-    }
-  }
-
-  inviteAgent(agentId: string): void {
-    this.run(this.options.bridge.inviteAgent({ agentId }));
-  }
-
-  wipeEverythingAnswered(): void {
-    for (const question of this.state.get().questions) {
-      if (question.status === "answered") {
-        this.wipeQuestion(question.questionId);
-      }
-    }
   }
 
   setMessage(message: string): void {

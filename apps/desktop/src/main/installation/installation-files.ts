@@ -76,15 +76,6 @@ export function installationAppDirectory(build: string, platform?: "win32"): str
   );
 }
 
-export function installedMcpLauncherPath(installation: Installation): string {
-  const pathOps = installation.platform === "win32" ? win32 : path.posix;
-  return pathOps.join(
-    installation.root,
-    "bin",
-    installation.platform === "win32" ? `${MCP_LAUNCHER_NAME}.exe` : MCP_LAUNCHER_NAME,
-  );
-}
-
 export async function readInstallation(appDirectory: string): Promise<Installation> {
   const manifest = JSON.parse(await readFile(path.join(appDirectory, "package.json"), "utf8")) as {
     readonly iruddTextInstallation?: unknown;

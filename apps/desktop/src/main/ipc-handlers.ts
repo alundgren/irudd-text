@@ -20,7 +20,6 @@ import type { PreviewFiles } from "./preview-protocol.ts";
 import {
   AUTHORITY_PORT_REQUEST_CHANNEL,
   SHELL_CALL_CHANNELS,
-  type AgentSetup,
   type ShellCalls,
 } from "../ipc.contract.ts";
 
@@ -36,7 +35,6 @@ export interface RegisterIpcHandlersOptions {
   readonly revealWindow: () => void;
   readonly assertShellSender: (event: Pick<IpcMainEvent, "senderFrame">) => void;
   readonly getAuthorityLostReason: () => string | undefined;
-  readonly agentSetup: AgentSetup;
   readonly updates: AppUpdates;
   readonly onRestartToUpdate: () => Promise<void>;
 }
@@ -70,7 +68,6 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
     revealWindow,
     assertShellSender,
     getAuthorityLostReason,
-    agentSetup,
     updates,
     onRestartToUpdate,
   } = options;
@@ -136,7 +133,6 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
         await shell.openExternal(url.href);
       }
     },
-    getAgentSetup: () => Promise.resolve(agentSetup),
     getUpdateStatus: () => Promise.resolve(updates.snapshot()),
     checkForUpdates: () => {
       void updates.check();

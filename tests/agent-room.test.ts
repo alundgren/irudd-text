@@ -116,7 +116,7 @@ describe("folder-scoped agent room", () => {
     });
   });
 
-  it("starts empty with no folder open, joins on successful tool call or invite, and clears visits on folder switch", async () => {
+  it("starts empty with no folder open, joins on successful tool call, and clears visits on folder switch", async () => {
     const otherRepo = path.join(root, "other-repo");
     const nextRepo = path.join(root, "next-repo");
     await fs.mkdir(otherRepo, { recursive: true });
@@ -152,12 +152,6 @@ describe("folder-scoped agent room", () => {
     await expect.poll(presence).toEqual({
       canSendMarks: false,
       agents: [expect.objectContaining({ agentId: "t3:chat-other", place: "elsewhere" })],
-    });
-
-    await human.call("inviteAgent", { agentId: "t3:chat-other" });
-    await expect.poll(presence).toEqual({
-      canSendMarks: true,
-      agents: [expect.objectContaining({ agentId: "t3:chat-other", place: "visitor" })],
     });
   });
 

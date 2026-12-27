@@ -3,18 +3,15 @@ import { pathToFileURL } from "node:url";
 import { Menu, app, shell, type BrowserWindow } from "electron";
 import {
   SHELL_EVENT_CHANNELS,
-  type AgentSetup,
   type MainShellEventName,
   type MenuAction,
   type ShellEventPayloads,
 } from "../ipc.contract.ts";
-import { describeAgentSetup } from "./agent-setup.ts";
 import { showIconInDock, stayOutOfDock } from "./app-icon.ts";
 import { buildApplicationMenuTemplate } from "./application-menu.ts";
 import { startAuthorityHost, type AuthorityHost } from "./authority-host.ts";
 import {
   APP_NAME,
-  installedMcpLauncherPath,
   readInstallation,
   type Installation,
 } from "./installation/installation-files.ts";
@@ -48,8 +45,6 @@ const APP_ROOT = app.isPackaged ? app.getAppPath() : path.resolve(import.meta.di
 const DAEMON_ENTRY = path.join(APP_ROOT, "dist/daemon/authority-daemon.mjs");
 const PRELOAD_PATH = path.join(APP_ROOT, "dist/preload/preload.cjs");
 const RENDERER_HTML_PATH = path.join(APP_ROOT, "dist/renderer/index.html");
-const PACKAGED_SHIM_PATH = path.join(APP_ROOT, "dist/mcp/mcp-shim.mjs");
-const DEV_SHIM_PATH = path.resolve(APP_ROOT, "../../packages/mcp-bridge/src/bin/mcp-shim.ts");
 const SHELL_URL = pathToFileURL(RENDERER_HTML_PATH).href;
 const RUNTIME_PROFILE = resolveRuntimeProfile({ isPackaged: app.isPackaged, env: process.env });
 const QUIT_SHUTDOWN_WAIT_MS = 2_000;
@@ -110,26 +105,6 @@ async function prepareAuthority(starting: Promise<AuthorityHost>): Promise<Runni
     host,
     pictures: new MarkPictures(host.endpoint.stateDir, () => mainWindow),
   };
-}
-
-function buildAgentSetup(
-  installation: Installation | undefined,
-  env: Readonly<Record<string, string | undefined>>,
-): AgentSetup {
-  if (installation) {
-    return describeAgentSetup({
-      launcherPath: installedMcpLauncherPath(installation),
-      env,
-    });
-  }
-  if (app.isPackaged) {
-    return describeAgentSetup({
-      shimPath: PACKAGED_SHIM_PATH,
-      nodeExecutable: process.execPath,
-      env,
-    });
-  }
-  return describeAgentSetup({ shimPath: DEV_SHIM_PATH, env });
 }
 
 async function finishShutdown(relaunchTarget?: RelaunchTarget): Promise<void> {
@@ -231,7 +206,6 @@ async function boot(): Promise<void> {
   registerIpcHandlers({
     authority,
     previews,
-    agentSetup: buildAgentSetup(installation, RUNTIME_PROFILE.authorityEnv),
     updates,
     onRestartToUpdate: async () => {
       const relaunchTarget = await updates.activate();

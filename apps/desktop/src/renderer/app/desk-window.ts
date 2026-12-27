@@ -392,7 +392,7 @@ export class DeskWindow {
 
   toggleDrawer(): void {
     const isOpen = this.state.get().drawerPage !== undefined;
-    this.state.patch({ drawerPage: isOpen ? undefined : "agent" });
+    this.state.patch({ drawerPage: isOpen ? undefined : "settings" });
   }
 
   copyText(text: string): void {
