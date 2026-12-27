@@ -219,6 +219,9 @@ export class Stage {
   }
 
   showFileList(isWanted: boolean, slides: boolean): void {
+    if (this.isFileListWanted !== isWanted) {
+      this.putBack();
+    }
     this.isFileListWanted = isWanted;
     if (slides) {
       this.wake();
@@ -593,9 +596,7 @@ export class Stage {
   private windowResized(): void {
     if (this.viewport) {
       this.putBack();
-      this.measureRoom();
-      this.keepUpWithRoom();
-      this.scrollTo(this.scrollGoal);
+      this.followRoom();
       this.syncMountedSheets();
       this.wake();
     }
@@ -607,19 +608,33 @@ export class Stage {
     }
   }
 
-  private keepUpWithRoom(): void {
-    if (this.isStashOpen || this.opening.value > 0) {
-      return;
-    }
-    const frame = this.frame();
-    for (const uri of frame.slots.keys()) {
+  private followRoom(): void {
+    const before = this.stancesInWindowNow();
+    this.measureRoom();
+    for (const [uri, after] of this.stancesInWindowNow()) {
       const standing = this.standing.get(uri);
-      const goal = this.goalFor(uri, frame);
-      if (standing?.isInPlace && goal && this.hand?.uri !== uri) {
-        standing.jumpTo(goal);
+      const goalBefore = before.get(uri);
+      if (standing && goalBefore) {
+        standing.carry(goalBefore, after);
         standing.draw();
       }
     }
+    this.scrollTo(this.scrollGoal);
+  }
+
+  private stancesInWindowNow(): ReadonlyMap<DocumentUri, Stance> {
+    const stances = new Map<DocumentUri, Stance>();
+    if (this.isStashOpen || this.opening.value > 0) {
+      return stances;
+    }
+    const frame = this.frame();
+    for (const uri of frame.slots.keys()) {
+      const goal = this.hand?.uri === uri ? undefined : this.goalFor(uri, frame);
+      if (goal) {
+        stances.set(uri, goal);
+      }
+    }
+    return stances;
   }
 
   private moveFileList(seconds: number | undefined): boolean {
@@ -635,8 +650,7 @@ export class Stage {
       isMoving = springTowards(fileListPart, goal, FILE_LIST_RATE, seconds, NEARLY_OPEN);
     }
     this.placeFileList();
-    this.measureRoom();
-    this.keepUpWithRoom();
+    this.followRoom();
     return isMoving;
   }
 

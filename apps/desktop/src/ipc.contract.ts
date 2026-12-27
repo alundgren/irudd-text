@@ -79,8 +79,6 @@ export const FORWARDED_AUTHORITY_METHODS = [
   "createUntitled",
   "closeBuffer",
   "leaveBuffer",
-  "listUnsavedWork",
-  "discardUnsavedWork",
   "getBufferSnapshot",
   "applyRawChanges",
   "saveBuffer",
