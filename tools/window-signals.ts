@@ -69,10 +69,28 @@ export async function resizeWindow(
   size: WindowSize,
 ): Promise<void> {
   const window = await app.browserWindow(page);
-  await window.evaluate((shown, { width, height }) => shown.setContentSize(width, height), size);
-  const hasSize = ({ width, height }: WindowSize): boolean =>
-    innerWidth === width && innerHeight === height;
-  await page.waitForFunction(hasSize, size, { timeout: RESIZE_LIMIT_MS }).catch(() => {
+  const actual = await window.evaluate((shown, { width, height }) => {
+    shown.setContentSize(width, height);
+    const [contentWidth, contentHeight] = shown.getContentSize();
+    const bounds = shown.getBounds();
+    return {
+      content: { width: contentWidth ?? 0, height: contentHeight ?? 0 },
+      bounds: { width: bounds.width, height: bounds.height },
+    };
+  }, size);
+  if (actual.content.width !== size.width || actual.content.height !== size.height) {
+    throw new Error(`The window cannot be ${size.width}x${size.height}. 480x360 is the smallest.`);
+  }
+  const hasSize = ({
+    content,
+    bounds,
+  }: {
+    readonly content: WindowSize;
+    readonly bounds: WindowSize;
+  }): boolean =>
+    (innerWidth === content.width && innerHeight === content.height) ||
+    (innerWidth === bounds.width && innerHeight === bounds.height);
+  await page.waitForFunction(hasSize, actual, { timeout: RESIZE_LIMIT_MS }).catch(() => {
     throw new Error(`The window cannot be ${size.width}x${size.height}. 480x360 is the smallest.`);
   });
   await waitForNextPaint(page);
