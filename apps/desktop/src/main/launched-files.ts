@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 import path from "node:path";
-import type { AuthorityIpcClient } from "@irudd-text/authority";
+import { waitForMacFolderPermission, type AuthorityIpcClient } from "@irudd-text/authority";
 import * as Schema from "effect/Schema";
 
 const AbsolutePathSchema = Schema.String.check(
@@ -28,8 +28,12 @@ function problemWith(filePath: string, error: unknown, isTooLate: boolean): stri
   if (isTooLate) {
     return `${name} took too long to open. Open it again.`;
   }
-  return (error as { readonly code?: unknown } | null)?.code === "ENOENT"
-    ? `${name} could not be found. It may have been moved or deleted.`
+  const code = (error as { readonly code?: unknown } | null)?.code;
+  if (code === "ENOENT") {
+    return `${name} could not be found. It may have been moved or deleted.`;
+  }
+  return code === "EPERM" && process.platform === "darwin"
+    ? `${name} could not be opened because irudd-text may not use its folder. Allow the folder in System Settings → Privacy & Security → Files & Folders.`
     : `${name} could not be opened. Check that it is a file you can read.`;
 }
 
@@ -53,6 +57,7 @@ function beforeAbort<Result>(
 
 async function requireReachable(filePath: string): Promise<void> {
   await stat(filePath);
+  await waitForMacFolderPermission(path.dirname(filePath));
 }
 
 export async function openLaunchedFiles(

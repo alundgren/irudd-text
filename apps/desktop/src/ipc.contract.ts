@@ -136,6 +136,8 @@ export interface UpdateStatus {
   readonly output?: string | undefined;
 }
 
+export type DefaultFilesOutcome = "asked" | "nothingLeft";
+
 export interface ShellCalls {
   readonly revealWindow: () => Promise<void>;
   readonly openFileDialog: () => Promise<OpenFileResult | null>;
@@ -150,7 +152,7 @@ export interface ShellCalls {
   readonly getPreviewUrl: (params: { readonly uri: DocumentUri }) => Promise<string | null>;
   readonly openLink: (params: { readonly url: string }) => Promise<void>;
   readonly canChooseDefaultFiles: () => Promise<boolean>;
-  readonly chooseDefaultFiles: () => Promise<void>;
+  readonly chooseDefaultFiles: () => Promise<DefaultFilesOutcome>;
   readonly getUpdateStatus: () => Promise<UpdateStatus>;
   readonly checkForUpdates: () => Promise<void>;
   readonly cancelUpdate: () => Promise<void>;

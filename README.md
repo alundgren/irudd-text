@@ -26,6 +26,11 @@ complete `irudd-text.app` in `~/Applications` for Finder and Spotlight, links
 the MCP launcher at `~/.local/share/irudd-text/bin/irudd-text-mcp`, and opens
 the app. Apple's command line tools are required (`xcode-select --install`).
 
+Finder lists `irudd-text` under **Open With** for Markdown, text and HTML files.
+To make it the default, go to Drawer → Settings and press **Choose file types**.
+macOS then asks about each file type. Before macOS 27, select a file in Finder,
+press ⌘I, pick `irudd-text` under **Open with** and press **Change All**.
+
 ## Install on Windows 11 x64
 
 Install Git for Windows, then run this in native PowerShell:

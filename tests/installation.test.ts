@@ -326,6 +326,47 @@ describe("installation files", () => {
   );
 
   it.skipIf(process.platform === "win32")(
+    "opens late files with the new bundle, and starts it alone when that fails",
+    async () => {
+      const dir = await makeTempDir("irudd-text-relaunch-files-");
+      const bundlePath = path.join(dir, "My Apps", MAC_BUNDLE_NAME);
+      const late = path.join(dir, "späte notiz.md");
+      const recordPath = path.join(dir, "calls.txt");
+      const donePath = path.join(dir, "done.txt");
+      const fakeOpen = path.join(dir, "fake-open.sh");
+      await writeFile(
+        fakeOpen,
+        [
+          "#!/bin/sh",
+          `printf '%s|' "$@" >> "${recordPath}"`,
+          `echo >> "${recordPath}"`,
+          `[ "$2" = "-a" ] && [ -e "${path.join(dir, "refuse")}" ] && exit 1`,
+          `echo done > "${donePath}"`,
+        ].join("\n"),
+      );
+      await chmod(fakeOpen, 0o755);
+      const exitedApp = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+      await new Promise((resolve) => exitedApp.once("exit", resolve));
+      const relaunch = async (): Promise<readonly string[]> => {
+        await rm(donePath, { force: true });
+        await rm(recordPath, { force: true });
+        await scheduleMacBundleRelaunch(bundlePath, {
+          parentPid: exitedApp.pid,
+          openCommand: fakeOpen,
+          filePaths: [late],
+        });
+        await waitForFileContent(donePath);
+        return (await readFile(recordPath, "utf8")).trim().split("\n");
+      };
+
+      const withFile = `-n|-a|${bundlePath}|--|${late}|`;
+      expect(await relaunch()).toEqual([withFile]);
+      await writeFile(path.join(dir, "refuse"), "");
+      expect(await relaunch()).toEqual([withFile, `-n|--|${bundlePath}|`]);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
     "stops waiting if the exiting app never terminates and rejects invalid relaunch inputs",
     async () => {
       await expect(scheduleMacBundleRelaunch("relative/irudd-text.app")).rejects.toThrow(

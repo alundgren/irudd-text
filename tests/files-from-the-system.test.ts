@@ -14,10 +14,13 @@ import {
   launchDataFrom,
   openLaunchedFiles,
 } from "../apps/desktop/src/main/launched-files.ts";
+import { MAC_INFO } from "../tools/mac-info.ts";
+import { macAsksAboutFileTypes } from "../apps/desktop/src/main/mac-default-files.ts";
 import { READY_WINDOW_SELECTOR, launchHiddenDesktopApp } from "../tools/hidden-desktop-app.ts";
 import { packageWindowsLaunchers } from "../tools/package-windows-launcher.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
+const IS_MAC = process.platform === "darwin";
 const exec = promisify(execFile);
 
 async function makeTempDir(): Promise<string> {
@@ -26,13 +29,22 @@ async function makeTempDir(): Promise<string> {
   return dir;
 }
 
-async function launch(
-  launchArguments: readonly string[],
-): Promise<{ readonly app: ElectronApplication; readonly page: Page }> {
+interface FilesAtStart {
+  readonly filePaths?: readonly string[];
+  readonly macAsksFirst?: boolean;
+}
+
+async function launch({ filePaths = [], macAsksFirst = false }: FilesAtStart = {}): Promise<{
+  readonly app: ElectronApplication;
+  readonly page: Page;
+}> {
+  const folder = await makeTempDir();
   const app = await launchHiddenDesktopApp({
     profile: `sys${crypto.randomBytes(4).toString("hex")}`,
-    stateDir: path.join(await makeTempDir(), "state"),
-    launchArguments,
+    stateDir: path.join(folder, "state"),
+    ...(IS_MAC
+      ? { preparationScript: await writeFinderScript(folder, filePaths, macAsksFirst) }
+      : { launchArguments: filePaths }),
   });
   onTestFinished(() => app.close());
   const page = await app.firstWindow();
@@ -40,10 +52,51 @@ async function launch(
   return { app, page };
 }
 
-function openFromAnotherLaunch(app: ElectronApplication, launchData: unknown): Promise<boolean> {
+async function writeFinderScript(
+  folder: string,
+  filePaths: readonly string[],
+  macAsksFirst: boolean,
+): Promise<string> {
+  const script = path.join(folder, "finder.cjs");
+  await fs.writeFile(
+    script,
+    `const { app } = require("electron");
+const fs = require("node:fs/promises");
+app.on("newListener", (name) => {
+  if (name !== "open-file") return;
+  process.nextTick(() => {
+    for (const filePath of ${JSON.stringify(filePaths)}) {
+      app.emit("open-file", { preventDefault() {} }, filePath);
+    }
+  });
+});
+if (${macAsksFirst}) {
+  const { opendir } = fs;
+  const answer = new Promise((resolve) => { globalThis.answerMac = resolve; });
+  fs.opendir = async (...args) => {
+    if (await answer) return opendir(...args);
+    throw Object.assign(new Error("not permitted"), { code: "EPERM" });
+  };
+  require("node:module").syncBuiltinESMExports();
+}
+`,
+  );
+  return script;
+}
+
+function answerMac(app: ElectronApplication, isAllowed: boolean): Promise<void> {
+  return app.evaluate((_electron, allowed) => {
+    (globalThis as unknown as { answerMac: (allowed: boolean) => void }).answerMac(allowed);
+  }, isAllowed);
+}
+
+function openWhileRunning(app: ElectronApplication, filePath: string): Promise<boolean> {
   return app.evaluate(
-    ({ app: electronApp }, data) => electronApp.emit("second-instance", {}, [], "", data),
-    launchData,
+    ({ app: electronApp }, { isMac, data }) =>
+      isMac
+        ? electronApp.emit("open-file", { preventDefault: () => undefined }, data.filePaths[0])
+        : electronApp.emit("second-instance", {}, [], "", data),
+    { isMac: IS_MAC, data: { filePaths: [filePath] } },
   );
 }
 
@@ -91,94 +144,207 @@ describe("files the system asks the app to open", () => {
     expect(shown).toEqual([]);
   });
 
-  it("opens the file it was started with, then one from a second launch", async () => {
+  it("opens the file it was started with, then one while running", async () => {
     const folder = await makeTempDir();
     const first = path.join(folder, "first file.txt");
     const second = path.join(folder, "zweite ö.txt");
     await fs.writeFile(first, "one\n");
     await fs.writeFile(second, "two\n");
 
-    const { app, page } = await launch([first]);
+    const { app, page } = await launch({ filePaths: [first] });
     await page.getByRole("region", { name: "first file.txt", exact: true }).waitFor();
-    expect(await app.evaluate(() => process.cwd())).toBe(os.homedir());
+    if (process.platform === "win32") {
+      expect(await app.evaluate(() => process.cwd())).toBe(os.homedir());
+    }
 
-    await openFromAnotherLaunch(app, launchDataFrom([second], folder));
+    await openWhileRunning(app, second);
     await page.getByRole("region", { name: "zweite ö.txt", exact: true }).waitFor();
   });
 
   it("says so when the file is gone, at the start and later", async () => {
     const folder = await makeTempDir();
-    const { app, page } = await launch([
-      path.join(folder, "gone.md"),
-      path.join(folder, "lost.md"),
-    ]);
+    const { app, page } = await launch({
+      filePaths: [path.join(folder, "gone.md"), path.join(folder, "lost.md")],
+    });
     await page
       .getByText("gone.md could not be found. It may have been moved or deleted.")
       .waitFor();
     await page.getByText("lost.md could not be found.").waitFor();
 
-    await openFromAnotherLaunch(app, launchDataFrom(["also gone.md"], folder));
+    await openWhileRunning(app, path.join(folder, "also gone.md"));
     await page.getByText("also gone.md could not be found.").waitFor();
   });
 
-  it("passes a file that arrives while quitting on to the next start", async () => {
-    const folder = await makeTempDir();
-    const record = path.join(folder, "relaunch.json");
-    const late = path.join(folder, "late.md");
-    const { app } = await launch([]);
-    const closed = app.waitForEvent("close");
-    await app.evaluate(
-      ({ app: electronApp }, { recordPath, data }) => {
-        electronApp.relaunch = (options) => {
-          process
-            .getBuiltinModule("node:fs")
-            .writeFileSync(recordPath, JSON.stringify(options?.args));
-        };
-        setImmediate(() => {
-          electronApp.quit();
-          electronApp.emit("second-instance", {}, [], "", data);
-        });
-      },
-      { recordPath: record, data: launchDataFrom([late], folder) },
-    );
-    await closed;
-    const args = JSON.parse(await fs.readFile(record, "utf8")) as readonly string[];
-    expect(args.at(-1)).toBe(late);
-    expect(path.isAbsolute(args[0]!)).toBe(true);
+  it.runIf(IS_MAC)("shows the window while macOS asks, and the file after the answer", async () => {
+    const file = path.join(await makeTempDir(), "asked about.txt");
+    await fs.writeFile(file, "yes\n");
+    const { app, page } = await launch({ filePaths: [file], macAsksFirst: true });
+    const sheet = page.getByRole("region", { name: "asked about.txt", exact: true });
+    expect(await sheet.count()).toBe(0);
+    expect(await page.getByText("took too long").count()).toBe(0);
+    await answerMac(app, true);
+    await sheet.waitFor();
   });
 
-  it("offers the Windows settings for default files only in an app Windows knows", async () => {
-    const { app, page } = await launch([]);
-    const choose = page.getByRole("button", { name: "Choose file types" });
-    const openSettings = async (): Promise<void> => {
-      await page.keyboard.press("ControlOrMeta+,");
-      await page.getByRole("group", { name: "Text size" }).waitFor();
-    };
-    await openSettings();
-    expect(await choose.count()).toBe(0);
-    await page.keyboard.press("Escape");
-    await page.getByRole("group", { name: "Text size" }).waitFor({ state: "detached" });
+  it.runIf(IS_MAC)("says where to allow a folder the user kept closed", async () => {
+    const file = path.join(await makeTempDir(), "kept out.txt");
+    await fs.writeFile(file, "no\n");
+    const { app, page } = await launch({ filePaths: [file], macAsksFirst: true });
+    await answerMac(app, false);
+    await page.getByText("kept out.txt could not be opened").waitFor();
+    await page.getByText("Privacy & Security → Files & Folders").waitFor();
+  });
 
-    await app.evaluate(({ ipcMain, shell }, channel) => {
-      ipcMain.removeHandler(channel);
-      ipcMain.handle(channel, () => true);
-      shell.openExternal = () => {
-        shell.openExternal = (url) => {
-          (globalThis as { openedUrl?: string }).openedUrl = url;
-          return Promise.resolve();
-        };
-        return Promise.reject(new Error("0x2"));
+  it.runIf(IS_MAC)(
+    "passes a file that arrives while quitting to the next start of the bundle",
+    async () => {
+      const folder = await makeTempDir();
+      const record = path.join(folder, "relaunch.json");
+      const late = path.join(folder, "late.md");
+      const { app } = await launch();
+      const closed = app.waitForEvent("close");
+      await app.evaluate(
+        ({ app: electronApp }, { recordPath, latePath }) => {
+          const childProcess = process.getBuiltinModule("node:child_process");
+          childProcess.spawn = ((_command: string, args: readonly string[]) => {
+            process.getBuiltinModule("node:fs").writeFileSync(recordPath, JSON.stringify(args));
+            const { EventEmitter } = process.getBuiltinModule("node:events");
+            const child = Object.assign(new EventEmitter(), { unref: () => undefined });
+            setImmediate(() => child.emit("spawn"));
+            return child;
+          }) as unknown as typeof childProcess.spawn;
+          process.getBuiltinModule("node:module").syncBuiltinESMExports();
+          Object.defineProperty(electronApp, "isPackaged", { value: true });
+          process.execPath = "/Apps/irudd-text.app/Contents/MacOS/irudd-text";
+          setImmediate(() => {
+            electronApp.quit();
+            electronApp.emit("open-file", { preventDefault: () => undefined }, latePath);
+          });
+        },
+        { recordPath: record, latePath: late },
+      );
+      await closed;
+      const args = JSON.parse(await fs.readFile(record, "utf8")) as readonly string[];
+      expect(args).toContain("/Apps/irudd-text.app");
+      expect(args.at(-1)).toBe(late);
+    },
+  );
+
+  it.runIf(process.platform === "win32")(
+    "passes a file that arrives while quitting on to the next start",
+    async () => {
+      const folder = await makeTempDir();
+      const record = path.join(folder, "relaunch.json");
+      const late = path.join(folder, "late.md");
+      const { app } = await launch();
+      const closed = app.waitForEvent("close");
+      await app.evaluate(
+        ({ app: electronApp }, { recordPath, data }) => {
+          electronApp.relaunch = (options) => {
+            process
+              .getBuiltinModule("node:fs")
+              .writeFileSync(recordPath, JSON.stringify(options?.args));
+          };
+          setImmediate(() => {
+            electronApp.quit();
+            electronApp.emit("second-instance", {}, [], "", data);
+          });
+        },
+        { recordPath: record, data: launchDataFrom([late], folder) },
+      );
+      await closed;
+      const args = JSON.parse(await fs.readFile(record, "utf8")) as readonly string[];
+      expect(args.at(-1)).toBe(late);
+      expect(path.isAbsolute(args[0]!)).toBe(true);
+    },
+  );
+
+  it("offers itself for its file types without claiming to own them", () => {
+    const types = MAC_INFO.CFBundleDocumentTypes;
+    expect(types.flatMap((type) => type.LSItemContentTypes).sort()).toEqual([
+      "net.daringfireball.markdown",
+      "public.html",
+      "public.plain-text",
+    ]);
+    expect(types.map((type) => type.LSHandlerRank)).toEqual(types.map(() => "Alternate"));
+  });
+
+  it.runIf(IS_MAC)(
+    "lets macOS ask about default files, and says when nothing is left",
+    async () => {
+      const { app, page } = await launch();
+      await app.evaluate(
+        ({ ipcMain }, { can, choose }) => {
+          ipcMain.removeHandler(can);
+          ipcMain.handle(can, () => true);
+          ipcMain.removeHandler(choose);
+          const outcomes = [
+            () => Promise.reject(new Error("no")),
+            () => "asked",
+            () => "nothingLeft",
+          ];
+          ipcMain.handle(choose, () => outcomes.shift()!());
+        },
+        {
+          can: SHELL_CALL_CHANNELS.canChooseDefaultFiles,
+          choose: SHELL_CALL_CHANNELS.chooseDefaultFiles,
+        },
+      );
+      await page.keyboard.press("ControlOrMeta+,");
+      const choose = page.getByRole("button", { name: "Choose file types" });
+      const failure = page.getByText("macOS did not change the app for your files.");
+      const nothingLeft = page.getByText("irudd-text already opens Markdown, text and HTML files.");
+      await choose.click();
+      await failure.waitFor();
+      await choose.click();
+      await failure.waitFor({ state: "detached" });
+      expect(await nothingLeft.count()).toBe(0);
+      await choose.click();
+      await nothingLeft.waitFor();
+    },
+  );
+
+  it.runIf(process.platform === "win32")(
+    "offers the Windows settings for default files only in an app Windows knows",
+    async () => {
+      const { app, page } = await launch();
+      const choose = page.getByRole("button", { name: "Choose file types" });
+      const openSettings = async (): Promise<void> => {
+        await page.keyboard.press("ControlOrMeta+,");
+        await page.getByRole("group", { name: "Text size" }).waitFor();
       };
-    }, SHELL_CALL_CHANNELS.canChooseDefaultFiles);
-    await openSettings();
-    await choose.click();
-    const failure = page.getByText("Windows Settings did not open.");
-    await failure.waitFor();
-    await choose.click();
-    await failure.waitFor({ state: "detached" });
-    await expect
-      .poll(() => app.evaluate(() => (globalThis as { openedUrl?: string }).openedUrl))
-      .toBe(WINDOWS_DEFAULT_FILES_URL);
+      await openSettings();
+      expect(await choose.count()).toBe(0);
+      await page.keyboard.press("Escape");
+      await page.getByRole("group", { name: "Text size" }).waitFor({ state: "detached" });
+
+      await app.evaluate(({ ipcMain, shell }, channel) => {
+        ipcMain.removeHandler(channel);
+        ipcMain.handle(channel, () => true);
+        shell.openExternal = () => {
+          shell.openExternal = (url) => {
+            (globalThis as { openedUrl?: string }).openedUrl = url;
+            return Promise.resolve();
+          };
+          return Promise.reject(new Error("0x2"));
+        };
+      }, SHELL_CALL_CHANNELS.canChooseDefaultFiles);
+      await openSettings();
+      await choose.click();
+      const failure = page.getByText("Windows Settings did not open.");
+      await failure.waitFor();
+      await choose.click();
+      await failure.waitFor({ state: "detached" });
+      await expect
+        .poll(() => app.evaluate(() => (globalThis as { openedUrl?: string }).openedUrl))
+        .toBe(WINDOWS_DEFAULT_FILES_URL);
+    },
+  );
+});
+
+describe("macOS versions that ask before changing a default app", () => {
+  it("offers the choice from macOS 27", () => {
+    expect(["26.4", "27.0.1", "28"].map(macAsksAboutFileTypes)).toEqual([false, true, true]);
   });
 });
 

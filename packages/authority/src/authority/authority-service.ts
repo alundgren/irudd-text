@@ -34,6 +34,7 @@ import {
 import { AuthorityError, toFileError } from "../authority-error.ts";
 import { readChatDetails, sendToChat } from "../chats/t3-command.ts";
 import { DiskWatcher } from "../fs/disk-watcher.ts";
+import { waitForMacFolderPermission } from "../fs/folder-permission.ts";
 import {
   createFileOnDisk,
   createFolderOnDisk,
@@ -214,6 +215,7 @@ export class AuthorityService {
   private readonly store: RecoveryStore;
   private readonly diskFiles: DiskFiles;
   private readonly watchFile: WatchFile | undefined;
+  private readonly watchesDisk: boolean;
   private readonly moveToTrash: AuthorityOptions["moveToTrash"];
   private readonly watchCleanups = new Map<DocumentUri, () => void>();
   private readonly buffers = new Map<DocumentUri, DocumentState>();
@@ -256,6 +258,7 @@ export class AuthorityService {
       options.enableDiskWatcher === false || options.watchFile
         ? undefined
         : new DiskWatcher({ debounceMs: options.watcherDebounceMs });
+    this.watchesDisk = watcher !== undefined;
     this.watchFile =
       options.watchFile ??
       (watcher ? (filePath, onChange) => watcher.watchFile(filePath, onChange) : undefined);
@@ -1067,10 +1070,13 @@ export class AuthorityService {
     filePath: string,
   ): Effect.Effect<LoadedFile, AuthorityError> {
     const movedRecovery = this.movedClosedRecovery.get(uri);
-    return Effect.try({
-      try: () => this.startWatchingFile(uri, filePath),
-      catch: toFileError,
-    }).pipe(
+    return this.waitUntilWatchingCannotBlock(filePath).pipe(
+      Effect.andThen(
+        Effect.try({
+          try: () => this.startWatchingFile(uri, filePath),
+          catch: toFileError,
+        }),
+      ),
       Effect.andThen(
         loadInitialFileState(this.store, this.diskFiles, uri, filePath, movedRecovery),
       ),
@@ -1258,6 +1264,14 @@ export class AuthorityService {
       }
     }
     return this.pendingRecoverySync.size === 0 && this.desk.flushUnsaved();
+  }
+
+  private waitUntilWatchingCannotBlock(filePath: string): Effect.Effect<void> {
+    return this.watchesDisk
+      ? Effect.promise(() =>
+          waitForMacFolderPermission(path.dirname(filePath)).catch(() => undefined),
+        )
+      : Effect.void;
   }
 
   private startWatchingFile(uri: DocumentUri, filePath: string): void {
