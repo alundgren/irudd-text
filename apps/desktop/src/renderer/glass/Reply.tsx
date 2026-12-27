@@ -18,7 +18,6 @@ export function Reply(): ReactNode {
   if (!question) {
     return null;
   }
-  const close = (): void => desk.state.patch({ openReplyId: undefined });
   return (
     <section className="reply" aria-label="Answer to your message" data-over-desk {...place}>
       <h3>{question.message}</h3>
@@ -33,13 +32,7 @@ export function Reply(): ReactNode {
           ))}
       </div>
       <div className="composer-actions">
-        <Button
-          className="key small-key"
-          onClick={() => desk.glass.wipeQuestion(question.questionId)}
-        >
-          Wipe
-        </Button>
-        <Button className="key" onClick={close}>
+        <Button className="key" onClick={() => desk.closeReply()}>
           Close
         </Button>
       </div>

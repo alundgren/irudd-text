@@ -170,12 +170,27 @@ export class Glass {
     this.options.onMarksChanged();
   }
 
-  wipeQuestion(questionId: string): void {
-    this.run(this.options.bridge.wipeQuestion({ questionId }));
-  }
-
   wipeAnswer(questionId: string, answerId: string): void {
     this.run(this.options.bridge.wipeAnswer({ questionId, answerId }));
+  }
+
+  leaveReply(questionId: string): void {
+    const question = this.state.get().questions.find((asked) => asked.questionId === questionId);
+    if (!question) {
+      return;
+    }
+    const answerIds = question.answers
+      .filter((answer) => sheetOfAnswer(question, answer) === undefined)
+      .map((answer) => answer.answerId);
+    this.answersSeen(answerIds);
+    if (question.status === "answered") {
+      answerIds.forEach((answerId) => this.wipeAnswer(questionId, answerId));
+    }
+  }
+
+  hasUnseenAnswerTo(question: Question): boolean {
+    const { unseenAnswerIds } = this.state.get();
+    return question.answers.some((answer) => unseenAnswerIds.has(answer.answerId));
   }
 
   setMessage(message: string): void {

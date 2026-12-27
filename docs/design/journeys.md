@@ -22,13 +22,13 @@ readers, and text works with AltGr, dead keys and input methods.
 
 ## Areas and what they leave out
 
-| Area                                            | For                   | Top jobs                                      | Not designed for                   | What we leave out                                       |
-| :---------------------------------------------- | :-------------------- | :-------------------------------------------- | :--------------------------------- | :------------------------------------------------------ |
-| [Window and stash](./areas/window.md)           | Juggling files        | Read one or two files, keep others at hand    | Dozens of open files               | Tabs, more than two files side by side, sorting         |
-| [Text and preview](./areas/text-and-preview.md) | Writing               | Edit, see the rendered page, look closely     | Designing a page, publishing       | A viewing mode, wrapping lines, zoom outside a close-up |
-| [Files](./areas/files.md)                       | Looking for something | Open a file, find by name, find by words      | Managing a disk                    | Version control, file buttons outside the menu          |
-| [Glass](./areas/glass.md)                       | Working with an agent | Point, ask, read the answer                   | Drawing, chatting at length        | A chat panel, marks when no agent can get them          |
-| [Drawer](./areas/drawer.md)                     | Looking for something | Settings, unsaved work, folders, agents, keys | Anything needed many times an hour | A second place to work                                  |
+| Area                                            | For                   | Top jobs                                   | Not designed for                   | What we leave out                                       |
+| :---------------------------------------------- | :-------------------- | :----------------------------------------- | :--------------------------------- | :------------------------------------------------------ |
+| [Window and stash](./areas/window.md)           | Juggling files        | Read one or two files, keep others at hand | Dozens of open files               | Tabs, more than two files side by side, sorting         |
+| [Text and preview](./areas/text-and-preview.md) | Writing               | Edit, see the rendered page, look closely  | Designing a page, publishing       | A viewing mode, wrapping lines, zoom outside a close-up |
+| [Files](./areas/files.md)                       | Looking for something | Open a file, find by name, find by words   | Managing a disk                    | Version control, file buttons outside the menu          |
+| [Glass](./areas/glass.md)                       | Working with an agent | Point, ask, read the answer                | Drawing, chatting at length        | A chat panel, marks when no agent can get them          |
+| [Drawer](./areas/drawer.md)                     | Looking for something | Settings, keys                             | Anything needed many times an hour | A second place to work                                  |
 
 ## Standing viewing principle
 

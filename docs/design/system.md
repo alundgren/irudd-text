@@ -53,19 +53,19 @@ The owner decided this. A change keeps it and never trades it for a generic look
 
 Each meaning has one colour and one form.
 
-| Meaning                                                                      | Colour                    | Form and place                                                         |
-| :--------------------------------------------------------------------------- | :------------------------ | :--------------------------------------------------------------------- |
-| You: your marks, and your words to the agent, also above its answer          | `--you`                   | Ink, numbered discs and words                                          |
-| Typing here                                                                  | `--field-on`              | The field's own thin edge turns blue                                   |
-| The agent: its lines, who gets your message                                  | `--agent`                 | Ink and words                                                          |
-| Chosen: the current file or folder, the row Enter takes, a switch that is on | `--chosen`                | A filled row or control with light text                                |
-| Chosen from a few choices or tabs, in `.choice`                              | None                      | A raised stone key in a shaded trough                                  |
-| Chosen in the stash: the file Enter takes                                    | `--gold`                  | A frame around the sheet                                               |
-| Next: the main action, a new answer, where a dragged file lands              | `--gold`, `--go`          | A gold key, a gold disc, or a gold frame around the place              |
-| Something went wrong, or deletes a file                                      | `--danger`, `--field-bad` | Words that say what happened, and the field's edge. Never colour alone |
-| About a file: unsaved, can't be edited                                       | None                      | Plain quiet words beside its name                                      |
-| Pressed or switched on                                                       | None                      | The key stays sunk                                                     |
-| Can't be used now                                                            | None                      | The key loses its height and its words fade                            |
+| Meaning                                                                      | Colour                    | Form and place                                                                                             |
+| :--------------------------------------------------------------------------- | :------------------------ | :--------------------------------------------------------------------------------------------------------- |
+| You: your marks, and your words to the agent, also above its answer          | `--you`                   | Ink, numbered discs and words                                                                              |
+| Typing here                                                                  | `--field-on`              | The field's own thin edge turns blue                                                                       |
+| The agent: the line from a mark to its answer, the dot while it works        | None                      | Quiet ink                                                                                                  |
+| Chosen: the current file or folder, the row Enter takes, a switch that is on | `--chosen`                | A filled row or control with light text                                                                    |
+| Chosen from a few choices or tabs, in `.choice`                              | None                      | A raised stone key in a shaded trough                                                                      |
+| Chosen in the stash: the file Enter takes                                    | `--gold`                  | A frame around the sheet                                                                                   |
+| Next: the main action, a new answer, where a dragged file lands              | `--gold`, `--go`          | A gold key, a gold disc, or a gold frame around the place                                                  |
+| Something went wrong, or deletes a file                                      | `--danger`, `--field-bad` | Words that say what happened, and the field's edge. Never colour alone. Nothing else is red, code included |
+| About a file: unsaved, can't be edited                                       | None                      | Plain quiet words beside its name                                                                          |
+| Pressed or switched on                                                       | None                      | The key stays sunk                                                                                         |
+| Can't be used now                                                            | None                      | The key loses its height and its words fade                                                                |
 
 ## Emphasis ladder
 
@@ -140,7 +140,8 @@ and icons reach 3:1. Controls that can't be used now may be fainter.
 
 Typing and moving sheets must stay smooth. Surfaces are plain gradients and
 shadows, without background blur. Movement uses position, scale and opacity,
-plus the size of the slider behind a choice and of the stash's edge. Only the
+plus the size of the slider behind a choice and of the stash's edge, and the
+width of the files while the list beside them slides. Only the
 caret and the dot of a busy agent keep moving.
 
 ## Standing decisions

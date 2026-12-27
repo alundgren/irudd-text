@@ -1,11 +1,13 @@
 import type {
   AuthorityEvent,
   PersistedFolderRecord,
+  Question,
   SavedArrangement,
 } from "@irudd-text/authority";
 import type { DocumentUri } from "@irudd-text/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { DesktopBridge } from "../apps/desktop/src/ipc.contract.ts";
+import { stepBack } from "../apps/desktop/src/renderer/app/commands.ts";
 import { DeskWindow } from "../apps/desktop/src/renderer/app/desk-window.ts";
 import { runWindowRequest } from "../apps/desktop/src/renderer/app/window-requests.ts";
 import { waitForPendingWork } from "../simulation/engine/delivery-scheduler.ts";
@@ -39,7 +41,22 @@ const ARRANGEMENTS: Readonly<Record<string, SavedArrangement>> = {
   C: arrangementOf("C", "file:///C/c.png"),
 };
 
+const ANSWERED_WITH_WORDS: Question = {
+  questionId: "q",
+  folderId: "A",
+  message: "What is this?",
+  marks: [],
+  picturePaths: [],
+  askedAtMs: 0,
+  status: "answered",
+  answers: [
+    { answerId: "one", text: "A test" },
+    { answerId: "two", text: "Of answers" },
+  ],
+};
+
 async function startWindowInFolderA() {
+  const wiped: string[] = [];
   const saved = new Map<string | null, readonly DocumentUri[]>();
   let letSlowFileFail: () => void = () => undefined;
   let sendEvent: (event: AuthorityEvent) => void = () => undefined;
@@ -61,6 +78,10 @@ async function startWindowInFolderA() {
         windowAttached: true,
         viewport: undefined,
       }),
+    wipeAnswer: ({ answerId }) => {
+      wiped.push(answerId);
+      return Promise.resolve();
+    },
     getExpandedPaths: () => Promise.resolve([]),
     saveSettings: () => Promise.resolve(),
     watchDirectory: ({ path }) => Promise.resolve({ path }),
@@ -102,6 +123,7 @@ async function startWindowInFolderA() {
   await desk.start();
   return {
     desk,
+    wiped,
     saved,
     letSlowFileFail: () => letSlowFileFail(),
     sendEvent: (event: AuthorityEvent) => sendEvent(event),
@@ -162,5 +184,28 @@ describe("switching folders", () => {
     desk.state.patch({ openReplyId: "q" });
     sendEvent({ kind: "question_removed", questionId: "q" });
     expect(desk.state.get().openReplyId).toBeUndefined();
+  });
+
+  it("steps back from a closing question first, then wipes every answer on the card", async () => {
+    const { desk, wiped } = await startWindowInFolderA();
+    desk.glass.questionChanged(ANSWERED_WITH_WORDS);
+    desk.state.patch({ openReplyId: "q", closingUri: UNSAVED_FILE });
+    stepBack(desk);
+    expect(desk.state.get()).toMatchObject({ openReplyId: "q", closingUri: undefined });
+    expect(wiped).toEqual([]);
+    stepBack(desk);
+    expect(desk.state.get().openReplyId).toBeUndefined();
+    expect(desk.glass.state.get().unseenAnswerIds.size).toBe(0);
+    expect(wiped).toEqual(["one", "two"]);
+  });
+
+  it("wipes answers whose card was closed early once the agent finishes without more words", async () => {
+    const { desk, sendEvent, wiped } = await startWindowInFolderA();
+    desk.glass.questionChanged({ ...ANSWERED_WITH_WORDS, status: "looking" });
+    desk.state.patch({ openReplyId: "q" });
+    desk.closeReply();
+    expect(wiped).toEqual([]);
+    sendEvent({ kind: "question_changed", question: ANSWERED_WITH_WORDS });
+    expect(wiped).toEqual(["one", "two"]);
   });
 });

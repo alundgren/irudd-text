@@ -173,7 +173,7 @@
 
 .leaders path {
   fill: none;
-  stroke: var(--agent);
+  stroke: var(--soft);
   stroke-width: 1.6;
 }
 
@@ -329,12 +329,10 @@
   min-width: 0;
   max-width: 100%;
   margin-right: auto;
-  color: var(--agent);
   font-weight: 600;
   white-space: nowrap;
 }
 
-.composer-receiver:not(.key),
 .composer-receiver > span {
   overflow: hidden;
   text-overflow: ellipsis;
