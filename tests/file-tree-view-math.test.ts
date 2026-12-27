@@ -269,6 +269,14 @@ describe("splitting names for middle truncation", () => {
     expect(splitFileName(dotWithAccent)).toEqual(whole(dotWithAccent));
   });
 
+  it("keeps the end of a long folder name, dots and all", () => {
+    expect(splitJoinedDirectories(["t3-3ff01c12-bd9d283a34946b63"])).toEqual({
+      start: "t3-3ff01c12-bd9d283a",
+      end: "34946b63",
+    });
+    expect(splitJoinedDirectories(["very-long-folder-1.2.zip"]).end).toBe("-1.2.zip");
+  });
+
   it("keeps the last folder of a joined row apart", () => {
     expect(splitJoinedDirectories(["src"])).toEqual(whole("src"));
     expect(splitJoinedDirectories(["src", "main", "java"])).toEqual({

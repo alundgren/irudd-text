@@ -28,17 +28,40 @@
   background: linear-gradient(var(--chosen), var(--chosen)) center / 3px 100% no-repeat;
 }
 
-.tree-area,
-.tree-place {
-  height: 100%;
-}
-
 .tree-area {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   container-type: inline-size;
 }
 
+.folder-heading {
+  flex: none;
+  padding: 11px 14px 10px;
+  border-bottom: 1px solid var(--groove);
+  line-height: 1.35;
+}
+
+.folder-heading > * {
+  overflow: hidden;
+  white-space: pre;
+}
+
+.folder-heading h2 {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 680;
+}
+
+.folder-heading p {
+  color: var(--soft);
+  font-size: 13px;
+}
+
 .tree-place {
-  padding-top: 9px;
+  flex: 1;
+  min-height: 0;
+  padding-top: 6px;
 }
 
 .tree-scroller {

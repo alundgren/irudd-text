@@ -70,11 +70,7 @@ export type AuthorityEvent =
       readonly column?: number | undefined;
       readonly snapshot?: BufferSnapshot | undefined;
     }
-  | {
-      readonly kind: "entry_moved";
-      readonly move: FileMove;
-      readonly folders: readonly PersistedFolderRecord[];
-    }
+  | { readonly kind: "entry_moved"; readonly move: FileMove }
   | { readonly kind: "entry_deleted"; readonly entryUri: DocumentUri }
   | {
       readonly kind: "window_requested";

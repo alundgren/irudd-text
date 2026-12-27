@@ -1,6 +1,5 @@
 import { Button } from "@ui-sdk/react/button";
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { lastNameIn } from "../shared/file-names.ts";
+import { useState, type ReactNode } from "react";
 import { Icon } from "../shared/Icon.tsx";
 import { IconButton } from "../shared/IconButton.tsx";
 import { shortcutText } from "../shared/shortcut-text.ts";
@@ -14,83 +13,7 @@ import {
   useIsOnNewEmptyFile,
   useStage,
 } from "./desk-context.ts";
-import type { FolderMenuOpenRequest } from "./FolderMenuPopup.tsx";
-import { LazyFolderMenuPopup, LazyMarkTools } from "./lazy-views.ts";
-
-function FolderMenu(): ReactNode {
-  const folder = useDeskState((state) => state.folder);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const wasOpenOnPointerDown = useRef(false);
-  const pointerPressId = useRef(0);
-  const [openRequest, setOpenRequest] = useState<FolderMenuOpenRequest>();
-
-  const openMenu = (focus: FolderMenuOpenRequest["focus"], event?: Event): void => {
-    wasOpenOnPointerDown.current = false;
-    if (trigger.current) {
-      setOpenRequest({ anchor: trigger.current, focus, event });
-    }
-  };
-
-  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      openMenu(event.key === "ArrowUp" ? "last" : "first", event.nativeEvent);
-    }
-  };
-
-  return (
-    <>
-      <button
-        ref={trigger}
-        type="button"
-        className="key folder-button"
-        aria-haspopup="menu"
-        aria-expanded={openRequest !== undefined}
-        title={folder?.rootPath}
-        onPointerDown={() => {
-          const isOpen = openRequest !== undefined;
-          const pressId = ++pointerPressId.current;
-          wasOpenOnPointerDown.current = isOpen;
-          if (isOpen) {
-            const clear = (): void => {
-              window.removeEventListener("pointerup", clear);
-              window.removeEventListener("pointercancel", clear);
-              setTimeout(() => {
-                if (pointerPressId.current === pressId) {
-                  wasOpenOnPointerDown.current = false;
-                }
-              }, 0);
-            };
-            window.addEventListener("pointerup", clear);
-            window.addEventListener("pointercancel", clear);
-          }
-        }}
-        onPointerCancel={() => {
-          wasOpenOnPointerDown.current = false;
-        }}
-        onClick={(event) => {
-          const isPointer = event.detail !== 0;
-          const suppress = isPointer && wasOpenOnPointerDown.current;
-          wasOpenOnPointerDown.current = false;
-          if (suppress) {
-            return;
-          }
-          openMenu(isPointer ? "popup" : "first", event.nativeEvent);
-        }}
-        onKeyDown={onKeyDown}
-      >
-        <span>{folder ? lastNameIn(folder.rootPath) : "No folder"}</span>
-        <Icon name="down" />
-      </button>
-      {openRequest !== undefined && (
-        <LazyFolderMenuPopup.Component
-          request={openRequest}
-          onClose={() => setOpenRequest(undefined)}
-        />
-      )}
-    </>
-  );
-}
+import { LazyMarkTools } from "./lazy-views.ts";
 
 function MarkToolsSlot(): ReactNode {
   const desk = useDesk();
@@ -161,7 +84,6 @@ export function TopBar(): ReactNode {
         >
           <Icon name="files" />
         </Button>
-        <FolderMenu />
         <IconButton
           icon="search"
           name="Go to a file"

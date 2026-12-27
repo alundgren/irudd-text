@@ -5,6 +5,7 @@ const LONGEST_EXTENSION_GRAPHEMES = 16;
 const STEM_TAIL_GRAPHEMES = 3;
 const MIN_EXTENSIONLESS_SPLIT_GRAPHEMES = 14;
 const EXTENSIONLESS_START_SHARE = 0.65;
+const LONGEST_EXTENSIONLESS_END_GRAPHEMES = 8;
 const RIGHT_TO_LEFT_TEXT =
   /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Adlam}\u200F\u202B\u202E\u2067]/u;
 const COMPOUND_EXTENSION_PREFIX = /^\p{Alphabetic}{1,8}$/u;
@@ -32,7 +33,10 @@ function splitWithoutExtension(
   if (graphemes.length < MIN_EXTENSIONLESS_SPLIT_GRAPHEMES) {
     return { start: fileName, end: "" };
   }
-  const splitGrapheme = Math.ceil(graphemes.length * EXTENSIONLESS_START_SHARE);
+  const splitGrapheme = Math.max(
+    Math.ceil(graphemes.length * EXTENSIONLESS_START_SHARE),
+    graphemes.length - LONGEST_EXTENSIONLESS_END_GRAPHEMES,
+  );
   const splitOffset = graphemes[splitGrapheme]?.index;
   if (splitOffset === undefined || splitOffset <= 0 || splitOffset >= fileName.length) {
     return { start: fileName, end: "" };
@@ -82,10 +86,19 @@ export function splitFileName(fileName: string): SplitLabel {
   return { start: fileName.slice(0, splitOffset), end: fileName.slice(splitOffset) };
 }
 
+function splitFolderName(folderName: string): SplitLabel {
+  return RIGHT_TO_LEFT_TEXT.test(folderName)
+    ? { start: folderName, end: "" }
+    : splitWithoutExtension(folderName, [...GRAPHEMES.segment(folderName)]);
+}
+
 export function splitJoinedDirectories(names: readonly string[]): SplitLabel {
   const joinedPath = names.join(PATH_SEPARATOR);
   const lastName = names.at(-1) ?? "";
-  if (names.length < 2 || RIGHT_TO_LEFT_TEXT.test(joinedPath)) {
+  if (names.length < 2) {
+    return splitFolderName(lastName);
+  }
+  if (RIGHT_TO_LEFT_TEXT.test(joinedPath)) {
     return { start: joinedPath, end: "" };
   }
   return { start: joinedPath.slice(0, joinedPath.length - lastName.length), end: lastName };

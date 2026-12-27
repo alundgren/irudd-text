@@ -12,9 +12,6 @@ export const LazyLinkQuestion = lazyComponent(() =>
 export const LazyNameQuestion = lazyComponent(() =>
   import("../files/NameQuestion.tsx").then((module) => module.NameQuestion),
 );
-export const LazyFolderMenuPopup = lazyComponent(() =>
-  import("./FolderMenuPopup.tsx").then((module) => module.FolderMenuPopup),
-);
 export const LazyMarkTools = lazyComponent(() =>
   import("./MarkTools.tsx").then((module) => module.MarkTools),
 );

@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import os from "node:os";
 import {
   anchorForLines,
   createChangeSet,
@@ -60,7 +61,7 @@ export interface DeskOptions {
 export interface DeskState {
   readonly settings: WindowSettings | null;
   readonly folder: PersistedFolderRecord | null;
-  readonly recentFolders: readonly PersistedFolderRecord[];
+  readonly homePath: string;
   readonly arrangement: SavedArrangement | null;
   readonly questions: readonly Question[];
   readonly presence: AgentPresence;
@@ -124,7 +125,7 @@ export class Desk {
     return {
       settings: this.options.store.loadSettings() ?? null,
       folder: folder ?? null,
-      recentFolders: [...folders].sort((left, right) => right.openedAtMs - left.openedAtMs),
+      homePath: os.homedir(),
       arrangement: this.loadArrangement(folder?.folderId ?? null),
       questions: [...this.questions.values()],
       presence: this.presence,

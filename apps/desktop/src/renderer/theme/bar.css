@@ -119,22 +119,10 @@
   background: var(--key-down);
 }
 
-:is(.tool-key, .folder-button) > .icon:last-child {
+.tool-key > .icon:last-child {
   width: 12px;
   height: 12px;
   opacity: 0.8;
-}
-
-.folder-button {
-  flex: 0 1 auto;
-  min-width: 84px;
-  max-width: 200px;
-  padding: 0 9px 0 12px;
-}
-
-.folder-button > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .desk-row {
@@ -147,10 +135,6 @@
   .top-bar,
   .bar-middle {
     gap: 7px;
-  }
-
-  .folder-button {
-    max-width: 130px;
   }
 }
 

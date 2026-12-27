@@ -58,6 +58,7 @@ const ANSWERED_WITH_WORDS: Question = {
 async function startWindowInFolderA() {
   const wiped: string[] = [];
   const saved = new Map<string | null, readonly DocumentUri[]>();
+  let chosenFolder = "";
   let letSlowFileFail: () => void = () => undefined;
   let sendEvent: (event: AuthorityEvent) => void = () => undefined;
   const bridge: Partial<DesktopBridge> = {
@@ -65,7 +66,7 @@ async function startWindowInFolderA() {
       Promise.resolve({
         settings: null,
         folder: folder("A"),
-        recentFolders: [],
+        homePath: "/",
         arrangement: ARRANGEMENTS["A"]!,
         questions: [],
         presence: { canSendMarks: false, agents: [] },
@@ -94,8 +95,8 @@ async function startWindowInFolderA() {
         totalEntries: 0,
         truncated: false,
       }),
-    openFolder: ({ path }) => {
-      const opened = folder(path.slice(1));
+    openFolderDialog: () => {
+      const opened = folder(chosenFolder);
       sendEvent({ kind: "folder_opened", folder: opened });
       return Promise.resolve(opened);
     },
@@ -127,6 +128,10 @@ async function startWindowInFolderA() {
     saved,
     letSlowFileFail: () => letSlowFileFail(),
     sendEvent: (event: AuthorityEvent) => sendEvent(event),
+    chooseFolder: (name: string) => {
+      chosenFolder = name;
+      return desk.openFolderDialog();
+    },
     shownFiles: () => desk.arrangement.get().sheets.map((sheet) => sheet.uri),
   };
 }
@@ -145,10 +150,10 @@ afterEach(() => {
 
 describe("switching folders", () => {
   it("ends in the folder asked for last, and every folder keeps its own files", async () => {
-    const { desk, saved, letSlowFileFail, shownFiles } = await startWindowInFolderA();
-    const slow = desk.openFolder(folder("B"));
+    const { desk, chooseFolder, saved, letSlowFileFail, shownFiles } = await startWindowInFolderA();
+    const slow = chooseFolder("B");
     await waitForPendingWork();
-    const fast = desk.openFolder(folder("C"));
+    const fast = chooseFolder("C");
     await waitForPendingWork();
     letSlowFileFail();
     await Promise.all([slow, fast]);
@@ -164,7 +169,7 @@ describe("switching folders", () => {
   });
 
   it("starts afresh with files it left behind, so they are drawn on return", async () => {
-    const { desk } = await startWindowInFolderA();
+    const { desk, chooseFolder } = await startWindowInFolderA();
     desk.arrangement.set({
       sheets: [{ uri: UNSAVED_FILE, view: "text", stashed: false }],
       shown: [UNSAVED_FILE],
@@ -175,7 +180,7 @@ describe("switching folders", () => {
     const status = { uri: UNSAVED_FILE, dirty: true, hasDiskConflict: false };
     desk.fileStatus.set(new Map([[UNSAVED_FILE, { ...status, readOnly: false, message: "" }]]));
 
-    await desk.openFolder(folder("C"));
+    await chooseFolder("C");
     expect(desk.fileStatus.get().has(UNSAVED_FILE)).toBe(false);
   });
 

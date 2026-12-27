@@ -3,6 +3,7 @@ import { useDesk, useDeskState, useArrangement } from "../app/desk-context.ts";
 import { LazyPagePane, LazySheetViewChoice } from "../app/lazy-views.ts";
 import { FileTreeView } from "./file-tree-view.ts";
 import { FileMenu } from "./FileMenu.tsx";
+import { FolderHeading } from "./FolderHeading.tsx";
 import { dragFromList } from "../sheets/hand-gestures.ts";
 
 export function FileTree(): ReactNode {
@@ -76,6 +77,7 @@ export function FileTree(): ReactNode {
 
   return (
     <FileMenu placeAt={(target) => shown.current?.placeAt(target)}>
+      <FolderHeading />
       <div ref={place} className="tree-place" />
     </FileMenu>
   );
