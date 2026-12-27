@@ -1,3 +1,4 @@
+import path from "node:path";
 import * as Schema from "effect/Schema";
 import {
   DocumentUriSchema,
@@ -11,9 +12,12 @@ import {
   shell,
   type BrowserWindow,
   type IpcMainEvent,
+  type OpenDialogOptions,
+  type SaveDialogOptions,
 } from "electron";
 import type { AuthorityHost } from "./authority-host.ts";
 import { createAuthorityPortRequestHandler } from "./authority-port-broker.ts";
+import { resolveDefaultDialogDirectory, type DialogKind } from "./dialog-paths.ts";
 import type { AppUpdates } from "./installation/updates.ts";
 import { MAX_PICTURES_AT_ONCE, type MarkPictures } from "./mark-pictures.ts";
 import type { PreviewFiles } from "./preview-protocol.ts";
@@ -72,12 +76,33 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
     onRestartToUpdate,
   } = options;
   const authorityClient = async (): Promise<AuthorityIpcClient> => (await authority).host.client;
+  let lastFileDirectory: string | undefined;
+  const defaultDialogPath = async (kind: DialogKind): Promise<string | undefined> => {
+    const state = await authorityClient()
+      .then((client) => client.call("getEditorState", {}))
+      .catch(() => undefined);
+    return resolveDefaultDialogDirectory({ kind, state, lastFileDirectory }).catch(() => undefined);
+  };
   const choosePath = async (kind: "openFile" | "openDirectory"): Promise<string | undefined> => {
+    const defaultPath = await defaultDialogPath(
+      kind === "openDirectory" ? "openFolder" : "openFile",
+    );
+    const dialogOptions: OpenDialogOptions = {
+      properties: [kind],
+      ...(defaultPath === undefined ? {} : { defaultPath }),
+    };
     const windowRef = getMainWindow();
     const { canceled, filePaths } = windowRef
-      ? await dialog.showOpenDialog(windowRef, { properties: [kind] })
-      : await dialog.showOpenDialog({ properties: [kind] });
-    return canceled ? undefined : filePaths[0];
+      ? await dialog.showOpenDialog(windowRef, dialogOptions)
+      : await dialog.showOpenDialog(dialogOptions);
+    if (canceled) {
+      return undefined;
+    }
+    const selected = filePaths[0];
+    if (selected !== undefined && kind === "openFile") {
+      lastFileDirectory = path.dirname(selected);
+    }
+    return selected;
   };
   const handleFromShell = (channel: string, respond: (args: unknown[]) => unknown): void => {
     ipcMain.handle(channel, (event, ...args: unknown[]) => {
@@ -113,13 +138,17 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
     },
     saveUntitledFile: async (params) => {
       const { uri } = decodeUriParams(params);
+      const defaultPath = await defaultDialogPath("saveFile");
+      const dialogOptions: SaveDialogOptions = defaultPath === undefined ? {} : { defaultPath };
       const windowRef = getMainWindow();
       const { canceled, filePath } = windowRef
-        ? await dialog.showSaveDialog(windowRef, {})
-        : await dialog.showSaveDialog({});
-      return canceled || !filePath
-        ? null
-        : (await authorityClient()).call("saveUntitledAs", { uri, path: filePath });
+        ? await dialog.showSaveDialog(windowRef, dialogOptions)
+        : await dialog.showSaveDialog(dialogOptions);
+      if (canceled || !filePath) {
+        return null;
+      }
+      lastFileDirectory = path.dirname(filePath);
+      return (await authorityClient()).call("saveUntitledAs", { uri, path: filePath });
     },
     takePictures: async (params) => {
       const { pictures } = await authority;
