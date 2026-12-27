@@ -1,9 +1,11 @@
 import { homedir } from "node:os";
 import path from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { Menu, app, shell, type BrowserWindow } from "electron";
 import {
   SHELL_EVENT_CHANNELS,
+  type DefaultFilesOutcome,
   type MainShellEventName,
   type MenuAction,
   type ShellEventPayloads,
@@ -18,13 +20,15 @@ import {
 } from "./installation/installation-files.ts";
 import {
   macBundleExecutablePath,
+  macBundlePathOf,
   scheduleMacBundleRelaunch,
   type RelaunchTarget,
 } from "./installation/relaunch.ts";
 import { AppUpdates } from "./installation/updates.ts";
-import { WINDOWS_APP_ID } from "./installation/windows-installation.ts";
+import { WINDOWS_APP_ID, WINDOWS_DEFAULT_FILES_URL } from "./installation/windows-installation.ts";
 import { registerIpcHandlers, type RunningAuthority } from "./ipc-handlers.ts";
 import { filePathsIn, launchDataFrom, openLaunchedFiles } from "./launched-files.ts";
+import { chooseMacDefaultFiles, macAsksAboutFileTypes } from "./mac-default-files.ts";
 import { MarkMenus } from "./mark-menus.ts";
 import { MarkPictures } from "./mark-pictures.ts";
 import {
@@ -51,7 +55,9 @@ const SHELL_URL = pathToFileURL(RENDERER_HTML_PATH).href;
 const RUNTIME_PROFILE = resolveRuntimeProfile({ isPackaged: app.isPackaged, env: process.env });
 const QUIT_SHUTDOWN_WAIT_MS = 2_000;
 const FIRST_LAUNCH_ARGUMENT = app.isPackaged ? 1 : 2;
-const LAUNCH_DATA = launchDataFrom(process.argv.slice(FIRST_LAUNCH_ARGUMENT), process.cwd());
+const FILE_ARGUMENTS =
+  process.platform === "win32" ? process.argv.slice(FIRST_LAUNCH_ARGUMENT) : [];
+const LAUNCH_DATA = launchDataFrom(FILE_ARGUMENTS, process.cwd());
 const OWN_ARGUMENTS = process.argv.slice(1, FIRST_LAUNCH_ARGUMENT).map((arg) => path.resolve(arg));
 const START_WITHOUT_FILES_AFTER_MS = 2_000;
 const FOLDER_FROM_ENVIRONMENT = absolutePathFrom(process.env["IRUDD_OPEN_FOLDER"]);
@@ -65,6 +71,9 @@ let authorityLostReason: string | undefined;
 let problemBeforeLoad: string | undefined;
 let appUpdates: AppUpdates | undefined;
 let quitting = false;
+const runningAuthority = Promise.withResolvers<RunningAuthority>();
+let filesToStartWith: string[] | undefined = [...LAUNCH_DATA.filePaths];
+const filesFromFinder: string[] = [];
 let filesForNextStart: readonly string[] | undefined;
 
 function sendToRenderer<EventName extends MainShellEventName>(
@@ -133,12 +142,21 @@ function startAuthority(
 async function prepareAuthority(starting: Promise<AuthorityHost>): Promise<RunningAuthority> {
   const host = await starting;
   await openFromEnvironment(host);
-  await openLaunchedFiles(
-    host.client,
-    LAUNCH_DATA.filePaths,
-    reportProblem,
-    AbortSignal.timeout(START_WITHOUT_FILES_AFTER_MS),
-  );
+  const filePaths = filesToStartWith ?? [];
+  filesToStartWith = undefined;
+  if (process.platform === "darwin") {
+    await Promise.race([
+      openLaunchedFiles(host.client, filePaths, reportProblem),
+      wait(START_WITHOUT_FILES_AFTER_MS),
+    ]);
+  } else {
+    await openLaunchedFiles(
+      host.client,
+      filePaths,
+      reportProblem,
+      AbortSignal.timeout(START_WITHOUT_FILES_AFTER_MS),
+    );
+  }
   return {
     host,
     pictures: new MarkPictures(host.endpoint.stateDir, () => mainWindow),
@@ -146,13 +164,17 @@ async function prepareAuthority(starting: Promise<AuthorityHost>): Promise<Runni
 }
 
 async function finishShutdown(relaunchTarget?: RelaunchTarget): Promise<void> {
-  if (relaunchTarget?.kind === "macBundle") {
+  const macBundlePath =
+    relaunchTarget?.kind === "macBundle"
+      ? relaunchTarget.bundlePath
+      : filesForNextStart && app.isPackaged && macBundlePathOf(process.execPath);
+  if (macBundlePath) {
     app.releaseSingleInstanceLock();
     try {
-      await scheduleMacBundleRelaunch(relaunchTarget.bundlePath);
+      await scheduleMacBundleRelaunch(macBundlePath, { filePaths: filesForNextStart });
       app.exit(0);
     } catch {
-      app.relaunch({ execPath: macBundleExecutablePath(relaunchTarget.bundlePath), args: [] });
+      app.relaunch({ execPath: macBundleExecutablePath(macBundlePath), args: [] });
       app.quit();
     }
     return;
@@ -165,7 +187,7 @@ async function finishShutdown(relaunchTarget?: RelaunchTarget): Promise<void> {
     app.quit();
     return;
   }
-  if (filesForNextStart) {
+  if (filesForNextStart && process.platform === "win32") {
     app.relaunch({ args: [...OWN_ARGUMENTS, ...filesForNextStart] });
   }
   app.exit(0);
@@ -205,33 +227,63 @@ async function readManagedInstallation(headlessTest: boolean): Promise<Installat
   return readInstallation(APP_ROOT).catch(() => undefined);
 }
 
+function canChooseDefaultFiles(installation: Installation | undefined): boolean {
+  return (
+    installation !== undefined &&
+    (process.platform === "win32" || macAsksAboutFileTypes(process.getSystemVersion()))
+  );
+}
+
+async function chooseDefaultFiles(): Promise<DefaultFilesOutcome> {
+  if (process.platform === "win32") {
+    await shell.openExternal(WINDOWS_DEFAULT_FILES_URL);
+    return "asked";
+  }
+  return chooseMacDefaultFiles(APP_ROOT, process.execPath);
+}
+
+function openWhileRunning(filePaths: readonly string[]): void {
+  if (quitting) {
+    filesForNextStart = [...(filesForNextStart ?? []), ...filePaths];
+    return;
+  }
+  void runningAuthority.promise.then(
+    ({ host }) => openLaunchedFiles(host.client, filePaths, reportProblem),
+    () => undefined,
+  );
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) {
+      mainWindow.restore();
+    }
+    mainWindow.focus();
+  }
+}
+
+function openFromFinder(filePath: string): void {
+  if (filesToStartWith && !quitting) {
+    filesToStartWith.push(filePath);
+  } else {
+    if (filesFromFinder.length === 0) {
+      setImmediate(() => openWhileRunning(filesFromFinder.splice(0)));
+    }
+    filesFromFinder.push(filePath);
+  }
+}
+
 async function boot(): Promise<void> {
   const headlessTest = process.env["IRUDD_HEADLESS_TEST"] === "1";
   if (headlessTest) {
     stayOutOfDock();
   }
-  if (!headlessTest && !app.requestSingleInstanceLock(LAUNCH_DATA)) {
+  if (process.platform === "darwin") {
+    await app.whenReady();
+  }
+  if (!headlessTest && !app.requestSingleInstanceLock({ filePaths: filesToStartWith ?? [] })) {
     app.quit();
     return;
   }
-  const runningAuthority = Promise.withResolvers<RunningAuthority>();
-  runningAuthority.promise.catch(() => undefined);
   app.on("second-instance", (_event, _args, _workingDirectory, launchData) => {
-    const filePaths = filePathsIn(launchData);
-    if (quitting) {
-      filesForNextStart = [...(filesForNextStart ?? []), ...filePaths];
-      return;
-    }
-    void runningAuthority.promise.then(
-      ({ host }) => openLaunchedFiles(host.client, filePaths, reportProblem),
-      () => undefined,
-    );
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMinimized()) {
-        mainWindow.restore();
-      }
-      mainWindow.focus();
-    }
+    openWhileRunning(filePathsIn(launchData));
   });
 
   await app.whenReady();
@@ -270,7 +322,8 @@ async function boot(): Promise<void> {
     getMainWindow: () => mainWindow,
     revealWindow: () => revealWindow?.(),
     getAuthorityLostReason: () => authorityLostReason,
-    canChooseDefaultFiles: installation?.platform === "win32",
+    canChooseDefaultFiles: canChooseDefaultFiles(installation),
+    chooseDefaultFiles,
     assertShellSender: createShellSenderGuard({
       shellUrl: SHELL_URL,
       getMainWindow: () => mainWindow,
@@ -329,7 +382,9 @@ async function boot(): Promise<void> {
     .then(() => updates.check());
 }
 
-unlockFolderAppWasStartedIn();
+if (process.platform === "win32") {
+  unlockFolderAppWasStartedIn();
+}
 app.setName(RUNTIME_PROFILE.appName);
 if (RUNTIME_PROFILE.userDataDir) {
   app.setPath("userData", RUNTIME_PROFILE.userDataDir);
@@ -337,6 +392,12 @@ if (RUNTIME_PROFILE.userDataDir) {
 if (process.platform === "win32") {
   app.setAppUserModelId(WINDOWS_APP_ID);
 }
+
+runningAuthority.promise.catch(() => undefined);
+app.on("open-file", (event, filePath) => {
+  event.preventDefault();
+  openFromFinder(filePath);
+});
 
 app.on("before-quit", (event) => {
   if (quitting || (!authorityStarting && !appUpdates)) {

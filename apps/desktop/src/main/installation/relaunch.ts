@@ -22,6 +22,10 @@ const MAC_RELAUNCH_SCRIPT = [
   "  remaining_polls=$((remaining_polls - 1))",
   '  /bin/sleep "$poll_interval"',
   "done",
+  "shift 5",
+  'if [ "$#" -gt 0 ] && "$open_command" -n -a "$bundle_path" -- "$@"; then',
+  "  exit 0",
+  "fi",
   'exec "$open_command" -n -- "$bundle_path"',
 ].join("\n");
 
@@ -30,6 +34,7 @@ export type RelaunchTarget =
   | { readonly kind: "executable"; readonly executablePath: string };
 
 export interface ScheduleMacBundleRelaunchOptions {
+  readonly filePaths?: readonly string[] | undefined;
   readonly parentPid?: number | undefined;
   readonly openCommand?: string | undefined;
   readonly pollIntervalMs?: number | undefined;
@@ -55,6 +60,11 @@ export function relaunchTargetForApplication(
 
 export function macBundleExecutablePath(bundlePath: string): string {
   return path.posix.join(bundlePath, "Contents/MacOS", APP_NAME);
+}
+
+export function macBundlePathOf(executablePath: string): string | undefined {
+  const bundlePath = path.posix.resolve(executablePath, "../../..");
+  return macBundleExecutablePath(bundlePath) === executablePath ? bundlePath : undefined;
 }
 
 function buildRelaunchEnvironment(baseEnv: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -97,6 +107,7 @@ export function scheduleMacBundleRelaunch(
         openCommand,
         String(maxWaitPolls),
         pollIntervalSeconds,
+        ...(options.filePaths ?? []),
       ],
       {
         cwd: os.tmpdir(),

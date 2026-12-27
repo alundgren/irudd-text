@@ -19,12 +19,14 @@ import {
   MAC_BUNDLE_NAME,
   MCP_LAUNCHER_NAME,
   activateBuild,
+  installationBuildDirectory,
   pointToBuild,
   pruneBuilds,
   readInstallation,
   readInstallationLink,
   validateBuild,
 } from "../apps/desktop/src/main/installation/installation-files.ts";
+import { findIdentity } from "../apps/desktop/src/main/installation/signing-identity.ts";
 import { runInstallationCommand } from "../apps/desktop/src/main/installation/installation-process.ts";
 import {
   macBundleExecutablePath,
@@ -183,6 +185,28 @@ describe("installation files", () => {
     },
   );
 
+  it("finds a signing certificate by name or fingerprint and refuses to guess", () => {
+    const [first, second] = ["1".repeat(40), "AB".repeat(20)];
+    const list = [
+      `  1) ${first} "Mine" (CSSMERR_TP_NOT_TRUSTED)`,
+      `  2) ${second} "Twice"`,
+      `  3) ${"C".repeat(40)} "Twice"`,
+      `  1) ${first} "Mine"`,
+    ].join("\n");
+    expect(findIdentity(list, "Mine")).toBe(first);
+    expect(findIdentity(list, second.toLowerCase())).toBe(second);
+    expect(() => findIdentity(list, "Twice")).toThrow("fingerprint");
+    expect(() => findIdentity(list, "Other")).toThrow("No code signing certificate");
+  });
+
+  it("keeps a signed build apart from an unsigned one of the same commit", () => {
+    const unsigned = { root: "/r", vp: "/vp", commit: COMMIT_A };
+    const signed = installationBuildDirectory({ ...unsigned, signingIdentity: "AB".repeat(20) });
+    expect(installationBuildDirectory(unsigned)).toBe(path.join("/r", "builds", COMMIT_A));
+    expect(path.basename(signed)).toBe(`${COMMIT_A}-${"AB".repeat(20)}`);
+    expect(() => validateBuild("/r", signed)).not.toThrow();
+  });
+
   it.skipIf(process.platform === "win32")(
     "refuses to overwrite an unmanaged application bundle",
     async () => {
@@ -322,6 +346,47 @@ describe("installation files", () => {
           exitingApp.kill("SIGKILL");
         }
       }
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "opens late files with the new bundle, and starts it alone when that fails",
+    async () => {
+      const dir = await makeTempDir("irudd-text-relaunch-files-");
+      const bundlePath = path.join(dir, "My Apps", MAC_BUNDLE_NAME);
+      const late = path.join(dir, "späte notiz.md");
+      const recordPath = path.join(dir, "calls.txt");
+      const donePath = path.join(dir, "done.txt");
+      const fakeOpen = path.join(dir, "fake-open.sh");
+      await writeFile(
+        fakeOpen,
+        [
+          "#!/bin/sh",
+          `printf '%s|' "$@" >> "${recordPath}"`,
+          `echo >> "${recordPath}"`,
+          `[ "$2" = "-a" ] && [ -e "${path.join(dir, "refuse")}" ] && exit 1`,
+          `echo done > "${donePath}"`,
+        ].join("\n"),
+      );
+      await chmod(fakeOpen, 0o755);
+      const exitedApp = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+      await new Promise((resolve) => exitedApp.once("exit", resolve));
+      const relaunch = async (): Promise<readonly string[]> => {
+        await rm(donePath, { force: true });
+        await rm(recordPath, { force: true });
+        await scheduleMacBundleRelaunch(bundlePath, {
+          parentPid: exitedApp.pid,
+          openCommand: fakeOpen,
+          filePaths: [late],
+        });
+        await waitForFileContent(donePath);
+        return (await readFile(recordPath, "utf8")).trim().split("\n");
+      };
+
+      const withFile = `-n|-a|${bundlePath}|--|${late}|`;
+      expect(await relaunch()).toEqual([withFile]);
+      await writeFile(path.join(dir, "refuse"), "");
+      expect(await relaunch()).toEqual([withFile, `-n|--|${bundlePath}|`]);
     },
   );
 

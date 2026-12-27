@@ -58,7 +58,11 @@ irudd_text_install() (
   cd "$source"
   echo "Installing build dependencies…"
   "$vp" install --frozen-lockfile
+  local signing_identity
+  signing_identity="$("$vp" exec node tools/signing-identity.ts "$root")"
+  export IRUDD_TEXT_SIGNING_IDENTITY="$signing_identity"
   local build="$root/builds/$commit"
+  if [ "$signing_identity" != - ]; then build="$build-$signing_identity"; fi
   if [ ! -d "$build/irudd-text.app" ]; then
     echo "Building irudd-text…"
     "$vp" run build

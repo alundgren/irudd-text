@@ -22,7 +22,8 @@ import * as Schema from "effect/Schema";
 import { activateWindowsBuild, runningWindowsBuilds } from "./windows-installation.ts";
 
 const COMMIT_PATTERN = /^[0-9a-f]{40}$/;
-const BUILD_NAME_PATTERN = /^[0-9a-f]{40}$/;
+const BUILD_NAME_PATTERN = /^[0-9a-f]{40}(?:-[0-9A-F]{40})?$/;
+const SIGNING_IDENTITY_PATTERN = /^[0-9A-F]{40}$/;
 const SPOTLIGHT_TIMEOUT_MS = 10_000;
 
 const InstallationSchema = Schema.Struct({
@@ -30,6 +31,9 @@ const InstallationSchema = Schema.Struct({
   root: Schema.String,
   vp: Schema.String,
   commit: Schema.String.check(Schema.isPattern(COMMIT_PATTERN)),
+  signingIdentity: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(SIGNING_IDENTITY_PATTERN)),
+  ),
 });
 
 export type Installation = typeof InstallationSchema.Type;
@@ -64,7 +68,8 @@ export function sameInstallationPath(
 }
 
 export function installationBuildDirectory(installation: Installation): string {
-  return path.join(installation.root, "builds", installation.commit);
+  const { root, commit, signingIdentity } = installation;
+  return path.join(root, "builds", signingIdentity ? `${commit}-${signingIdentity}` : commit);
 }
 
 export function installationAppDirectory(build: string, platform?: "win32"): string {

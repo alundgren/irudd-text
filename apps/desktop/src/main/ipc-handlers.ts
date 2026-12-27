@@ -19,12 +19,12 @@ import type { AuthorityHost } from "./authority-host.ts";
 import { createAuthorityPortRequestHandler } from "./authority-port-broker.ts";
 import { resolveDefaultDialogDirectory, type DialogKind } from "./dialog-paths.ts";
 import type { AppUpdates } from "./installation/updates.ts";
-import { WINDOWS_DEFAULT_FILES_URL } from "./installation/windows-installation.ts";
 import { MAX_PICTURES_AT_ONCE, type MarkPictures } from "./mark-pictures.ts";
 import type { PreviewFiles } from "./preview-protocol.ts";
 import {
   AUTHORITY_PORT_REQUEST_CHANNEL,
   SHELL_CALL_CHANNELS,
+  type DefaultFilesOutcome,
   type ShellCalls,
 } from "../ipc.contract.ts";
 
@@ -41,6 +41,7 @@ export interface RegisterIpcHandlersOptions {
   readonly assertShellSender: (event: Pick<IpcMainEvent, "senderFrame">) => void;
   readonly getAuthorityLostReason: () => string | undefined;
   readonly canChooseDefaultFiles: boolean;
+  readonly chooseDefaultFiles: () => Promise<DefaultFilesOutcome>;
   readonly updates: AppUpdates;
   readonly onRestartToUpdate: () => Promise<void>;
 }
@@ -75,6 +76,7 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
     assertShellSender,
     getAuthorityLostReason,
     canChooseDefaultFiles,
+    chooseDefaultFiles,
     updates,
     onRestartToUpdate,
   } = options;
@@ -166,7 +168,7 @@ export function registerIpcHandlers(options: RegisterIpcHandlersOptions): void {
       }
     },
     canChooseDefaultFiles: () => Promise.resolve(canChooseDefaultFiles),
-    chooseDefaultFiles: () => shell.openExternal(WINDOWS_DEFAULT_FILES_URL),
+    chooseDefaultFiles,
     getUpdateStatus: () => Promise.resolve(updates.snapshot()),
     checkForUpdates: () => {
       void updates.check();

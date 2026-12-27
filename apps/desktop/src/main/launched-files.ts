@@ -28,8 +28,12 @@ function problemWith(filePath: string, error: unknown, isTooLate: boolean): stri
   if (isTooLate) {
     return `${name} took too long to open. Open it again.`;
   }
-  return (error as { readonly code?: unknown } | null)?.code === "ENOENT"
-    ? `${name} could not be found. It may have been moved or deleted.`
+  const code = (error as { readonly code?: unknown } | null)?.code;
+  if (code === "ENOENT") {
+    return `${name} could not be found. It may have been moved or deleted.`;
+  }
+  return code === "folder_not_allowed"
+    ? `${name} could not be opened because irudd-text may not use its folder. Allow the folder in System Settings → Privacy & Security → Files & Folders.`
     : `${name} could not be opened. Check that it is a file you can read.`;
 }
 
@@ -66,7 +70,14 @@ export async function openLaunchedFiles(
     try {
       signal?.throwIfAborted();
       await beforeAbort(requireReachable(filePath), signal);
-      await beforeAbort(client.call("openFile", { path: filePath, activate: false }), signal);
+      await beforeAbort(
+        client.call(
+          "openFile",
+          { path: filePath, activate: false },
+          { waitsForPerson: signal === undefined },
+        ),
+        signal,
+      );
       await client.call("openFile", { path: filePath });
     } catch (error) {
       problems.push(problemWith(filePath, error, signal?.aborted === true));

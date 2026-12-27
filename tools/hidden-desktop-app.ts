@@ -11,6 +11,7 @@ export interface HiddenDesktopAppOptions {
   readonly openFilePath?: string | undefined;
   readonly openFolderPath?: string | undefined;
   readonly launchArguments?: readonly string[] | undefined;
+  readonly preparationScript?: string | undefined;
 }
 
 function inheritedEnvironment(): Record<string, string> {
@@ -29,7 +30,11 @@ export function launchHiddenDesktopApp(
   options: HiddenDesktopAppOptions,
 ): Promise<ElectronApplication> {
   return electron.launch({
-    args: [DESKTOP_MAIN_ENTRY, ...(options.launchArguments ?? [])],
+    args: [
+      ...(options.preparationScript === undefined ? [] : ["-r", options.preparationScript]),
+      DESKTOP_MAIN_ENTRY,
+      ...(options.launchArguments ?? []),
+    ],
     cwd: REPO_ROOT,
     env: {
       ...inheritedEnvironment(),

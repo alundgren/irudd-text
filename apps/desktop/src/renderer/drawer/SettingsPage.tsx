@@ -5,6 +5,7 @@ import { useDesk, useDeskState } from "../app/desk-context.ts";
 import { LARGEST_TEXT, SMALLEST_TEXT } from "../app/desk-window.ts";
 import { useUpdates } from "../app/use-updates.ts";
 import { Icon } from "../shared/Icon.tsx";
+import { IS_MAC } from "../shared/shortcut-text.ts";
 
 function UpdatesSetting(): ReactNode {
   const { bridge } = useDesk();
@@ -75,8 +76,23 @@ function UpdatesSetting(): ReactNode {
   );
 }
 
+const DEFAULT_FILES_WORDS = IS_MAC
+  ? {
+      whatHappens:
+        "macOS asks about Markdown, text and HTML files in turn. Pick irudd-text for each one you want it to open.",
+      failure:
+        "Not every file type was changed. Select a file in Finder, press ⌘I, pick irudd-text under Open with and press Change All.",
+    }
+  : {
+      whatHappens:
+        "Windows Settings opens. Pick irudd-text for each file type you want it to open.",
+      failure: "Windows Settings did not open. Open it from the Start menu and go to Default apps.",
+    };
+
 function DefaultFilesSetting(): ReactNode {
   const { bridge } = useDesk();
+  const [isChoosing, setIsChoosing] = useState(false);
+  const [opensAll, setOpensAll] = useState(false);
   const [hasFailed, setHasFailed] = useState(false);
   const [canChoose, setCanChoose] = useState(false);
   useEffect(() => {
@@ -84,26 +100,32 @@ function DefaultFilesSetting(): ReactNode {
   }, [bridge]);
   const choose = (): void => {
     setHasFailed(false);
-    bridge.chooseDefaultFiles().catch(() => setHasFailed(true));
+    setOpensAll(false);
+    setIsChoosing(true);
+    bridge
+      .chooseDefaultFiles()
+      .then(
+        (outcome) => setOpensAll(outcome === "nothingLeft"),
+        () => setHasFailed(true),
+      )
+      .finally(() => setIsChoosing(false));
   };
   return canChoose ? (
     <div className="setting setting-choices">
       <span>
         Open files with irudd-text
-        <small>
-          Windows Settings opens. Pick irudd-text for each file type you want it to open.
+        <small role="status">
+          {opensAll
+            ? "irudd-text already opens Markdown, text and HTML files."
+            : DEFAULT_FILES_WORDS.whatHappens}
         </small>
       </span>
       <div className="setting-actions">
-        <Button className="key" onClick={choose}>
+        <Button className="key" disabled={isChoosing} onClick={choose}>
           Choose file types
         </Button>
       </div>
-      {hasFailed && (
-        <p role="alert">
-          Windows Settings did not open. Open it from the Start menu and go to Default apps.
-        </p>
-      )}
+      {hasFailed && <p role="alert">{DEFAULT_FILES_WORDS.failure}</p>}
     </div>
   ) : null;
 }
