@@ -42,9 +42,12 @@ async function waitForCondition(
   throw new Error("Timed out waiting for desktop recovery E2E condition.");
 }
 
+const APP_WRITE_LOCK_TIMEOUT_MS = 5_000;
+
 function setDiskFullTriggers(databasePath: string, enabled: boolean): void {
-  const raw = new DatabaseSync(databasePath);
+  const raw = new DatabaseSync(databasePath, { timeout: APP_WRITE_LOCK_TIMEOUT_MS });
   try {
+    raw.exec("BEGIN IMMEDIATE;");
     for (const table of WRITE_BLOCKING_TABLES) {
       for (const action of ["INSERT", "UPDATE", "DELETE"] as const) {
         if (enabled) {
@@ -56,6 +59,7 @@ function setDiskFullTriggers(databasePath: string, enabled: boolean): void {
         }
       }
     }
+    raw.exec("COMMIT;");
   } finally {
     raw.close();
   }

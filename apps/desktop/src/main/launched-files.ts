@@ -1,3 +1,4 @@
+import { stat } from "node:fs/promises";
 import path from "node:path";
 import type { AuthorityIpcClient } from "@irudd-text/authority";
 import * as Schema from "effect/Schema";
@@ -21,9 +22,13 @@ export function filePathsIn(launchData: unknown): readonly string[] {
 
 function problemWith(filePath: string, error: unknown): string {
   const name = path.basename(filePath);
-  return (error as { readonly code?: unknown } | null)?.code === "file_not_found"
+  return (error as { readonly code?: unknown } | null)?.code === "ENOENT"
     ? `${name} could not be found. It may have been moved or deleted.`
     : `${name} could not be opened. Check that it is a file you can read.`;
+}
+
+async function requireReachable(filePath: string): Promise<void> {
+  await stat(filePath);
 }
 
 export async function openLaunchedFiles(
@@ -31,11 +36,16 @@ export async function openLaunchedFiles(
   filePaths: readonly string[],
   reportProblem: (problem: string) => void,
 ): Promise<void> {
+  const problems: string[] = [];
   for (const filePath of filePaths) {
     try {
+      await requireReachable(filePath);
       await client.call("openFile", { path: filePath });
     } catch (error) {
-      reportProblem(problemWith(filePath, error));
+      problems.push(problemWith(filePath, error));
     }
+  }
+  if (problems.length > 0) {
+    reportProblem(problems.join(" "));
   }
 }

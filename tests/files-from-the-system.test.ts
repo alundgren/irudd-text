@@ -67,6 +67,7 @@ describe("files the system asks the app to open", () => {
 
     const { app, page } = await launch([first]);
     await page.getByRole("region", { name: "first file.txt", exact: true }).waitFor();
+    expect(await app.evaluate(() => process.cwd())).toBe(os.homedir());
 
     await openFromAnotherLaunch(app, launchDataFrom([second], folder));
     await page.getByRole("region", { name: "zweite ö.txt", exact: true }).waitFor();
@@ -74,13 +75,43 @@ describe("files the system asks the app to open", () => {
 
   it("says so when the file is gone, at the start and later", async () => {
     const folder = await makeTempDir();
-    const { app, page } = await launch([path.join(folder, "gone.md")]);
+    const { app, page } = await launch([
+      path.join(folder, "gone.md"),
+      path.join(folder, "lost.md"),
+    ]);
     await page
       .getByText("gone.md could not be found. It may have been moved or deleted.")
       .waitFor();
+    await page.getByText("lost.md could not be found.").waitFor();
 
     await openFromAnotherLaunch(app, launchDataFrom(["also gone.md"], folder));
     await page.getByText("also gone.md could not be found.").waitFor();
+  });
+
+  it("passes a file that arrives while quitting on to the next start", async () => {
+    const folder = await makeTempDir();
+    const record = path.join(folder, "relaunch.json");
+    const late = path.join(folder, "late.md");
+    const { app } = await launch([]);
+    const closed = app.waitForEvent("close");
+    await app.evaluate(
+      ({ app: electronApp }, { recordPath, data }) => {
+        electronApp.relaunch = (options) => {
+          process
+            .getBuiltinModule("node:fs")
+            .writeFileSync(recordPath, JSON.stringify(options?.args));
+        };
+        setImmediate(() => {
+          electronApp.quit();
+          electronApp.emit("second-instance", {}, [], "", data);
+        });
+      },
+      { recordPath: record, data: launchDataFrom([late], folder) },
+    );
+    await closed;
+    const args = JSON.parse(await fs.readFile(record, "utf8")) as readonly string[];
+    expect(args.at(-1)).toBe(late);
+    expect(path.isAbsolute(args[0]!)).toBe(true);
   });
 
   it("offers the Windows settings for default files only in an app Windows knows", async () => {
@@ -98,13 +129,20 @@ describe("files the system asks the app to open", () => {
     await app.evaluate(({ ipcMain, shell }, channel) => {
       ipcMain.removeHandler(channel);
       ipcMain.handle(channel, () => true);
-      shell.openExternal = (url) => {
-        (globalThis as { openedUrl?: string }).openedUrl = url;
-        return Promise.resolve();
+      shell.openExternal = () => {
+        shell.openExternal = (url) => {
+          (globalThis as { openedUrl?: string }).openedUrl = url;
+          return Promise.resolve();
+        };
+        return Promise.reject(new Error("0x2"));
       };
     }, SHELL_CALL_CHANNELS.canChooseDefaultFiles);
     await openSettings();
     await choose.click();
+    const failure = page.getByText("Windows Settings did not open.");
+    await failure.waitFor();
+    await choose.click();
+    await failure.waitFor({ state: "detached" });
     await expect
       .poll(() => app.evaluate(() => (globalThis as { openedUrl?: string }).openedUrl))
       .toBe(WINDOWS_DEFAULT_FILES_URL);
@@ -188,5 +226,6 @@ describe.runIf(process.platform === "win32")("Windows file registration", () => 
     expect(await valueAt(...oldCommand)).toBeUndefined();
     expect(await valueAt("Classes\\.md\\OpenWithProgids", "irudd-text.markdown")).toBeUndefined();
     expect(await valueAt(...otherApp)).toBe("");
+    await expect(exec("reg.exe", ["query", registryKey("irudd-text")])).rejects.toThrow();
   });
 });

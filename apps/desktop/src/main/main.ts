@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Menu, app, shell, type BrowserWindow } from "electron";
@@ -51,6 +52,8 @@ const RUNTIME_PROFILE = resolveRuntimeProfile({ isPackaged: app.isPackaged, env:
 const QUIT_SHUTDOWN_WAIT_MS = 2_000;
 const FIRST_LAUNCH_ARGUMENT = app.isPackaged ? 1 : 2;
 const LAUNCH_DATA = launchDataFrom(process.argv.slice(FIRST_LAUNCH_ARGUMENT), process.cwd());
+const OWN_ARGUMENTS = process.argv.slice(1, FIRST_LAUNCH_ARGUMENT).map((arg) => path.resolve(arg));
+const START_WITHOUT_FILES_AFTER_MS = 1_000;
 
 let mainWindow: BrowserWindow | undefined;
 let revealWindow: (() => void) | undefined;
@@ -71,11 +74,15 @@ function sendToRenderer<EventName extends MainShellEventName>(
   }
 }
 
+function unlockFolderAppWasStartedIn(): void {
+  process.chdir(homedir());
+}
+
 function reportProblem(problem: string): void {
   if (isWindowLoaded) {
     sendToRenderer("problem", problem);
   } else {
-    problemBeforeLoad = problem;
+    problemBeforeLoad = problemBeforeLoad ? `${problemBeforeLoad} ${problem}` : problem;
   }
 }
 
@@ -114,7 +121,10 @@ function startAuthority(
 async function prepareAuthority(starting: Promise<AuthorityHost>): Promise<RunningAuthority> {
   const host = await starting;
   await openFromEnvironment(host);
-  await openLaunchedFiles(host.client, LAUNCH_DATA.filePaths, reportProblem);
+  await Promise.race([
+    openLaunchedFiles(host.client, LAUNCH_DATA.filePaths, reportProblem),
+    new Promise((resolve) => setTimeout(resolve, START_WITHOUT_FILES_AFTER_MS)),
+  ]);
   return {
     host,
     pictures: new MarkPictures(host.endpoint.stateDir, () => mainWindow),
@@ -142,7 +152,7 @@ async function finishShutdown(relaunchTarget?: RelaunchTarget): Promise<void> {
     return;
   }
   if (filesForNextStart) {
-    app.relaunch({ args: [...process.argv.slice(1, FIRST_LAUNCH_ARGUMENT), ...filesForNextStart] });
+    app.relaunch({ args: [...OWN_ARGUMENTS, ...filesForNextStart] });
   }
   app.exit(0);
 }
@@ -304,6 +314,7 @@ async function boot(): Promise<void> {
     .then(() => updates.check());
 }
 
+unlockFolderAppWasStartedIn();
 app.setName(RUNTIME_PROFILE.appName);
 if (RUNTIME_PROFILE.userDataDir) {
   app.setPath("userData", RUNTIME_PROFILE.userDataDir);

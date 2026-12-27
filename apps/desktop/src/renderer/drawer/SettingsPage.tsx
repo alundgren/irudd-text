@@ -76,12 +76,16 @@ function UpdatesSetting(): ReactNode {
 }
 
 function DefaultFilesSetting(): ReactNode {
-  const desk = useDesk();
-  const { bridge } = desk;
+  const { bridge } = useDesk();
+  const [hasFailed, setHasFailed] = useState(false);
   const [canChoose, setCanChoose] = useState(false);
   useEffect(() => {
     bridge.canChooseDefaultFiles().then(setCanChoose, () => undefined);
   }, [bridge]);
+  const choose = (): void => {
+    setHasFailed(false);
+    bridge.chooseDefaultFiles().catch(() => setHasFailed(true));
+  };
   return canChoose ? (
     <div className="setting setting-choices">
       <span>
@@ -91,13 +95,15 @@ function DefaultFilesSetting(): ReactNode {
         </small>
       </span>
       <div className="setting-actions">
-        <Button
-          className="key"
-          onClick={() => void desk.attempt(() => bridge.chooseDefaultFiles())}
-        >
+        <Button className="key" onClick={choose}>
           Choose file types
         </Button>
       </div>
+      {hasFailed && (
+        <p role="alert">
+          Windows Settings did not open. Open it from the Start menu and go to Default apps.
+        </p>
+      )}
     </div>
   ) : null;
 }

@@ -102,6 +102,12 @@ function Set-Registration([object[]]$Before, [object[]]$After) {
     }
     if ($After.Count -eq 0) {
         foreach ($path in $ownKeys) { $currentUser.DeleteSubKeyTree($path, $false) }
+        $appKey = $currentUser.OpenSubKey("$SoftwareKey\$appName")
+        if ($appKey) {
+            $isEmpty = $appKey.SubKeyCount + $appKey.ValueCount -eq 0
+            $appKey.Dispose()
+            if ($isEmpty) { $currentUser.DeleteSubKey("$SoftwareKey\$appName", $false) }
+        }
     }
     if ($toWrite.Count + $toRemove.Count -gt 0) { Send-FileTypesChanged }
 }
@@ -132,4 +138,8 @@ $registration = @(Get-CurrentRegistration)
 New-Item -ItemType Directory -Force -Path $ShortcutDirectory | Out-Null
 $process = Start-Process -FilePath $launcher -ArgumentList ('--irudd-text-shortcut "' + $shortcut + '"') -WindowStyle Hidden -PassThru -Wait
 if ($process.ExitCode -ne 0) { throw 'Could not create the irudd-text Start menu shortcut.' }
-Set-Registration $registration @(Get-WantedRegistration)
+# A locked registry key must not stop an install or update. The app works without its file types.
+try { Set-Registration $registration @(Get-WantedRegistration) } catch {
+    Write-Host ('Could not offer irudd-text for files in Windows. ' + $_.Exception.Message)
+    try { Set-Registration @(Get-CurrentRegistration) $registration } catch { Write-Host $_.Exception.Message }
+}
