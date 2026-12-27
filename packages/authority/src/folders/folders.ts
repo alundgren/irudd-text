@@ -14,6 +14,7 @@ import {
 } from "../fs/directory-reader.ts";
 import { DirectoryWatcher } from "../fs/directory-watcher.ts";
 import { macFolderPermission } from "../fs/folder-permission.ts";
+import { folderAround } from "../fs/folder-around.ts";
 import { listFolderFiles } from "../fs/folder-files.ts";
 import { canonicalizeFilePath, comparablePath, documentUriToFilePath } from "../fs/uri.ts";
 import type { FolderFiles, PersistedFolderRecord } from "../ipc/authority-api.ts";
@@ -93,6 +94,17 @@ export class Folders {
     this.options.onOpened(record.folderId);
     this.options.emit({ kind: "folder_opened", folder: record });
     return record;
+  }
+
+  async folderAround(uri: DocumentUri): Promise<{ readonly path: string }> {
+    const filePath = documentUriToFilePath(uri);
+    if (filePath === undefined) {
+      throw new AuthorityError({
+        code: "invalid_target",
+        message: `Not a file on disk: ${uri}`,
+      });
+    }
+    return { path: await folderAround(filePath) };
   }
 
   getExpandedPaths(folderId: string): readonly string[] {

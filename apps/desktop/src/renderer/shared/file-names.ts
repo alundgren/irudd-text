@@ -1,5 +1,5 @@
 import type { SheetView } from "@irudd-text/authority";
-import type { DocumentUri } from "@irudd-text/core";
+import { isInFolder, type DocumentUri } from "@irudd-text/core";
 
 export type PreviewKind = "markdown" | "page" | "picture";
 
@@ -31,6 +31,18 @@ export function folderPathOf(uri: DocumentUri, rootUri: DocumentUri | undefined)
     return decoded(folderUri.slice(rootUri.length + 1));
   }
   return decoded(folderUri.replace(/^file:\/\/\/(?=[A-Za-z]:)|^file:\/\//, ""));
+}
+
+export function isGuest(uri: DocumentUri, rootUri: DocumentUri | undefined): boolean {
+  return rootUri !== undefined && !uri.startsWith("untitled:") && !isInFolder(uri, rootUri);
+}
+
+export function filePathOf(uri: DocumentUri): string {
+  const location = decoded(uri.slice("file://".length));
+  if (/^\/[A-Za-z]:/.test(location)) {
+    return location.slice(1).replaceAll("/", "\\");
+  }
+  return location.startsWith("/") ? location : `\\\\${location.replaceAll("/", "\\")}`;
 }
 
 export function lastNameIn(path: string): string {

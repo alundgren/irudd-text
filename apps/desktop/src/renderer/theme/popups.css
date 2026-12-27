@@ -54,6 +54,13 @@
   gap: 10px;
 }
 
+.menu .menu-folder {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .menu-check {
   margin-left: auto;
 }
