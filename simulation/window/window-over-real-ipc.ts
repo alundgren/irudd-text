@@ -135,6 +135,7 @@ export async function startWindowOverRealIpc(options: {
     onAuthorityEvent: (listener) => shellClient.onEvent(listener),
     onMenuAction: () => () => undefined,
     onAuthorityLost: authorityLosses.subscribe,
+    onProblem: () => () => undefined,
     onUpdateStatus: () => () => undefined,
   };
 

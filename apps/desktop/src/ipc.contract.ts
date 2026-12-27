@@ -149,6 +149,8 @@ export interface ShellCalls {
   }) => Promise<readonly string[]>;
   readonly getPreviewUrl: (params: { readonly uri: DocumentUri }) => Promise<string | null>;
   readonly openLink: (params: { readonly url: string }) => Promise<void>;
+  readonly canChooseDefaultFiles: () => Promise<boolean>;
+  readonly chooseDefaultFiles: () => Promise<void>;
   readonly getUpdateStatus: () => Promise<UpdateStatus>;
   readonly checkForUpdates: () => Promise<void>;
   readonly cancelUpdate: () => Promise<void>;
@@ -164,6 +166,8 @@ export const SHELL_CALL_CHANNELS = {
   takePictures: "irudd:shell:takePictures",
   getPreviewUrl: "irudd:shell:getPreviewUrl",
   openLink: "irudd:shell:openLink",
+  canChooseDefaultFiles: "irudd:shell:canChooseDefaultFiles",
+  chooseDefaultFiles: "irudd:shell:chooseDefaultFiles",
   getUpdateStatus: "irudd:shell:getUpdateStatus",
   checkForUpdates: "irudd:shell:checkForUpdates",
   cancelUpdate: "irudd:shell:cancelUpdate",
@@ -174,6 +178,7 @@ export interface ShellEventPayloads {
   readonly authorityEvent: AuthorityEvent;
   readonly menuAction: MenuAction;
   readonly authorityLost: string;
+  readonly problem: string;
   readonly updateStatus: UpdateStatus;
 }
 
@@ -183,6 +188,7 @@ export type MainShellEventName = Exclude<ShellEventName, "authorityEvent">;
 export const SHELL_EVENT_CHANNELS = {
   menuAction: "irudd:event:menuAction",
   authorityLost: "irudd:event:authorityLost",
+  problem: "irudd:event:problem",
   updateStatus: "irudd:event:updateStatus",
 } as const satisfies Record<MainShellEventName, string>;
 

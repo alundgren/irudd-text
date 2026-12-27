@@ -141,7 +141,7 @@
   text-align: right;
 }
 
-.update-actions {
+.setting-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;

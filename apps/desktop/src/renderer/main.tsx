@@ -27,6 +27,7 @@ async function start(): Promise<void> {
   );
   const desk = new DeskWindow(window.iruddDesktop, runWindowRequest);
   window.iruddDesktop.onMenuAction((action) => runCommand(desk, action));
+  window.iruddDesktop.onProblem(desk.reportProblem);
   const root = document.querySelector("#app");
   if (!root) {
     return;

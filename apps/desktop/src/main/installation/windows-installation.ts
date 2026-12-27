@@ -15,6 +15,7 @@ import {
 import { runInstallationCommand, windowsPowerShell } from "./installation-process.ts";
 
 export const WINDOWS_APP_ID = "alundgren.irudd-text";
+export const WINDOWS_DEFAULT_FILES_URL = "ms-settings:defaultapps?registeredAppUser=irudd-text";
 
 const INTEGRATION_TIMEOUT_MS = 60_000;
 const RUNNING_BUILDS_TIMEOUT_MS = 15_000;
@@ -57,7 +58,10 @@ export async function integrateWindows(root: string, build: string): Promise<voi
       { cwd: root, signal: AbortSignal.timeout(INTEGRATION_TIMEOUT_MS) },
     );
   try {
-    await run("apply");
+    const warning = await run("apply");
+    if (warning) {
+      process.stderr.write(`${warning}\n`);
+    }
   } catch (error) {
     try {
       await run("restore");

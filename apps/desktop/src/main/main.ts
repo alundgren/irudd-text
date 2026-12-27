@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Menu, app, shell, type BrowserWindow } from "electron";
@@ -23,6 +24,7 @@ import {
 import { AppUpdates } from "./installation/updates.ts";
 import { WINDOWS_APP_ID } from "./installation/windows-installation.ts";
 import { registerIpcHandlers, type RunningAuthority } from "./ipc-handlers.ts";
+import { filePathsIn, launchDataFrom, openLaunchedFiles } from "./launched-files.ts";
 import { MarkMenus } from "./mark-menus.ts";
 import { MarkPictures } from "./mark-pictures.ts";
 import {
@@ -48,14 +50,22 @@ const RENDERER_HTML_PATH = path.join(APP_ROOT, "dist/renderer/index.html");
 const SHELL_URL = pathToFileURL(RENDERER_HTML_PATH).href;
 const RUNTIME_PROFILE = resolveRuntimeProfile({ isPackaged: app.isPackaged, env: process.env });
 const QUIT_SHUTDOWN_WAIT_MS = 2_000;
+const FIRST_LAUNCH_ARGUMENT = app.isPackaged ? 1 : 2;
+const LAUNCH_DATA = launchDataFrom(process.argv.slice(FIRST_LAUNCH_ARGUMENT), process.cwd());
+const OWN_ARGUMENTS = process.argv.slice(1, FIRST_LAUNCH_ARGUMENT).map((arg) => path.resolve(arg));
+const START_WITHOUT_FILES_AFTER_MS = 2_000;
+const FOLDER_FROM_ENVIRONMENT = absolutePathFrom(process.env["IRUDD_OPEN_FOLDER"]);
+const FILE_FROM_ENVIRONMENT = absolutePathFrom(process.env["IRUDD_OPEN_FILE"]);
 
 let mainWindow: BrowserWindow | undefined;
 let revealWindow: (() => void) | undefined;
 let authorityStarting: Promise<AuthorityHost> | undefined;
 let isWindowLoaded = false;
 let authorityLostReason: string | undefined;
+let problemBeforeLoad: string | undefined;
 let appUpdates: AppUpdates | undefined;
 let quitting = false;
+let filesForNextStart: readonly string[] | undefined;
 
 function sendToRenderer<EventName extends MainShellEventName>(
   eventName: EventName,
@@ -66,17 +76,39 @@ function sendToRenderer<EventName extends MainShellEventName>(
   }
 }
 
+function unlockFolderAppWasStartedIn(): void {
+  try {
+    process.chdir(homedir());
+  } catch {
+    process.stderr.write("Could not leave the folder irudd-text was started in.\n");
+  }
+}
+
+function reportProblem(problem: string): void {
+  if (isWindowLoaded) {
+    sendToRenderer("problem", problem);
+  } else {
+    problemBeforeLoad = problemBeforeLoad ? `${problemBeforeLoad} ${problem}` : problem;
+  }
+}
+
+function absolutePathFrom(value: string | undefined): string | undefined {
+  return value ? path.resolve(value) : undefined;
+}
+
 async function openFromEnvironment(host: AuthorityHost): Promise<void> {
   const reportFailure = (target: string) => (): void => {
     process.stderr.write(`Could not open: ${target}\n`);
   };
-  const folderPath = process.env["IRUDD_OPEN_FOLDER"];
-  if (folderPath) {
-    await host.client.call("openFolder", { path: folderPath }).catch(reportFailure(folderPath));
+  if (FOLDER_FROM_ENVIRONMENT) {
+    await host.client
+      .call("openFolder", { path: FOLDER_FROM_ENVIRONMENT })
+      .catch(reportFailure(FOLDER_FROM_ENVIRONMENT));
   }
-  const filePath = process.env["IRUDD_OPEN_FILE"];
-  if (filePath) {
-    await host.client.call("openFile", { path: filePath }).catch(reportFailure(filePath));
+  if (FILE_FROM_ENVIRONMENT) {
+    await host.client
+      .call("openFile", { path: FILE_FROM_ENVIRONMENT })
+      .catch(reportFailure(FILE_FROM_ENVIRONMENT));
   }
 }
 
@@ -101,6 +133,12 @@ function startAuthority(
 async function prepareAuthority(starting: Promise<AuthorityHost>): Promise<RunningAuthority> {
   const host = await starting;
   await openFromEnvironment(host);
+  await openLaunchedFiles(
+    host.client,
+    LAUNCH_DATA.filePaths,
+    reportProblem,
+    AbortSignal.timeout(START_WITHOUT_FILES_AFTER_MS),
+  );
   return {
     host,
     pictures: new MarkPictures(host.endpoint.stateDir, () => mainWindow),
@@ -120,9 +158,15 @@ async function finishShutdown(relaunchTarget?: RelaunchTarget): Promise<void> {
     return;
   }
   if (relaunchTarget?.kind === "executable") {
-    app.relaunch({ execPath: relaunchTarget.executablePath, args: [] });
+    app.relaunch({
+      execPath: relaunchTarget.executablePath,
+      args: [...(filesForNextStart ?? [])],
+    });
     app.quit();
     return;
+  }
+  if (filesForNextStart) {
+    app.relaunch({ args: [...OWN_ARGUMENTS, ...filesForNextStart] });
   }
   app.exit(0);
 }
@@ -166,11 +210,22 @@ async function boot(): Promise<void> {
   if (headlessTest) {
     stayOutOfDock();
   }
-  if (!headlessTest && !app.requestSingleInstanceLock()) {
+  if (!headlessTest && !app.requestSingleInstanceLock(LAUNCH_DATA)) {
     app.quit();
     return;
   }
-  app.on("second-instance", () => {
+  const runningAuthority = Promise.withResolvers<RunningAuthority>();
+  runningAuthority.promise.catch(() => undefined);
+  app.on("second-instance", (_event, _args, _workingDirectory, launchData) => {
+    const filePaths = filePathsIn(launchData);
+    if (quitting) {
+      filesForNextStart = [...(filesForNextStart ?? []), ...filePaths];
+      return;
+    }
+    void runningAuthority.promise.then(
+      ({ host }) => openLaunchedFiles(host.client, filePaths, reportProblem),
+      () => undefined,
+    );
     if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) {
         mainWindow.restore();
@@ -188,6 +243,7 @@ async function boot(): Promise<void> {
   });
   const authority = prepareAuthority(authorityStarting);
   authority.catch(() => undefined);
+  runningAuthority.resolve(authority);
   installDefaultSessionPermissions(SHELL_URL);
   const previews = new PreviewFiles(async () => (await authority).host.client);
   previews.install();
@@ -214,6 +270,7 @@ async function boot(): Promise<void> {
     getMainWindow: () => mainWindow,
     revealWindow: () => revealWindow?.(),
     getAuthorityLostReason: () => authorityLostReason,
+    canChooseDefaultFiles: installation?.platform === "win32",
     assertShellSender: createShellSenderGuard({
       shellUrl: SHELL_URL,
       getMainWindow: () => mainWindow,
@@ -246,6 +303,10 @@ async function boot(): Promise<void> {
     if (authorityLostReason !== undefined) {
       sendToRenderer("authorityLost", authorityLostReason);
     }
+    if (problemBeforeLoad !== undefined) {
+      sendToRenderer("problem", problemBeforeLoad);
+      problemBeforeLoad = undefined;
+    }
   });
   await networkBlocked;
   const windowLoaded = mainWindow.loadURL(SHELL_URL);
@@ -268,6 +329,7 @@ async function boot(): Promise<void> {
     .then(() => updates.check());
 }
 
+unlockFolderAppWasStartedIn();
 app.setName(RUNTIME_PROFILE.appName);
 if (RUNTIME_PROFILE.userDataDir) {
   app.setPath("userData", RUNTIME_PROFILE.userDataDir);

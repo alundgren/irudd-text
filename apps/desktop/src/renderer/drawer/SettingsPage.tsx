@@ -1,6 +1,6 @@
 import { Button } from "@ui-sdk/react/button";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useDesk, useDeskState } from "../app/desk-context.ts";
 import { LARGEST_TEXT, SMALLEST_TEXT } from "../app/desk-window.ts";
 import { useUpdates } from "../app/use-updates.ts";
@@ -29,7 +29,7 @@ function UpdatesSetting(): ReactNode {
         {updates.currentCommit && <small>Build {updates.currentCommit.slice(0, 8)}</small>}
       </span>
       {updates.phase !== "unmanaged" && (
-        <div className="update-actions">
+        <div className="setting-actions">
           {updates.phase === "ready" ? (
             <Button
               className="key go"
@@ -73,6 +73,39 @@ function UpdatesSetting(): ReactNode {
       {error && <p role="alert">{error}</p>}
     </div>
   );
+}
+
+function DefaultFilesSetting(): ReactNode {
+  const { bridge } = useDesk();
+  const [hasFailed, setHasFailed] = useState(false);
+  const [canChoose, setCanChoose] = useState(false);
+  useEffect(() => {
+    bridge.canChooseDefaultFiles().then(setCanChoose, () => undefined);
+  }, [bridge]);
+  const choose = (): void => {
+    setHasFailed(false);
+    bridge.chooseDefaultFiles().catch(() => setHasFailed(true));
+  };
+  return canChoose ? (
+    <div className="setting setting-choices">
+      <span>
+        Open files with irudd-text
+        <small>
+          Windows Settings opens. Pick irudd-text for each file type you want it to open.
+        </small>
+      </span>
+      <div className="setting-actions">
+        <Button className="key" onClick={choose}>
+          Choose file types
+        </Button>
+      </div>
+      {hasFailed && (
+        <p role="alert">
+          Windows Settings did not open. Open it from the Start menu and go to Default apps.
+        </p>
+      )}
+    </div>
+  ) : null;
 }
 
 export function SettingsPage(): ReactNode {
@@ -120,6 +153,7 @@ export function SettingsPage(): ReactNode {
           <SwitchThumb />
         </Switch>
       </label>
+      <DefaultFilesSetting />
       <UpdatesSetting />
     </div>
   );

@@ -42,6 +42,10 @@ and the .NET Framework compiler included with Windows. No administrator access,
 Developer Mode, Visual Studio, separate Node installation, or WSL is needed.
 Windows ARM is not supported.
 
+To open Markdown, text and HTML files from Explorer, go to Drawer → Settings and
+press **Choose file types**. Windows opens its own settings, where you pick
+`irudd-text` for each file type.
+
 ## Updates
 
 On startup, the installed app checks the latest commit on `main`. A new commit
