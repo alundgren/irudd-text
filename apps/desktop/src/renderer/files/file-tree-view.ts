@@ -151,6 +151,7 @@ export class FileTreeView {
       this.focused = undefined;
       this.anchor = undefined;
       this.lastStickySignature = "";
+      this.stickyLayer.replaceChildren();
       this.lastNativeTop = -1;
       this.scrollSpace.scrollTo(0);
     }
