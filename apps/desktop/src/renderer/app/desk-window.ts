@@ -136,6 +136,8 @@ export interface DeskState {
   readonly linkToConfirm: string | undefined;
   readonly openReplyId: string | undefined;
   readonly problem: string | undefined;
+  readonly problemId: number;
+  readonly hiddenUpdateKey: string | undefined;
   readonly authorityLost: boolean;
   readonly recovery: RecoveryStatus;
   readonly damagedNoticeDismissed: boolean;
@@ -158,6 +160,8 @@ export class DeskWindow {
     linkToConfirm: undefined,
     openReplyId: undefined,
     problem: undefined,
+    problemId: 0,
+    hiddenUpdateKey: undefined,
     authorityLost: false,
     recovery: HEALTHY_RECOVERY,
     damagedNoticeDismissed: false,
@@ -272,7 +276,8 @@ export class DeskWindow {
   });
 
   readonly reportProblem = (problem: string): void => {
-    this.state.patch({ problem });
+    const nextId = this.state.get().problemId + 1;
+    this.state.patch({ problem, problemId: nextId });
   };
 
   async start(fontsLoaded: Promise<unknown> = Promise.resolve()): Promise<void> {

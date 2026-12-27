@@ -197,14 +197,53 @@
   white-space: pre;
 }
 
+.top-strips {
+  flex: none;
+  display: grid;
+  z-index: 4;
+}
+
+.top-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-height: 36px;
+  padding: 5px 12px 5px 16px;
+  background: var(--card);
+  border-bottom: 1px solid var(--groove);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.65);
+  font-size: 13.5px;
+}
+
+.top-strip p {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.top-strip[data-problem] p {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.top-strip-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+  flex: none;
+}
+
 .notices {
   position: absolute;
-  top: 62px;
-  right: 16px;
+  right: var(--notices-right, 34px);
+  bottom: var(--notices-bottom, 34px);
   display: grid;
   justify-items: end;
-  gap: 9px;
-  max-width: calc(100% - 32px);
+  gap: 8px;
+  max-width: var(--notices-max-width, min(320px, calc(100% - 68px)));
   z-index: 6;
 }
 
@@ -212,48 +251,111 @@
   visibility: hidden;
 }
 
-.notice {
+.notice-card,
+.notice-pop {
+  display: flex;
+  flex-direction: column;
+  min-width: min(240px, var(--notices-max-width, min(320px, calc(100% - 68px))));
+  max-width: var(--notices-max-width, min(320px, calc(100% - 68px)));
+  max-height: var(--notices-max-height, calc(100% - 50px));
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--floating);
+  overflow: hidden;
+  cursor: auto;
+  transform-origin: bottom right;
+}
+
+.notice-rows {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.notice-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 10px;
-  max-width: 460px;
-  padding: 10px 10px 10px 16px;
-  border-radius: 14px;
-  background: var(--card);
-  box-shadow: var(--floating);
-  cursor: auto;
+  gap: 8px;
+  padding: 9px 9px 9px 13px;
+  font-size: 13.5px;
+  line-height: 1.38;
 }
 
-.notice p {
-  flex: 1 1 auto;
-  max-width: 320px;
+.notice-row + .notice-row {
+  border-top: 1px solid var(--groove);
+}
+
+.notice-row p {
+  flex: 1 1 120px;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.notice[data-problem] p {
+.notice-row[data-problem] p {
   color: var(--danger);
   font-weight: 600;
 }
 
-.notice:has(.notice-body) {
+.notice-row:has(.notice-body) {
   align-items: flex-start;
 }
 
 .notice-body {
-  flex: 1 1 0;
+  flex: 1 1 120px;
   min-width: 0;
   display: grid;
   justify-items: start;
   gap: 8px;
 }
 
-.notice-actions {
+.notice-row-actions {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   margin-left: auto;
   flex: none;
+}
+
+.notice-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px 6px 13px;
+  border-top: 1px solid var(--groove);
+  background: rgb(45 35 20 / 0.045);
+  color: var(--soft);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.notice-folded {
+  font-size: 13px;
+  padding: 0 10px 0 12px;
+}
+
+.notice-folded[data-problem] {
+  color: var(--danger);
+}
+
+.notice-folded:not(:active) {
+  box-shadow: var(--up), var(--floating);
+}
+
+.notice-folded .icon {
+  width: 12px;
+  height: 12px;
+  color: var(--soft);
+  rotate: 180deg;
+}
+
+.notice-signal-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--gold-shade);
+  box-shadow: 0 0 0 1px rgb(120 90 15 / 0.25);
 }
 
 .working-dot {

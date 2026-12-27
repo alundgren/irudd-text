@@ -30,7 +30,7 @@ const LIMITS: ScanLimits = {
   smallestTarget: 24,
   nearlySolid: 0.9,
   mainButton: ".key.go",
-  mainButtonPlace: ".composer, .reply, .notice, .question, .sheet-question, .drawer",
+  mainButtonPlace: ".composer, .reply, .notice, .top-strip, .question, .sheet-question, .drawer",
   mayCover: "[role=menu], .notice, [role=separator], .composer, .reply, .note, .stash-bar",
   parkedOutside: ".window-bar:not([data-shown]), .stash-edge:not([data-shown])",
 };
