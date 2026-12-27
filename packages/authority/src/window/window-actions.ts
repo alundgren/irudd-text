@@ -108,7 +108,6 @@ export const WindowActionSchema = Schema.Union([
       calmMotion: Schema.optional(fields.calmMotion),
       filesOpen: Schema.optional(fields.filesOpen),
       filesWidth: fields.filesWidth,
-      stashGesture: fields.stashGesture,
     })),
   }),
   Schema.Struct({ kind: Schema.Literal("drawer"), page: Schema.NullOr(DrawerPageSchema) }),

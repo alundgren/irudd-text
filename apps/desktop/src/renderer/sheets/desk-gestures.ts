@@ -1,8 +1,8 @@
 import type { DocumentUri } from "@irudd-text/core";
 import type { DeskWindow } from "../app/desk-window.ts";
 import { carrySheet, pickUpSheet } from "./hand-gestures.ts";
-import { LINE_SCROLL_PIXELS, msUntilOver } from "./wheel-steps.ts";
 
+const LINE_SCROLL_PIXELS = 30;
 const DRAG_STARTS_AFTER = 4;
 const DRAG_STARTS_ON_BUTTON_AFTER = 24;
 const LEFT_BUTTON = 0;
@@ -58,10 +58,6 @@ export function bindDeskGestures(viewport: HTMLElement, desk: DeskWindow): () =>
   const { stage } = desk;
   let press: Press | undefined;
   let justDragged = false;
-  let swipe: { readonly uri: DocumentUri | undefined; readonly lastAt: number } = {
-    uri: undefined,
-    lastAt: -Infinity,
-  };
 
   const pressStarts = (event: PointerEvent): Held | undefined => {
     const target = event.target as Element;
@@ -187,15 +183,6 @@ export function bindDeskGestures(viewport: HTMLElement, desk: DeskWindow): () =>
     }
   };
 
-  const onDoubleClick = (event: MouseEvent): void => {
-    const target = event.target as Element;
-    const uri = target.closest("[data-sheet-handle]") ? sheetUriAt(target) : undefined;
-    const isOnControl = target.closest(CONTROLS) !== null;
-    if (uri !== undefined && !isOnControl && stage.isReadable(uri)) {
-      desk.stashBy("double_click", uri);
-    }
-  };
-
   const pinch = (event: WheelEvent, pixels: number): void => {
     if (stage.view.get().closeUp) {
       stage.pinchCloseUp(pixels, event.clientX, event.clientY);
@@ -204,38 +191,13 @@ export function bindDeskGestures(viewport: HTMLElement, desk: DeskWindow): () =>
     }
   };
 
-  const pullStartsOn = (event: WheelEvent, { isAcross }: Turn): DocumentUri | undefined => {
-    const target = event.target as Element;
-    const { stashGesture } = desk.state.get().settings;
-    const isOnTopEdge = target.closest("[data-sheet-handle]") !== null;
-    const isMeant =
-      (stashGesture === "swipe_anywhere" && event.altKey) ||
-      (stashGesture === "swipe_top_edge" && isOnTopEdge && !isAcross);
-    const uri = isMeant ? sheetUriAt(target) : undefined;
-    return uri !== undefined && stage.isReadable(uri) ? uri : undefined;
-  };
-
-  const pullsUp = (event: WheelEvent, turn: Turn): boolean => {
-    const isSameSwipe = event.timeStamp - swipe.lastAt <= msUntilOver(event);
-    const uri = isSameSwipe ? swipe.uri : pullStartsOn(event, turn);
-    swipe = { uri, lastAt: event.timeStamp };
-    if (uri === undefined) {
-      return false;
-    }
-    stage.pullUp(uri, event, event.timeStamp);
-    return true;
-  };
-
-  const moves = (event: WheelEvent, turn: Turn): boolean => {
+  const moves = (turn: Turn): boolean => {
     const { across, down, isAcross } = turn;
     const distance = across === 0 ? down : across;
     if (stage.view.get().closeUp) {
       const [x, y] = isAcross ? [distance, 0] : [0, down];
       const left = stage.moveCloseUp(x, y);
       return left.x !== x || left.y !== y;
-    }
-    if (pullsUp(event, turn)) {
-      return true;
     }
     if (stage.isStashOpen) {
       stage.scrollStash(distance);
@@ -252,7 +214,7 @@ export function bindDeskGestures(viewport: HTMLElement, desk: DeskWindow): () =>
     if (event.ctrlKey || event.metaKey) {
       event.preventDefault();
       pinch(event, turn.down || turn.across);
-    } else if (moves(event, turn)) {
+    } else if (moves(turn)) {
       event.preventDefault();
     }
   };
@@ -262,7 +224,6 @@ export function bindDeskGestures(viewport: HTMLElement, desk: DeskWindow): () =>
   window.addEventListener("pointerup", onPointerEnd);
   window.addEventListener("pointercancel", onPointerEnd);
   viewport.addEventListener("click", onClick, true);
-  viewport.addEventListener("dblclick", onDoubleClick);
   viewport.addEventListener("wheel", onWheel, { passive: false });
   return () => {
     viewport.removeEventListener("pointerdown", onPointerDown);
@@ -270,7 +231,6 @@ export function bindDeskGestures(viewport: HTMLElement, desk: DeskWindow): () =>
     window.removeEventListener("pointerup", onPointerEnd);
     window.removeEventListener("pointercancel", onPointerEnd);
     viewport.removeEventListener("click", onClick, true);
-    viewport.removeEventListener("dblclick", onDoubleClick);
     viewport.removeEventListener("wheel", onWheel);
   };
 }

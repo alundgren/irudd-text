@@ -41,8 +41,6 @@ import {
   type StashLayout,
   type StashRange,
 } from "./stash-layout.ts";
-import { SwipeUp } from "./swipe-up.ts";
-import { msUntilOver, type WheelStep } from "./wheel-steps.ts";
 import {
   PAGE_WIDTH,
   PAIR_GAP,
@@ -75,7 +73,6 @@ const NEARLY_OPEN = 0.001;
 const NEARLY_SCROLLED = 0.5;
 const CLEAR_OF_WINDOW = 160;
 const LEAVING_OFFSCREEN_MARGIN = 20;
-const PULL_THAT_SHRINKS_AWAY = 1_300;
 
 export interface StageView {
   readonly isStashOpen: boolean;
@@ -86,7 +83,6 @@ export interface StageView {
   readonly isFromList: boolean;
   readonly dropping: DropTarget["kind"] | undefined;
   readonly aimedAt: PartOfWindow | undefined;
-  readonly pulledUri: DocumentUri | undefined;
   readonly isShareCaught: boolean;
   readonly isPuttingAway: boolean;
 }
@@ -101,7 +97,6 @@ export interface StageOptions {
   readonly onPageMoved: () => void;
   readonly renderNow: (change: () => void) => void;
   readonly onDropped: (uri: DocumentUri, target: DropTarget) => void;
-  readonly onPulledUp: (uri: DocumentUri) => void;
   readonly onShared: (share: number) => void;
   readonly onStashLeft: () => void;
 }
@@ -136,14 +131,12 @@ export class Stage {
     isFromList: false,
     dropping: undefined,
     aimedAt: undefined,
-    pulledUri: undefined,
     isShareCaught: false,
     isPuttingAway: false,
   });
   private readonly options: StageOptions;
   private readonly standing = new Map<DocumentUri, StandingSheet>();
   private readonly frameListeners = new Set<() => void>();
-  private readonly swipe = new SwipeUp();
   private window: Size = { width: 1_200, height: 800 };
   private arrangement: Arrangement = NOTHING_OPEN;
   private viewport: HTMLElement | undefined;
@@ -162,7 +155,6 @@ export class Stage {
   private readonly leaving = new Map<DocumentUri, Stance>();
   private comingFrom: number | undefined;
   private sharing: Sharing | undefined;
-  private letGoTimer: ReturnType<typeof setTimeout> | undefined;
   private isChanging = false;
   private frameRequest: number | undefined;
   private lastFrameAt = 0;
@@ -268,7 +260,6 @@ export class Stage {
   openStash(): void {
     this.leaveCloseUp();
     this.stopSharing(true);
-    this.letGoOfPull();
     this.followArrangement();
     this.switchTo(true);
     this.hand?.aim();
@@ -398,7 +389,6 @@ export class Stage {
     point: HandPoint,
     grabbedAt: { readonly x: number; readonly y: number },
   ): void {
-    this.letGoOfPull();
     this.leaveCloseUp();
     this.followArrangement();
     const isNew = sheetAt(this.arrangement, uri) === undefined;
@@ -445,23 +435,6 @@ export class Stage {
     this.emptyHand();
     this.wake();
     return true;
-  }
-
-  pullUp(uri: DocumentUri, wheelStep: WheelStep, atMs: number): void {
-    clearTimeout(this.letGoTimer);
-    const step = this.swipe.turn(wheelStep, atMs);
-    if (step === "after it" || this.hand || this.sharing || !this.isReadable(uri)) {
-      return;
-    }
-    if (step === "far enough") {
-      this.view.patch({ pulledUri: undefined });
-      this.options.onPulledUp(uri);
-      return;
-    }
-    this.isChanging = true;
-    this.view.patch({ pulledUri: this.swipe.pulled > 0 ? uri : undefined });
-    this.letGoTimer = setTimeout(() => this.letGoOfPull(), msUntilOver(wheelStep));
-    this.wake();
   }
 
   startSharing(clientX: number): void {
@@ -745,15 +718,6 @@ export class Stage {
     });
   }
 
-  private letGoOfPull(): void {
-    clearTimeout(this.letGoTimer);
-    const { pulledUri } = this.view.get();
-    if (pulledUri !== undefined) {
-      this.view.patch({ pulledUri: undefined });
-      this.wake();
-    }
-  }
-
   private toDeskX(clientX: number): number {
     return clientX - (this.viewport?.getBoundingClientRect().left ?? 0);
   }
@@ -869,7 +833,7 @@ export class Stage {
       standing.isReplacing = false;
       return false;
     }
-    const followsHand = this.hand?.uri === uri || this.view.get().pulledUri === uri;
+    const followsHand = this.hand?.uri === uri;
     const isMoving = followsHand
       ? standing.follow(goal, HAND_RATE, seconds)
       : standing.settle(goal, this.rateOf(uri, standing), seconds);
@@ -1101,8 +1065,7 @@ export class Stage {
     }
     const slot = slots.get(uri);
     if (slot) {
-      const stance = this.stanceInWindow(slot, layout);
-      return this.view.get().pulledUri === uri ? this.pulledUp(stance) : stance;
+      return this.stanceInWindow(slot, layout);
     }
     const leaving = this.isStashOpen ? undefined : this.leaving.get(uri);
     const index = order.indexOf(uri);
@@ -1143,17 +1106,6 @@ export class Stage {
       height: part.height / zoom,
       zoom,
       tilt: 0,
-    };
-  }
-
-  private pulledUp(stance: Stance): Stance {
-    const { pulled } = this.swipe;
-    const zoom = 1 - pulled / PULL_THAT_SHRINKS_AWAY;
-    return {
-      ...stance,
-      left: stance.left + (stance.whole * (1 - zoom)) / 2,
-      top: stance.top - pulled,
-      zoom,
     };
   }
 

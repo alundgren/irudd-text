@@ -1,6 +1,5 @@
 import type { ElectronApplication, Page } from "@playwright/test";
 
-const SWIPES_ARE_APART_MS = 500;
 const RESIZE_LIMIT_MS = 5_000;
 
 export interface WindowSize {
@@ -53,11 +52,6 @@ export async function turnWheel(page: Page, deltaY: number): Promise<void> {
   });
   await page.mouse.wheel(0, deltaY);
   await arrival.evaluate(({ arrived }) => arrived);
-}
-
-export async function swipe(page: Page, deltaY: number): Promise<void> {
-  await page.waitForTimeout(SWIPES_ARE_APART_MS);
-  await turnWheel(page, deltaY);
 }
 
 export function waitForNextPaint(page: Page): Promise<void> {
