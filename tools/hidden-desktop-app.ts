@@ -10,6 +10,7 @@ export interface HiddenDesktopAppOptions {
   readonly stateDir: string;
   readonly openFilePath?: string | undefined;
   readonly openFolderPath?: string | undefined;
+  readonly launchArguments?: readonly string[] | undefined;
 }
 
 function inheritedEnvironment(): Record<string, string> {
@@ -28,7 +29,7 @@ export function launchHiddenDesktopApp(
   options: HiddenDesktopAppOptions,
 ): Promise<ElectronApplication> {
   return electron.launch({
-    args: [DESKTOP_MAIN_ENTRY],
+    args: [DESKTOP_MAIN_ENTRY, ...(options.launchArguments ?? [])],
     cwd: REPO_ROOT,
     env: {
       ...inheritedEnvironment(),

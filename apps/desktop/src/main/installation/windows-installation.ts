@@ -15,6 +15,7 @@ import {
 import { runInstallationCommand, windowsPowerShell } from "./installation-process.ts";
 
 export const WINDOWS_APP_ID = "alundgren.irudd-text";
+export const WINDOWS_DEFAULT_FILES_URL = "ms-settings:defaultapps?registeredAppUser=irudd-text";
 
 const INTEGRATION_TIMEOUT_MS = 60_000;
 const RUNNING_BUILDS_TIMEOUT_MS = 15_000;
