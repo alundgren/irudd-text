@@ -3,7 +3,10 @@ import path from "node:path";
 import type { AuthorityIpcClient } from "@irudd-text/authority";
 import * as Schema from "effect/Schema";
 
-const LaunchDataSchema = Schema.Struct({ filePaths: Schema.Array(Schema.String) });
+const AbsolutePathSchema = Schema.String.check(
+  Schema.makeFilter((filePath) => path.isAbsolute(filePath)),
+);
+const LaunchDataSchema = Schema.Struct({ filePaths: Schema.Array(AbsolutePathSchema) });
 const isLaunchData = Schema.is(LaunchDataSchema);
 
 type LaunchData = typeof LaunchDataSchema.Type;
@@ -21,7 +24,7 @@ export function filePathsIn(launchData: unknown): readonly string[] {
 }
 
 function problemWith(filePath: string, error: unknown): string {
-  const name = path.basename(filePath);
+  const name = path.basename(filePath) || filePath;
   return (error as { readonly code?: unknown } | null)?.code === "ENOENT"
     ? `${name} could not be found. It may have been moved or deleted.`
     : `${name} could not be opened. Check that it is a file you can read.`;

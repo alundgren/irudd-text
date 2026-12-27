@@ -200,14 +200,15 @@ async function boot(): Promise<void> {
     app.quit();
     return;
   }
-  let runningAuthority: Promise<RunningAuthority> | undefined;
+  const runningAuthority = Promise.withResolvers<RunningAuthority>();
+  runningAuthority.promise.catch(() => undefined);
   app.on("second-instance", (_event, _args, _workingDirectory, launchData) => {
     const filePaths = filePathsIn(launchData);
     if (quitting) {
       filesForNextStart = [...(filesForNextStart ?? []), ...filePaths];
       return;
     }
-    void runningAuthority?.then(
+    void runningAuthority.promise.then(
       ({ host }) => openLaunchedFiles(host.client, filePaths, reportProblem),
       () => undefined,
     );
@@ -228,7 +229,7 @@ async function boot(): Promise<void> {
   });
   const authority = prepareAuthority(authorityStarting);
   authority.catch(() => undefined);
-  runningAuthority = authority;
+  runningAuthority.resolve(authority);
   installDefaultSessionPermissions(SHELL_URL);
   const previews = new PreviewFiles(async () => (await authority).host.client);
   previews.install();

@@ -100,14 +100,14 @@ function Set-Registration([object[]]$Before, [object[]]$After) {
         if (-not $key) { continue }
         try { $key.DeleteValue($entry.Name, $false) } finally { $key.Dispose() }
     }
-    if ($After.Count -eq 0) {
-        foreach ($path in $ownKeys) { $currentUser.DeleteSubKeyTree($path, $false) }
-        $appKey = $currentUser.OpenSubKey("$SoftwareKey\$appName")
-        if ($appKey) {
-            $isEmpty = $appKey.SubKeyCount + $appKey.ValueCount -eq 0
-            $appKey.Dispose()
-            if ($isEmpty) { $currentUser.DeleteSubKey("$SoftwareKey\$appName", $false) }
-        }
+    foreach ($path in $ownKeys) {
+        if (-not ($After | Where-Object { $_.Key -eq $path -or $_.Key.StartsWith("$path\") })) { $currentUser.DeleteSubKeyTree($path, $false) }
+    }
+    $appKey = $currentUser.OpenSubKey("$SoftwareKey\$appName")
+    if ($appKey) {
+        $isEmpty = $appKey.SubKeyCount + $appKey.ValueCount -eq 0
+        $appKey.Dispose()
+        if ($isEmpty) { $currentUser.DeleteSubKey("$SoftwareKey\$appName", $false) }
     }
     if ($toWrite.Count + $toRemove.Count -gt 0) { Send-FileTypesChanged }
 }

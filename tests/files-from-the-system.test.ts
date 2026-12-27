@@ -53,7 +53,15 @@ describe("files the system asks the app to open", () => {
   });
 
   it("ignores launch data it does not know", () => {
-    for (const data of [undefined, null, "plan.md", {}, { filePaths: [1] }]) {
+    for (const data of [
+      undefined,
+      null,
+      "plan.md",
+      {},
+      { filePaths: [1] },
+      { filePaths: ["--inspect=0"] },
+      { filePaths: ["plan.md"] },
+    ]) {
       expect(filePathsIn(data)).toEqual([]);
     }
   });
@@ -163,7 +171,7 @@ describe.runIf(process.platform === "win32")("Windows file registration", () => 
     const software = `Software\\irudd-text-test-${crypto.randomBytes(4).toString("hex")}`;
     const registryKey = (key: string): string => `HKCU\\${software}\\${key}`;
     onTestFinished(async () => {
-      await exec("reg.exe", ["delete", `HKCU\\${software}`, "/f"]);
+      await exec("reg.exe", ["delete", `HKCU\\${software}`, "/f"]).catch(() => undefined);
     });
     const valueAt = async (key: string, name: string): Promise<string | undefined> => {
       const where = name === "" ? ["/ve"] : ["/v", name];
@@ -212,6 +220,14 @@ describe.runIf(process.platform === "win32")("Windows file registration", () => 
     await exec("reg.exe", ["add", registryKey(oldCommand[0]), "/ve", "/d", "old", "/f"]);
     await integrate("apply");
     expect(await valueAt(...oldCommand)).toContain("irudd-text.exe");
+    await exec("reg.exe", ["delete", registryKey("Classes\\irudd-text.text"), "/f"]);
+    await integrate("apply");
+    await integrate("restore");
+    await expect(
+      exec("reg.exe", ["query", registryKey("Classes\\irudd-text.text")]),
+    ).rejects.toThrow();
+    await exec("reg.exe", ["add", registryKey(oldCommand[0]), "/ve", "/d", "old", "/f"]);
+    await integrate("apply");
     await integrate("restore");
     expect(await valueAt(...oldCommand)).toBe("old");
     expect(await valueAt("RegisteredApplications", appName)).toBe(capabilities);
