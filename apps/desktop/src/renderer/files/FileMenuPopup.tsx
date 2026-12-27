@@ -38,6 +38,8 @@ export function FileMenuPopup({
     newFile: () => ask("file", folderPath),
     newFolder: () => ask("folder", folderPath),
     rename: () => ask("rename", path),
+    openFolder: () => void desk.openFolderDialog(),
+    openFile: () => void desk.openFileDialog(),
     copyRelativePath: () => desk.copyText(relativePathOf(path, rootPath)),
     copyPath: () => desk.copyText(path),
     delete: () => desk.deleteEntry(path),
@@ -70,6 +72,13 @@ export function FileMenuPopup({
           <>
             <MenuItem value="rename">Rename…</MenuItem>
             <MenuItem value="copyRelativePath">Copy relative path</MenuItem>
+          </>
+        )}
+        {!clicked && (
+          <>
+            <MenuItem value="openFolder">Open folder…</MenuItem>
+            <MenuItem value="openFile">Open file…</MenuItem>
+            <MenuSeparator />
           </>
         )}
         <MenuItem value="copyPath">Copy full path</MenuItem>

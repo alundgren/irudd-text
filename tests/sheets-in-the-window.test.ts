@@ -968,12 +968,12 @@ it.concurrent("takes a file down from the stash by its name, ready to type in", 
   });
 });
 
-it.concurrent("lets the mouse reach the folder menu, which hangs from the window's drag area", async ({
+it.concurrent("lets the mouse reach a menu that opens over the window's drag area", async ({
   expect,
 }) => {
   await withFolderOpen(async (page) => {
-    await page.getByTitle(/folder$/).click();
-    const item = page.getByRole("menuitem", { name: "Open folder" });
+    await page.getByTitle(/folder$/).click({ button: "right" });
+    const item = page.getByRole("menuitem", { name: "Open folder…" });
     await item.waitFor();
 
     expect(await item.evaluate(appRegionOf)).toBe("no-drag");
@@ -1392,35 +1392,6 @@ it.concurrent("lazy-loads deferred views and non-Latin or reading font subsets o
         ),
       )
       .toBe(true);
-
-    const folderButton = page.getByTitle(/folder$/);
-    await folderButton.click();
-    const menu = page.getByRole("menu");
-    await menu.waitFor();
-    const buttonBox = (await folderButton.boundingBox())!;
-    await page.mouse.move(buttonBox.x + buttonBox.width / 2, buttonBox.y + buttonBox.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(buttonBox.x + buttonBox.width + 80, buttonBox.y + 80);
-    await page.mouse.up();
-    await menu.waitFor({ state: "detached" });
-
-    await folderButton.focus();
-    await page.keyboard.press("Enter");
-    await menu.waitFor();
-    await expect
-      .poll(() => page.evaluate(() => document.activeElement?.textContent))
-      .toBe("Open folder");
-    await page.keyboard.press("Escape");
-    await menu.waitFor({ state: "detached" });
-
-    await folderButton.focus();
-    await page.keyboard.press("ArrowUp");
-    await menu.waitFor();
-    await expect
-      .poll(() => page.evaluate(() => document.activeElement?.textContent))
-      .toBe("Open file");
-    await folderButton.click();
-    await menu.waitFor({ state: "detached" });
   } finally {
     await app.close();
     await fs.rm(root, { recursive: true, force: true });

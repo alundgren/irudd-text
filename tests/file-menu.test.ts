@@ -81,6 +81,28 @@ afterEach(async () => {
 });
 
 describe("the file list's right-click menu", () => {
+  it("opens another folder from the folder's own heading", async () => {
+    const other = path.join(root, "other");
+    await fs.mkdir(other);
+    await Promise.all(
+      Array.from({ length: 80 }, (_, index) =>
+        fs.writeFile(path.join(folder, "src", `part-${index}.ts`), ""),
+      ),
+    );
+    await row("src").click();
+    await row("part-0.ts").waitFor();
+    await page.locator(".tree-scroller").evaluate((list) => list.scrollTo(0, 600));
+    const pinnedRows = page.locator(".tree-sticky .tree-row");
+    await pinnedRows.waitFor();
+    await app.evaluate(({ dialog }, chosen) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [chosen] });
+    }, other);
+    await choose(page.getByRole("heading", { name: "work" }), "Open folder…");
+    await page.getByRole("heading", { name: "other" }).waitFor();
+    await page.getByRole("tree").getByText("(empty folder)").waitFor();
+    expect(await pinnedRows.count()).toBe(0);
+  });
+
   it("makes files and folders where it was opened", async () => {
     await choose(row("src"), "New file…");
     await giveName("fresh.ts");
@@ -97,7 +119,18 @@ describe("the file list's right-click menu", () => {
     const { height } = (await list.boundingBox())!;
     await list.click({ button: "right", position: { x: 40, y: height - 20 } });
     const items = page.getByRole("menuitem");
-    expect(await items.allTextContents()).toEqual(["New file…", "New folder…", "Copy full path"]);
+    const folderActions = [
+      "New file…",
+      "New folder…",
+      "Open folder…",
+      "Open file…",
+      "Copy full path",
+    ];
+    expect(await items.allTextContents()).toEqual(folderActions);
+    await page.keyboard.press("Escape");
+    await page.getByRole("menu").waitFor({ state: "detached" });
+    await page.getByRole("heading", { name: "work" }).click({ button: "right" });
+    await expect.poll(() => items.allTextContents()).toEqual(folderActions);
     await page.getByRole("menuitem", { name: "New file…" }).click();
     await giveName("notes.txt");
     await page.getByRole("alert").getByText("There is already something named").waitFor();

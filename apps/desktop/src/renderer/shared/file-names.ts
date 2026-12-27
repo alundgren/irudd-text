@@ -42,6 +42,13 @@ export function parentPathOf(path: string): string {
   return /^(?:[A-Za-z]:)?[/\\]$/.test(parent) ? parent : parent.slice(0, -1);
 }
 
+export function pathFromHome(path: string, homePath: string): string {
+  const isAtHome = path === homePath || /^[/\\]/.test(path.slice(homePath.length));
+  return homePath.length > 0 && path.startsWith(homePath) && isAtHome
+    ? `~${path.slice(homePath.length)}`
+    : path;
+}
+
 export function relativePathOf(path: string, rootPath: string): string {
   return path.slice(rootPath.length).replace(/^[/\\]/, "");
 }

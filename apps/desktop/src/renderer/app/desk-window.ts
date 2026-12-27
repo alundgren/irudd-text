@@ -124,7 +124,7 @@ function isSameStatus(one: FileStatus, other: FileStatus): boolean {
 export interface DeskState {
   readonly isReady: boolean;
   readonly folder: PersistedFolderRecord | undefined;
-  readonly recentFolders: readonly PersistedFolderRecord[];
+  readonly homePath: string;
   readonly folderFiles: FolderFiles | undefined;
   readonly settings: WindowSettings;
   readonly presence: AgentPresence;
@@ -148,7 +148,7 @@ export class DeskWindow {
   readonly state = new Store<DeskState>({
     isReady: false,
     folder: undefined,
-    recentFolders: [],
+    homePath: "",
     folderFiles: undefined,
     settings: FIRST_SETTINGS,
     presence: { canSendMarks: false, agents: [] },
@@ -303,7 +303,7 @@ export class DeskWindow {
     this.state.patch({
       settings,
       folder,
-      recentFolders: desk.recentFolders,
+      homePath: desk.homePath,
       presence: desk.presence,
       ...(recovery === undefined || this.receivedRecoveryEvent ? {} : { recovery }),
     });
@@ -407,11 +407,6 @@ export class DeskWindow {
 
   async openFolderDialog(): Promise<void> {
     await this.attempt(() => this.bridge.openFolderDialog());
-    await this.lastFolderSwitch;
-  }
-
-  async openFolder(folder: PersistedFolderRecord): Promise<void> {
-    await this.attempt(() => this.bridge.openFolder({ path: folder.rootPath }));
     await this.lastFolderSwitch;
   }
 
@@ -1370,7 +1365,7 @@ export class DeskWindow {
         this.tree.directoryChanged(event.path);
         return;
       case "entry_moved":
-        this.entryMoved(event.move, event.folders);
+        this.entryMoved(event.move);
         return;
       case "entry_deleted":
         this.entryDeleted(event.entryUri);
@@ -1401,14 +1396,10 @@ export class DeskWindow {
     }
   }
 
-  private entryMoved(move: FileMove, folders: readonly PersistedFolderRecord[]): void {
-    const { closingUri, recentFolders } = this.state.get();
+  private entryMoved(move: FileMove): void {
+    const { closingUri } = this.state.get();
     const isTyping = document.activeElement?.closest("[data-sheet]") !== null;
-    const movedFolders = new Map(folders.map((folder) => [folder.folderId, folder]));
-    this.state.patch({
-      closingUri: closingUri && uriAfterMove(closingUri, move),
-      recentFolders: recentFolders.map((folder) => movedFolders.get(folder.folderId) ?? folder),
-    });
+    this.state.patch({ closingUri: closingUri && uriAfterMove(closingUri, move) });
     this.fileStatus.set(
       new Map(
         [...this.fileStatus.get().values()].map((status) => {
@@ -1463,13 +1454,6 @@ export class DeskWindow {
   }
 
   private folderOpened(folder: PersistedFolderRecord): void {
-    const { recentFolders } = this.state.get();
-    this.state.patch({
-      recentFolders: [
-        folder,
-        ...recentFolders.filter((known) => known.folderId !== folder.folderId),
-      ],
-    });
     void this.attempt(() => this.switchToFolder(folder));
   }
 

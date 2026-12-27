@@ -231,7 +231,6 @@ describe("window replies that arrive after newer events", () => {
     await window.sendEvent({
       kind: "entry_moved",
       move: { from: FILE_B, to: movedUri },
-      folders: [],
     });
     await window.sendEvent({ ...COMMIT_OF_X_TO_FILE_B, uri: movedUri });
     await window.replyToOpenRequest(1, { uri: FILE_B, content: "one\n", rev: 0 });

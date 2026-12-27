@@ -181,7 +181,7 @@ const EditorStateSnapshotSchema = Schema.Struct({
 const DeskStateSchema = Schema.Struct({
   settings: Schema.NullOr(WindowSettingsSchema),
   folder: Schema.NullOr(FolderRecordSchema),
-  recentFolders: Schema.Array(FolderRecordSchema),
+  homePath: Schema.String,
   arrangement: Schema.NullOr(ArrangementSchema),
   questions: Schema.Array(QuestionSchema),
   presence: AgentPresenceSchema,

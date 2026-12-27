@@ -453,7 +453,7 @@ export class AuthorityService {
         uri: uriAfterMove(this.window.viewport.uri, move),
       };
       this.folders.entryMoved(move);
-      this.emit({ kind: "entry_moved", move, folders: this.folders.all });
+      this.emit({ kind: "entry_moved", move });
       this.desk.entryMoved(move);
     });
   }
