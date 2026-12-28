@@ -6,11 +6,11 @@ func fail(_ message: String) -> Never {
   exit(1)
 }
 
-func fileTypes(of app: Bundle) -> [UTType] {
-  let documentTypes = app.infoDictionary?["CFBundleDocumentTypes"] as? [[String: Any]] ?? []
-  return documentTypes
-    .flatMap { $0["LSItemContentTypes"] as? [String] ?? [] }
-    .compactMap { UTType($0) }
+func fileType(_ identifier: String) -> UTType {
+  guard let type = UTType(identifier) else {
+    fail("macOS does not know the file type \(identifier).")
+  }
+  return type
 }
 
 func isDefault(_ app: Bundle, for type: UTType) -> Bool {
@@ -30,14 +30,15 @@ func askToOpen(_ type: UTType, with app: Bundle) async throws {
   }
 }
 
-guard CommandLine.arguments.count == 2,
+guard CommandLine.arguments.count > 2,
   let app = Bundle(url: URL(fileURLWithPath: CommandLine.arguments[1])),
   app.bundleIdentifier != nil
 else {
-  fail("Expected the path of an application.")
+  fail("Expected the path of an application and its file types.")
 }
 
-let typesToAskAbout = fileTypes(of: app).filter { !isDefault(app, for: $0) }
+let typesToAskAbout = CommandLine.arguments.dropFirst(2).map(fileType)
+  .filter { !isDefault(app, for: $0) }
 for type in typesToAskAbout {
   do {
     try await askToOpen(type, with: app)

@@ -328,7 +328,7 @@ describe("files the system asks the app to open", () => {
       await page.keyboard.press("ControlOrMeta+,");
       const choose = page.getByRole("button", { name: "Choose file types" });
       const failure = page.getByText("Not every file type was changed.");
-      const nothingLeft = page.getByText("irudd-text already opens Markdown, text and HTML files.");
+      const nothingLeft = page.getByText("irudd-text already opens Markdown and text files.");
       await choose.click();
       await failure.waitFor();
       await choose.click();

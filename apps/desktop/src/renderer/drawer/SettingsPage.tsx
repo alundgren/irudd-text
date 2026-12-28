@@ -79,7 +79,7 @@ function UpdatesSetting(): ReactNode {
 const DEFAULT_FILES_WORDS = IS_MAC
   ? {
       whatHappens:
-        "macOS asks about Markdown, text and HTML files in turn. Pick irudd-text for each one you want it to open.",
+        "macOS asks about Markdown and text files in turn. Pick irudd-text for each one you want it to open.",
       failure:
         "Not every file type was changed. Select a file in Finder, press ⌘I, pick irudd-text under Open with and press Change All.",
     }
@@ -116,7 +116,7 @@ function DefaultFilesSetting(): ReactNode {
         Open files with irudd-text
         <small role="status">
           {opensAll
-            ? "irudd-text already opens Markdown, text and HTML files."
+            ? "irudd-text already opens Markdown and text files."
             : DEFAULT_FILES_WORDS.whatHappens}
         </small>
       </span>

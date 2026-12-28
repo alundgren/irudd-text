@@ -28,8 +28,11 @@ the app. Apple's command line tools are required (`xcode-select --install`).
 
 Finder lists `irudd-text` under **Open With** for Markdown, text and HTML files.
 To make it the default, go to Drawer → Settings and press **Choose file types**.
-macOS then asks about each file type. Before macOS 27, select a file in Finder,
-press ⌘I, pick `irudd-text` under **Open with** and press **Change All**.
+macOS then asks about Markdown and text files. Before macOS 27, select a file in
+Finder, press ⌘I, pick `irudd-text` under **Open with** and press **Change All**.
+
+Use **Open With** for HTML files. macOS makes the default app for HTML files your
+default browser too.
 
 ### Keep folder access after updates
 
