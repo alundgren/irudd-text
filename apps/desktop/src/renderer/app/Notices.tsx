@@ -7,13 +7,14 @@ import { workingNoticeOf } from "../glass/agent-status.ts";
 import { markAnswered, sheetOfAnswer } from "../glass/glass.ts";
 import { fileNameOf } from "../shared/file-names.ts";
 import { Icon } from "../shared/Icon.tsx";
+import { IconButton } from "../shared/IconButton.tsx";
 import { useOnFrame } from "../sheets/use-on-frame.ts";
 import { useArrangement, useDesk, useDeskState, useGlass, useStage } from "./desk-context.ts";
 import { placeNoticesInDesk, type RectLike } from "./notice-layout.ts";
 import { useUpdates } from "./use-updates.ts";
 
 export function updateReadyKeyOf(updates: UpdateStatus | undefined): string | undefined {
-  if (updates?.phase !== "ready") {
+  if (updates?.phase !== "ready" || updates.restarting) {
     return undefined;
   }
   return `${updates.nextCommit ?? ""}:${updates.message}`;
@@ -93,61 +94,186 @@ function findOffscreenAnswers(
   return offscreen;
 }
 
-function UpdateStrip(): ReactNode {
+function RestartingUpdateStrip({ updates }: { readonly updates: UpdateStatus }): ReactNode {
   const desk = useDesk();
-  const updates = useUpdates();
-  const hiddenUpdateKey = useDeskState((state) => state.hiddenUpdateKey);
-  const [restarting, setRestarting] = useState(false);
+  const [canceling, setCanceling] = useState(false);
   const [error, setError] = useState<string>();
-  const updateKey = updateReadyKeyOf(updates);
-  if (updateKey === undefined || hiddenUpdateKey === updateKey) {
-    return null;
-  }
+  const canCancel = updates.phase === "checking" || updates.phase === "building";
   return (
     <div
       className="top-strip"
       role={error !== undefined ? "alert" : "status"}
       data-problem={error !== undefined || undefined}
     >
-      <p>{error ?? updates!.message}</p>
+      <p>{error ?? updates.message}</p>
+      <div className="top-strip-actions">
+        <Button
+          className="key small-key"
+          disabled={!canCancel || canceling}
+          onClick={() => {
+            setCanceling(true);
+            setError(undefined);
+            desk.bridge
+              .cancelUpdate()
+              .catch((cause: unknown) => {
+                setError(cause instanceof Error ? cause.message : "Could not cancel. Try again.");
+              })
+              .finally(() => setCanceling(false));
+          }}
+        >
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function RestartErrorUpdateStrip({
+  message,
+  onDismiss,
+}: {
+  readonly message: string;
+  readonly onDismiss: () => void;
+}): ReactNode {
+  const desk = useDesk();
+  const [error, setError] = useState<string>();
+  return (
+    <div className="top-strip" role="alert" data-problem>
+      <p>{error ?? message}</p>
+      <div className="top-strip-actions">
+        <Button
+          className="key small-key"
+          onClick={() => {
+            setError(undefined);
+            desk.bridge.checkForUpdates().then(onDismiss, (cause: unknown) => {
+              setError(
+                cause instanceof Error ? cause.message : "Could not check for updates. Try again.",
+              );
+            });
+          }}
+        >
+          Retry update
+        </Button>
+        <IconButton
+          icon="close"
+          name="Hide"
+          isSmall
+          onPress={() => {
+            setError(undefined);
+            onDismiss();
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function ReadyUpdateStrip({
+  message,
+  updateKey,
+  error,
+  onRestart,
+  onHide,
+}: {
+  readonly message: string;
+  readonly updateKey: string;
+  readonly error: string | undefined;
+  readonly onRestart: () => void;
+  readonly onHide: () => void;
+}): ReactNode {
+  const [restarting, setRestarting] = useState(false);
+
+  useEffect(() => {
+    setRestarting(false);
+  }, [updateKey, error]);
+
+  return (
+    <div
+      className="top-strip"
+      role={error !== undefined ? "alert" : "status"}
+      data-problem={error !== undefined || undefined}
+    >
+      <p>{error ?? message}</p>
       <div className="top-strip-actions">
         <Button
           className="key small-key go"
           disabled={restarting}
           onClick={() => {
             setRestarting(true);
-            setError(undefined);
-            desk.bridge
-              .restartToUpdate()
-              .catch((cause: unknown) => {
-                setError(cause instanceof Error ? cause.message : "Could not restart. Try again.");
-              })
-              .finally(() => setRestarting(false));
+            onRestart();
           }}
         >
           Restart to update
         </Button>
-        <button
-          type="button"
-          className="key icon-key small-key"
-          aria-label="Hide"
-          title="Hide"
-          onClick={() => desk.state.patch({ hiddenUpdateKey: updateKey })}
-        >
-          <Icon name="close" />
-        </button>
+        <IconButton icon="close" name="Hide" isSmall onPress={onHide} />
       </div>
     </div>
   );
 }
 
+function UpdateStrip({
+  updates,
+  showsRestartError,
+  onDismissRestartError,
+  activationError,
+  onRestart,
+  onHideReady,
+}: {
+  readonly updates: UpdateStatus | undefined;
+  readonly showsRestartError: boolean;
+  readonly onDismissRestartError: () => void;
+  readonly activationError: string | undefined;
+  readonly onRestart: () => void;
+  readonly onHideReady: (updateKey: string) => void;
+}): ReactNode {
+  const hiddenUpdateKey = useDeskState((state) => state.hiddenUpdateKey);
+  if (!updates) {
+    return null;
+  }
+  if (updates.restarting) {
+    return <RestartingUpdateStrip updates={updates} />;
+  }
+  if (showsRestartError) {
+    return <RestartErrorUpdateStrip message={updates.message} onDismiss={onDismissRestartError} />;
+  }
+  const updateKey = updateReadyKeyOf(updates);
+  if (updateKey === undefined || hiddenUpdateKey === updateKey) {
+    return null;
+  }
+  return (
+    <ReadyUpdateStrip
+      message={updates.message}
+      updateKey={updateKey}
+      error={activationError}
+      onRestart={onRestart}
+      onHide={() => onHideReady(updateKey)}
+    />
+  );
+}
+
+function restartErrorKeyOf(updates: UpdateStatus | undefined): string | undefined {
+  if (updates?.phase !== "error" || !updates.restartFailed) {
+    return undefined;
+  }
+  return `${updates.message}:${updates.output ?? ""}`;
+}
+
 export function TopStrips(): ReactNode {
+  const desk = useDesk();
   const authorityLost = useDeskState((state) => state.authorityLost);
   const recovery = useDeskState((state) => state.recovery);
   const updates = useUpdates();
   const hiddenUpdateKey = useDeskState((state) => state.hiddenUpdateKey);
+  const [dismissedErrorKey, setDismissedErrorKey] = useState<string>();
+  const [activationError, setActivationError] = useState<string>();
+
   const updateKey = updateReadyKeyOf(updates);
-  const showsUpdate = updateKey !== undefined && hiddenUpdateKey !== updateKey;
+  const restartErrorKey = restartErrorKeyOf(updates);
+  const showsRestartError = restartErrorKey !== undefined && dismissedErrorKey !== restartErrorKey;
+  const showsUpdate =
+    Boolean(updates?.restarting) ||
+    showsRestartError ||
+    (updateKey !== undefined && hiddenUpdateKey !== updateKey);
   const showsUnprotected = !authorityLost && !recovery.isProtected;
   if (!authorityLost && !showsUnprotected && !showsUpdate) {
     return null;
@@ -167,7 +293,24 @@ export function TopStrips(): ReactNode {
           </p>
         </div>
       )}
-      <UpdateStrip />
+      <UpdateStrip
+        updates={updates}
+        showsRestartError={showsRestartError}
+        onDismissRestartError={() => setDismissedErrorKey(restartErrorKey)}
+        activationError={updateKey !== undefined ? activationError : undefined}
+        onRestart={() => {
+          setActivationError(undefined);
+          desk.bridge.restartToUpdate().catch((cause: unknown) => {
+            setActivationError(
+              cause instanceof Error ? cause.message : "Could not restart. Try again.",
+            );
+          });
+        }}
+        onHideReady={(key) => {
+          setActivationError(undefined);
+          desk.state.patch({ hiddenUpdateKey: key });
+        }}
+      />
     </div>
   );
 }
