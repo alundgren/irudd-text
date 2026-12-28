@@ -317,7 +317,9 @@ async function boot(): Promise<void> {
     updates,
     onRestartToUpdate: async () => {
       const relaunchTarget = await updates.activate();
-      await shutdownAndQuit(relaunchTarget);
+      if (relaunchTarget) {
+        await shutdownAndQuit(relaunchTarget);
+      }
     },
     getMainWindow: () => mainWindow,
     revealWindow: () => revealWindow?.(),

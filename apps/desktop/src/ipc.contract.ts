@@ -135,6 +135,8 @@ export interface UpdateStatus {
   readonly currentCommit?: string | undefined;
   readonly nextCommit?: string | undefined;
   readonly output?: string | undefined;
+  readonly restarting?: boolean | undefined;
+  readonly restartFailed?: boolean | undefined;
 }
 
 export type DefaultFilesOutcome = "asked" | "nothingLeft";

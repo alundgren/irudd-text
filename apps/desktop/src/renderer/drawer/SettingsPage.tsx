@@ -1,11 +1,52 @@
 import { Button } from "@ui-sdk/react/button";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { useEffect, useState, type ReactNode } from "react";
+import type { UpdateStatus } from "../../ipc.contract.ts";
 import { useDesk, useDeskState } from "../app/desk-context.ts";
 import { LARGEST_TEXT, SMALLEST_TEXT } from "../app/desk-window.ts";
 import { useUpdates } from "../app/use-updates.ts";
 import { Icon } from "../shared/Icon.tsx";
 import { IS_MAC } from "../shared/shortcut-text.ts";
+
+function UpdatesActions({
+  updates,
+  restarting,
+  onRestart,
+  onCheck,
+  onCancel,
+}: {
+  readonly updates: UpdateStatus;
+  readonly restarting: boolean;
+  readonly onRestart: () => void;
+  readonly onCheck: () => void;
+  readonly onCancel: () => void;
+}): ReactNode {
+  if (updates.phase === "unmanaged") {
+    return null;
+  }
+  const isBusy = updates.phase === "checking" || updates.phase === "building";
+  const isRestarting = Boolean(updates.restarting);
+  const isActivating = updates.phase === "ready" && (restarting || isRestarting);
+  return (
+    <div className="setting-actions">
+      {!isRestarting &&
+        (updates.phase === "ready" ? (
+          <Button className="key go" disabled={isActivating} onClick={onRestart}>
+            Restart to update
+          </Button>
+        ) : (
+          <Button className="key" disabled={isBusy} onClick={onCheck}>
+            {updates.phase === "error" ? "Retry update" : "Check for updates"}
+          </Button>
+        ))}
+      {(isBusy || updates.phase === "ready" || isRestarting) && (
+        <Button className="key small-key" disabled={isActivating} onClick={onCancel}>
+          Cancel
+        </Button>
+      )}
+    </div>
+  );
+}
 
 function UpdatesSetting(): ReactNode {
   const { bridge } = useDesk();
@@ -15,7 +56,6 @@ function UpdatesSetting(): ReactNode {
   if (!updates) {
     return null;
   }
-  const isBusy = updates.phase === "checking" || updates.phase === "building";
   const runAction = (work: () => Promise<void>): void => {
     setError(undefined);
     work().catch((cause: unknown) => {
@@ -29,39 +69,16 @@ function UpdatesSetting(): ReactNode {
         <small role="status">{updates.message}</small>
         {updates.currentCommit && <small>Build {updates.currentCommit.slice(0, 8)}</small>}
       </span>
-      {updates.phase !== "unmanaged" && (
-        <div className="setting-actions">
-          {updates.phase === "ready" ? (
-            <Button
-              className="key go"
-              disabled={restarting}
-              onClick={() => {
-                setRestarting(true);
-                runAction(() => bridge.restartToUpdate().finally(() => setRestarting(false)));
-              }}
-            >
-              Restart to update
-            </Button>
-          ) : (
-            <Button
-              className="key"
-              disabled={isBusy || restarting}
-              onClick={() => runAction(() => bridge.checkForUpdates())}
-            >
-              {updates.phase === "error" ? "Retry update" : "Check for updates"}
-            </Button>
-          )}
-          {(isBusy || updates.phase === "ready") && (
-            <Button
-              className="key small-key"
-              disabled={restarting}
-              onClick={() => runAction(() => bridge.cancelUpdate())}
-            >
-              Cancel
-            </Button>
-          )}
-        </div>
-      )}
+      <UpdatesActions
+        updates={updates}
+        restarting={restarting}
+        onRestart={() => {
+          setRestarting(true);
+          runAction(() => bridge.restartToUpdate().finally(() => setRestarting(false)));
+        }}
+        onCheck={() => runAction(() => bridge.checkForUpdates())}
+        onCancel={() => runAction(() => bridge.cancelUpdate())}
+      />
       {updates.output && (
         <details className="update-output" open={updates.phase === "error"}>
           <summary className="key small-key">

@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import {
   chmod,
   lstat,
@@ -12,7 +12,9 @@ import {
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vite-plus/test";
+import type { UpdateStatus } from "../apps/desktop/src/ipc.contract.ts";
 import { resolveRuntimeProfile } from "../apps/desktop/src/main/runtime-profile.ts";
 import {
   APP_NAME,
@@ -33,10 +35,13 @@ import {
   relaunchTargetForApplication,
   scheduleMacBundleRelaunch,
 } from "../apps/desktop/src/main/installation/relaunch.ts";
+import { AppUpdates } from "../apps/desktop/src/main/installation/updates.ts";
 import {
   activateWindowsBuild,
   isWindowsLauncher,
 } from "../apps/desktop/src/main/installation/windows-installation.ts";
+
+const execFileAsync = promisify(execFile);
 
 const COMMIT_A = "a".repeat(40);
 const COMMIT_B = "b".repeat(40);
@@ -448,4 +453,373 @@ describe("installation files", () => {
       expect(await readInstallationLink(root, "previous")).toBeUndefined();
     },
   );
+});
+
+async function runGit(cwd: string, args: readonly string[]): Promise<string> {
+  const { stdout } = await execFileAsync("git", [...args], {
+    cwd,
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: "irudd-text test",
+      GIT_AUTHOR_EMAIL: "test@irudd-text.local",
+      GIT_COMMITTER_NAME: "irudd-text test",
+      GIT_COMMITTER_EMAIL: "test@irudd-text.local",
+      GIT_TERMINAL_PROMPT: "0",
+    },
+  });
+  return stdout.trim();
+}
+
+interface TestUpdatesWorkspace {
+  readonly workspace: string;
+  readonly root: string;
+  readonly source: string;
+  readonly origin: string;
+  readonly application: string;
+  readonly installer: string;
+  readonly callsFile: string;
+  readonly initialCommit: string;
+  readonly pushCommit: (label: string) => Promise<string>;
+  readonly resetOriginMain: (commit: string) => Promise<void>;
+  readonly readPreparedCalls: () => Promise<readonly string[]>;
+}
+
+async function createTestUpdatesWorkspace(): Promise<TestUpdatesWorkspace> {
+  const workspace = await makeTempDir("irudd-text-updates-");
+  const origin = path.join(workspace, "origin.git");
+  const author = path.join(workspace, "author");
+  const root = path.join(workspace, "root");
+  const source = path.join(root, "source");
+  const application = path.join(workspace, "Applications", MAC_BUNDLE_NAME);
+  const callsFile = path.join(workspace, "prepared-calls.txt");
+  const installer = path.join(workspace, "fake-installer.sh");
+
+  await mkdir(origin, { recursive: true });
+  await mkdir(author, { recursive: true });
+  await mkdir(root, { recursive: true });
+
+  await runGit(origin, ["init", "--bare", "-b", "main"]);
+  await runGit(author, ["init", "-b", "main"]);
+  await runGit(author, ["remote", "add", "origin", origin]);
+
+  let counter = 0;
+  const pushCommit = async (label: string): Promise<string> => {
+    counter += 1;
+    await writeFile(path.join(author, "version.txt"), `${counter}:${label}\n`);
+    await runGit(author, ["add", "version.txt"]);
+    await runGit(author, ["commit", "-m", label]);
+    await runGit(author, ["push", "origin", "main"]);
+    return runGit(author, ["rev-parse", "HEAD"]);
+  };
+
+  const resetOriginMain = async (commit: string): Promise<void> => {
+    await runGit(origin, ["update-ref", "refs/heads/main", commit]);
+  };
+
+  const initialCommit = await pushCommit("initial");
+  await runGit(root, ["clone", origin, source]);
+  const initialBuild = await createFakeMacBuild(root, initialCommit);
+  await activateBuild(root, initialBuild, application);
+
+  await writeFile(
+    installer,
+    [
+      "#!/bin/bash",
+      "set -euo pipefail",
+      'commit="$2"',
+      `printf '%s\\n' "$commit" >> "${callsFile}"`,
+      `if [ -f "${path.join(workspace, "fail-commit.txt")}" ] && [ "$(cat "${path.join(workspace, "fail-commit.txt")}")" = "$commit" ]; then`,
+      '  echo "simulated build failure for $commit" >&2',
+      "  exit 1",
+      "fi",
+      `if [ -f "${path.join(workspace, "hang-commit.txt")}" ] && [ "$(cat "${path.join(workspace, "hang-commit.txt")}")" = "$commit" ]; then`,
+      `  echo started > "${path.join(workspace, "build-started.txt")}"`,
+      "  while true; do sleep 1; done",
+      "fi",
+      `hook="${path.join(workspace, "on-build-hook.sh")}"`,
+      'if [ -x "$hook" ]; then',
+      '  "$hook" "$commit"',
+      "fi",
+      'build="$IRUDD_TEXT_INSTALL_ROOT/builds/$commit"',
+      `bundle="$build/${MAC_BUNDLE_NAME}"`,
+      'mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources/app/bin"',
+      `printf '#!/bin/sh\\nexit 0\\n' > "$bundle/Contents/MacOS/${APP_NAME}"`,
+      `chmod 755 "$bundle/Contents/MacOS/${APP_NAME}"`,
+      `printf '#!/bin/sh\\nexit 0\\n' > "$bundle/Contents/Resources/app/bin/${MCP_LAUNCHER_NAME}"`,
+      `chmod 755 "$bundle/Contents/Resources/app/bin/${MCP_LAUNCHER_NAME}"`,
+      `cat > "$bundle/Contents/Resources/app/package.json" <<EOF`,
+      `{"name":"${APP_NAME}","iruddTextInstallation":{"root":"$IRUDD_TEXT_INSTALL_ROOT","vp":"$IRUDD_TEXT_VP","commit":"$commit"}}`,
+      "EOF",
+      'ln -sfn "$build" "$IRUDD_TEXT_INSTALL_ROOT/prepared"',
+    ].join("\n"),
+  );
+  await chmod(installer, 0o755);
+
+  const readPreparedCalls = async (): Promise<readonly string[]> => {
+    const text = await readFile(callsFile, "utf8").catch(() => "");
+    return text.trim() ? text.trim().split("\n") : [];
+  };
+
+  return {
+    workspace,
+    root,
+    source,
+    origin,
+    application,
+    installer,
+    callsFile,
+    initialCommit,
+    pushCommit,
+    resetOriginMain,
+    readPreparedCalls,
+  };
+}
+
+describe.skipIf(process.platform === "win32")("AppUpdates pre-restart refresh", () => {
+  it("activates the already-prepared update immediately when no newer commit exists", async () => {
+    const env = await createTestUpdatesWorkspace();
+    const commitB = await env.pushCommit("update-b");
+    const statuses: UpdateStatus[] = [];
+    const updates = new AppUpdates(
+      { root: env.root, vp: "/usr/local/bin/vp", commit: env.initialCommit },
+      env.installer,
+      (status) => statuses.push(status),
+    );
+
+    await updates.check();
+    expect(updates.snapshot().phase).toBe("ready");
+    expect(await env.readPreparedCalls()).toEqual([commitB]);
+
+    const relaunchTarget = await updates.activate();
+    expect(relaunchTarget).toEqual({ kind: "macBundle", bundlePath: env.application });
+    expect(await env.readPreparedCalls()).toEqual([commitB]);
+    expect(
+      (await readInstallation(path.join(env.application, "Contents/Resources/app"))).commit,
+    ).toBe(commitB);
+    expect(statuses.some((status) => status.phase === "checking" && status.restarting)).toBe(true);
+  });
+
+  it("checks for newer updates on restart, builds the newer commit first, and activates it", async () => {
+    const env = await createTestUpdatesWorkspace();
+    const commitB = await env.pushCommit("update-b");
+    const statuses: UpdateStatus[] = [];
+    const updates = new AppUpdates(
+      { root: env.root, vp: "/usr/local/bin/vp", commit: env.initialCommit },
+      env.installer,
+      (status) => statuses.push(status),
+    );
+
+    await updates.check();
+    expect(updates.snapshot().phase).toBe("ready");
+
+    const commitC = await env.pushCommit("update-c");
+    const relaunchTarget = await updates.activate();
+
+    expect(relaunchTarget).toEqual({ kind: "macBundle", bundlePath: env.application });
+    expect(await env.readPreparedCalls()).toEqual([commitB, commitC]);
+    expect(
+      (await readInstallation(path.join(env.application, "Contents/Resources/app"))).commit,
+    ).toBe(commitC);
+    expect(
+      statuses.some(
+        (status) =>
+          status.phase === "building" && status.restarting && status.nextCommit === commitC,
+      ),
+    ).toBe(true);
+  });
+
+  it("stops re-checking once the spawn timestamp budget expires so continuous commits cannot loop forever", async () => {
+    const env = await createTestUpdatesWorkspace();
+    const commitB = await env.pushCommit("update-b");
+    let now = 1_000_000;
+    const updates = new AppUpdates(
+      { root: env.root, vp: "/usr/local/bin/vp", commit: env.initialCommit },
+      env.installer,
+      (status) => {
+        if (status.phase === "building" && status.restarting) {
+          now += 60_000;
+        }
+      },
+      { now: () => now, restartRefreshBudgetMs: 60_000 },
+    );
+
+    await updates.check();
+    const commitC = await env.pushCommit("update-c");
+    const commitD = await env.pushCommit("update-d");
+    await env.resetOriginMain(commitC);
+
+    const hook = path.join(env.workspace, "on-build-hook.sh");
+    await writeFile(
+      hook,
+      [
+        "#!/bin/bash",
+        "set -euo pipefail",
+        `if [ "$1" = "${commitC}" ]; then`,
+        `  git -C "${env.origin}" update-ref refs/heads/main "${commitD}"`,
+        "fi",
+      ].join("\n"),
+    );
+    await chmod(hook, 0o755);
+
+    const relaunchTarget = await updates.activate();
+    expect(relaunchTarget).toEqual({ kind: "macBundle", bundlePath: env.application });
+    expect(await env.readPreparedCalls()).toEqual([commitB, commitC]);
+    expect(
+      (await readInstallation(path.join(env.application, "Contents/Resources/app"))).commit,
+    ).toBe(commitC);
+  });
+
+  it("caps consecutive rebuilds during restart even if the clock does not advance", async () => {
+    const env = await createTestUpdatesWorkspace();
+    const commitB = await env.pushCommit("update-b");
+    const updates = new AppUpdates(
+      { root: env.root, vp: "/usr/local/bin/vp", commit: env.initialCommit },
+      env.installer,
+      () => undefined,
+      { now: () => 1_000_000, restartRefreshBudgetMs: 600_000, maxRestartRefreshBuilds: 2 },
+    );
+
+    await updates.check();
+    const commitC = await env.pushCommit("update-c");
+    const commitD = await env.pushCommit("update-d");
+    const commitE = await env.pushCommit("update-e");
+    await env.resetOriginMain(commitC);
+
+    const hook = path.join(env.workspace, "on-build-hook.sh");
+    await writeFile(
+      hook,
+      [
+        "#!/bin/bash",
+        "set -euo pipefail",
+        `if [ "$1" = "${commitC}" ]; then`,
+        `  git -C "${env.origin}" update-ref refs/heads/main "${commitD}"`,
+        `elif [ "$1" = "${commitD}" ]; then`,
+        `  git -C "${env.origin}" update-ref refs/heads/main "${commitE}"`,
+        "fi",
+      ].join("\n"),
+    );
+    await chmod(hook, 0o755);
+
+    const relaunchTarget = await updates.activate();
+    expect(relaunchTarget).toEqual({ kind: "macBundle", bundlePath: env.application });
+    expect(await env.readPreparedCalls()).toEqual([commitB, commitC, commitD]);
+    expect(
+      (await readInstallation(path.join(env.application, "Contents/Resources/app"))).commit,
+    ).toBe(commitD);
+  });
+
+  it("falls back to activating the already-prepared update when the remote check fails", async () => {
+    const env = await createTestUpdatesWorkspace();
+    const commitB = await env.pushCommit("update-b");
+    const updates = new AppUpdates(
+      { root: env.root, vp: "/usr/local/bin/vp", commit: env.initialCommit },
+      env.installer,
+      () => undefined,
+    );
+
+    await updates.check();
+    await rm(env.origin, { recursive: true, force: true });
+
+    const relaunchTarget = await updates.activate();
+    expect(relaunchTarget).toEqual({ kind: "macBundle", bundlePath: env.application });
+    expect(
+      (await readInstallation(path.join(env.application, "Contents/Resources/app"))).commit,
+    ).toBe(commitB);
+  });
+
+  it("aborts cleanly without restarting when canceled while building a newer update", async () => {
+    const env = await createTestUpdatesWorkspace();
+    await env.pushCommit("update-b");
+    const updates = new AppUpdates(
+      { root: env.root, vp: "/usr/local/bin/vp", commit: env.initialCommit },
+      env.installer,
+      () => undefined,
+    );
+
+    await updates.check();
+    const commitC = await env.pushCommit("update-c");
+    await writeFile(path.join(env.workspace, "hang-commit.txt"), commitC);
+
+    const activating = updates.activate();
+    await waitForFileContent(path.join(env.workspace, "build-started.txt"));
+    await updates.cancel();
+
+    expect(await activating).toBeUndefined();
+    expect(updates.snapshot()).toMatchObject({
+      phase: "idle",
+      restarting: undefined,
+    });
+    expect(
+      (await readInstallation(path.join(env.application, "Contents/Resources/app"))).commit,
+    ).toBe(env.initialCommit);
+  });
+
+  it("reports an error without restarting when building a newer update fails", async () => {
+    const env = await createTestUpdatesWorkspace();
+    await env.pushCommit("update-b");
+    const updates = new AppUpdates(
+      { root: env.root, vp: "/usr/local/bin/vp", commit: env.initialCommit },
+      env.installer,
+      () => undefined,
+    );
+
+    await updates.check();
+    const commitC = await env.pushCommit("update-c");
+    await writeFile(path.join(env.workspace, "fail-commit.txt"), commitC);
+
+    expect(await updates.activate()).toBeUndefined();
+    expect(updates.snapshot()).toMatchObject({
+      phase: "error",
+      restarting: undefined,
+      restartFailed: true,
+    });
+    expect(updates.snapshot().output).toContain(`simulated build failure for ${commitC}`);
+    expect(
+      (await readInstallation(path.join(env.application, "Contents/Resources/app"))).commit,
+    ).toBe(env.initialCommit);
+  });
+
+  it("marks up to date without restarting if main was reverted to the running commit", async () => {
+    const env = await createTestUpdatesWorkspace();
+    await env.pushCommit("update-b");
+    const updates = new AppUpdates(
+      { root: env.root, vp: "/usr/local/bin/vp", commit: env.initialCommit },
+      env.installer,
+      () => undefined,
+    );
+
+    await updates.check();
+    await env.resetOriginMain(env.initialCommit);
+
+    expect(await updates.activate()).toBeUndefined();
+    expect(updates.snapshot()).toMatchObject({
+      phase: "idle",
+      restarting: undefined,
+      message: "irudd-text is up to date.",
+    });
+    expect(
+      (await readInstallation(path.join(env.application, "Contents/Resources/app"))).commit,
+    ).toBe(env.initialCommit);
+  });
+
+  it("deduplicates concurrent activate calls into one refresh and activation", async () => {
+    const env = await createTestUpdatesWorkspace();
+    const commitB = await env.pushCommit("update-b");
+    const updates = new AppUpdates(
+      { root: env.root, vp: "/usr/local/bin/vp", commit: env.initialCommit },
+      env.installer,
+      () => undefined,
+    );
+
+    await updates.check();
+    const commitC = await env.pushCommit("update-c");
+
+    const [first, second] = await Promise.all([updates.activate(), updates.activate()]);
+    expect(first).toEqual({ kind: "macBundle", bundlePath: env.application });
+    expect(second).toEqual(first);
+    expect(await env.readPreparedCalls()).toEqual([commitB, commitC]);
+    expect(
+      (await readInstallation(path.join(env.application, "Contents/Resources/app"))).commit,
+    ).toBe(commitC);
+  });
 });
