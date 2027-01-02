@@ -46,16 +46,23 @@ function createBranch(children: readonly RopeNode[]): Branch {
   return { length, lineBreaks, children };
 }
 
-function splitIntoLeaves(text: string): readonly Leaf[] {
-  if (text.length === 0) {
-    return [];
-  }
-  if (text.length <= MAX_LEAF_LENGTH) {
-    return [createLeaf(text)];
-  }
+function packLeaves(prefix: string, insert: string, suffix: string): readonly Leaf[] {
+  const suffixStart = prefix.length + insert.length;
+  const length = suffixStart + suffix.length;
+  if (length === 0) return [];
+  if (length <= MAX_LEAF_LENGTH) return [createLeaf(prefix + insert + suffix)];
+
   const leaves: Leaf[] = [];
-  for (let start = 0; start < text.length; start += FILLED_LEAF_LENGTH) {
-    leaves.push(createLeaf(text.slice(start, start + FILLED_LEAF_LENGTH)));
+  for (let start = 0; start < length;) {
+    const end = length - start <= MAX_LEAF_LENGTH ? length : start + FILLED_LEAF_LENGTH;
+    const before = prefix.slice(start, end);
+    const middle = insert.slice(
+      Math.max(0, start - prefix.length),
+      Math.max(0, end - prefix.length),
+    );
+    const after = suffix.slice(Math.max(0, start - suffixStart), Math.max(0, end - suffixStart));
+    leaves.push(createLeaf(before + middle + after));
+    start = end;
   }
   return leaves;
 }
@@ -68,8 +75,11 @@ function groupIntoBranches(nodes: readonly RopeNode[]): readonly Branch[] {
     return [createBranch(nodes)];
   }
   const branches: Branch[] = [];
-  for (let start = 0; start < nodes.length; start += FILLED_CHILDREN) {
-    branches.push(createBranch(nodes.slice(start, start + FILLED_CHILDREN)));
+  for (let start = 0; start < nodes.length;) {
+    const remaining = nodes.length - start;
+    const width = remaining <= MAX_CHILDREN ? remaining : FILLED_CHILDREN;
+    branches.push(createBranch(nodes.slice(start, start + width)));
+    start += width;
   }
   return branches;
 }
@@ -123,36 +133,120 @@ function findChild(
   return { index: branch.children.length - 1, start };
 }
 
+type Side = "left" | "right";
+
+interface EdgeFrame {
+  readonly side: Side;
+  readonly parents: readonly Branch[];
+  readonly index: number;
+}
+
+interface EditPath {
+  readonly frames: readonly EdgeFrame[];
+  readonly leaf: Leaf;
+  readonly start: number;
+}
+
+const SAVED_NEIGHBOURS = 2;
+
+function outsideChild(frame: EdgeFrame, distance: number) {
+  const { side, parents, index } = frame;
+  const left = side === "left";
+  let remaining = distance;
+  for (let crossed = 0; crossed < parents.length; crossed++) {
+    const children = parents[crossed]!.children;
+    const origin = crossed === 0 ? index : left ? children.length : -1;
+    const available = left ? origin : children.length - origin - 1;
+    if (remaining <= available) {
+      const position = left ? origin - remaining : origin + remaining;
+      return { children, position, crossed };
+    }
+    remaining -= available;
+  }
+  return undefined;
+}
+
+function editPath(root: RopeNode, offset: number, side: Side): EditPath {
+  const frames: EdgeFrame[] = [];
+  let node = root;
+  let start = 0;
+  while (!isLeaf(node)) {
+    const parents = [node];
+    const above = frames.at(-1);
+    if (above) {
+      for (let distance = 1; distance <= SAVED_NEIGHBOURS; distance++) {
+        const slot = outsideChild(above, distance);
+        if (!slot) break;
+        const neighbour = slot.children[slot.position]!;
+        if (isLeaf(neighbour)) throw new Error("Unequal rope depths.");
+        parents.push(neighbour);
+      }
+    }
+    const child = findChild(node, offset - start + 1);
+    frames.push({ side, parents, index: child.index });
+    start += child.start;
+    node = node.children[child.index]!;
+  }
+  return { frames, leaf: node, start };
+}
+
+function extendEdge(frame: EdgeFrame, consumed: number) {
+  const slot = outsideChild(frame, consumed + 1);
+  if (!slot) {
+    return { guard: [], untouched: [], crossed: frame.parents.length - 1 };
+  }
+  const { children, position, crossed } = slot;
+  const untouched =
+    frame.side === "left" ? children.slice(0, position) : children.slice(position + 1);
+  return { guard: [children[position]!], untouched, crossed };
+}
+
+function replaceLeafOnPath(path: EditPath, text: string): RopeNode {
+  let replacement: RopeNode = createLeaf(text);
+  for (let depth = path.frames.length - 1; depth >= 0; depth--) {
+    const { parents, index } = path.frames[depth]!;
+    const children = parents[0]!.children.slice();
+    children[index] = replacement;
+    replacement = createBranch(children);
+  }
+  return replacement;
+}
+
 function replaceInNode(
   node: RopeNode,
   from: number,
   to: number,
   insert: string,
 ): readonly RopeNode[] {
-  if (from === to && insert.length === 0) {
-    return [node];
-  }
+  if (from === to && insert.length === 0) return [node];
   if (isLeaf(node)) {
-    return splitIntoLeaves(node.text.slice(0, from) + insert + node.text.slice(to));
+    return packLeaves(node.text.slice(0, from), insert, node.text.slice(to));
   }
-  const first = findChild(node, from);
-  const last = findChild(node, to);
-  const firstChild = node.children[first.index]!;
-  const lastChild = node.children[last.index]!;
-  const replaced =
-    first.index === last.index
-      ? replaceInNode(firstChild, from - first.start, to - first.start, insert)
-      : [
-          ...replaceInNode(firstChild, from - first.start, firstChild.length, insert),
-          ...replaceInNode(lastChild, 0, to - last.start, ""),
-        ];
-  return groupIntoBranches(
-    joinAndMergeSmall([
-      node.children.slice(0, first.index),
-      replaced,
-      node.children.slice(last.index + 1),
-    ]),
-  );
+  const first = Math.min(from, node.length - 1);
+  const left = editPath(node, first, "left");
+  const prefix = left.leaf.text.slice(0, from - left.start);
+  const growth = insert.length - (to - from);
+  if (
+    growth >= 0 &&
+    left.leaf.length + growth <= MAX_LEAF_LENGTH &&
+    to <= left.start + left.leaf.length
+  ) {
+    return [replaceLeafOnPath(left, prefix + insert + left.leaf.text.slice(to - left.start))];
+  }
+  const right = editPath(node, Math.max(first, to - 1), "right");
+  const suffix = right.leaf.text.slice(to - right.start);
+  let replacement: readonly RopeNode[] = packLeaves(prefix, insert, suffix);
+  let consumedLeft = 0;
+  let consumedRight = 0;
+  for (let depth = left.frames.length - 1; depth >= 0; depth--) {
+    const before = extendEdge(left.frames[depth]!, consumedLeft);
+    const after = extendEdge(right.frames[depth]!, consumedRight);
+    const repaired = joinAndMergeSmall([before.guard, replacement, after.guard]);
+    replacement = groupIntoBranches([...before.untouched, ...repaired, ...after.untouched]);
+    consumedLeft = before.crossed;
+    consumedRight = after.crossed;
+  }
+  return replacement;
 }
 
 function buildRoot(nodes: readonly RopeNode[]): RopeNode {
@@ -273,7 +367,7 @@ export class RopeText implements Text {
   }
 
   static of(content: string): RopeText {
-    return new RopeText(buildRoot(splitIntoLeaves(content)));
+    return new RopeText(buildRoot(packLeaves("", content, "")));
   }
 
   get length(): number {
