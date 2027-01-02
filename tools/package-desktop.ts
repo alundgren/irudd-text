@@ -170,9 +170,11 @@ async function main(): Promise<void> {
     await copyAppArtifacts(stageSource, isWindows);
     const windowsIcon = await prepareLaunchers(stageSource, isWindows);
 
+    const isolatedPackagerTmpdir = path.join(temporary, "packager");
     const [directory] = await packager({
       dir: stageSource,
       out: path.join(temporary, "output"),
+      tmpdir: isolatedPackagerTmpdir,
       name: APP_NAME,
       appBundleId: APP_BUNDLE_ID,
       appCategoryType: "public.app-category.developer-tools",
