@@ -164,6 +164,9 @@ async function prepareAuthority(starting: Promise<AuthorityHost>): Promise<Runni
 }
 
 async function finishShutdown(relaunchTarget?: RelaunchTarget): Promise<void> {
+  if (filesFromFinder.length > 0) {
+    openWhileRunning(filesFromFinder.splice(0));
+  }
   const macBundlePath =
     relaunchTarget?.kind === "macBundle"
       ? relaunchTarget.bundlePath
@@ -243,6 +246,9 @@ async function chooseDefaultFiles(): Promise<DefaultFilesOutcome> {
 }
 
 function openWhileRunning(filePaths: readonly string[]): void {
+  if (filePaths.length === 0) {
+    return;
+  }
   if (quitting) {
     filesForNextStart = [...(filesForNextStart ?? []), ...filePaths];
     return;
@@ -260,7 +266,9 @@ function openWhileRunning(filePaths: readonly string[]): void {
 }
 
 function openFromFinder(filePath: string): void {
-  if (filesToStartWith && !quitting) {
+  if (quitting) {
+    openWhileRunning([filePath]);
+  } else if (filesToStartWith) {
     filesToStartWith.push(filePath);
   } else {
     if (filesFromFinder.length === 0) {

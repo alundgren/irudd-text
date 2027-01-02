@@ -5,8 +5,8 @@ packages:
 
 catalogMode: prefer
 catalog:
-  vite-plus: 1.11.1
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
+  vite-plus: 1.12.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
   typescript: 7.1.2
   effect: 4.2.1
   "@types/node": 26.6.12
@@ -28,5 +28,8 @@ catalog:
 
 overrides:
   vite@*: "catalog:"
+  ws@>=8.0.0 <8.23.4: "8.23.4"
+  minimatch@>=11.0.0 <11.0.25: ">=11.0.25"
+  glob@>=14.0.0 <15.0.14: ">=15.0.14"
 allowBuilds:
   electron: true
